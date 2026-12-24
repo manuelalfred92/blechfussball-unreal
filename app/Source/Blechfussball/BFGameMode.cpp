@@ -1,0 +1,611 @@
+﻿#include "BFGameMode.h"
+#include "BFGameState.h"
+#include "BFPlayerState.h"
+#include "BFPlayerController.h"
+#include "BFCarActor.h"
+#include "BFBallActor.h"
+#include "BFConfig.h"
+#include "BFAudio.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+
+bool G_BFHostPending = false;
+FString G_BFHostSession = TEXT("Blechfussball Arena");
+int32 G_BFHostFormat = 2;
+FString G_BFHostPassword;
+int32 G_BFHostPort = 7777;
+bool G_BFJoinPending = false;
+FString G_BFJoinName = TEXT("Spieler");
+FString G_BFJoinPassword;
+bool G_BFJoinRejected = false;
+
+ABFGameMode::ABFGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true; // sonst laeuft Tick() (60-Hz-Sim) nie
+	PlayerControllerClass = ABFPlayerController::StaticClass();
+	PlayerStateClass = ABFPlayerState::StaticClass();
+	GameStateClass = ABFGameState::StaticClass();
+	bUseSeamlessTravel = false;
+}
+
+ABFGameState* ABFGameMode::GS() const { return GetGameState<ABFGameState>(); }
+
+void ABFGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	BuildArenaOnce();
+	if (GetNetMode() != NM_Standalone)
+	{
+		if (G_BFHostPending)
+		{
+			FString S = G_BFHostSession; int32 F = G_BFHostFormat; FString P = G_BFHostPassword; int32 Port = G_BFHostPort;
+			G_BFHostPending = false;
+			InitListeningLobby(S, F, P, Port);
+		}
+		else if (GetNetMode() == NM_ListenServer && !bOnline)
+		{
+			// Listen-Server ohne Host-Übergabe: Standard-Lobby.
+			// !bOnline: Controller hat nach plain Travel selbst Listen()+InitListeningLobby
+			// aufgerufen; eine Standard-Lobby duerfte das nicht ueberschreiben.
+			InitListeningLobby(TEXT("Blechfussball Arena"), 2, TEXT(""), BFConfig::DefaultPort);
+		}
+	}
+}
+
+void ABFGameMode::BuildArenaOnce()
+{
+	if (bArenaBuilt || !GetWorld()) return;
+	BFArena::Build(GetWorld(), PadVisuals);
+	bArenaBuilt = true;
+	int32 ActorCount = 0;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It) ++ActorCount;
+	UE_LOG(LogTemp, Log, TEXT("BuildArenaOnce: %d Actors, %d PadVisuals"), ActorCount, PadVisuals.Num());
+}
+
+void ABFGameMode::InitListeningLobby(const FString& Session, int32 Format, const FString& Password, int32 Port)
+{
+	if (GetNetMode() == NM_Client) return;
+	bOnline = true; bTraining = false; bOfflineBots = false; bMatchRunning = false;
+	PendingPassword = Password; PendingPort = Port;
+	ABFGameState* S = GS();
+	if (S)
+	{
+		S->SessionName = Session;
+		S->Format = FMath::Clamp(Format, 1, 4);
+		S->bIsLobbyOpen = true;
+		S->bIsTraining = false;
+		S->bIsOfflineBots = false;
+		S->MatchState = 0;
+	}
+}
+
+void ABFGameMode::AddLobbyPlayerFor(ABFPlayerState* PS)
+{
+	if (!PS) return;
+	ABFGameState* S = GS();
+	if (!S) return;
+	if (PS->PeerId == 0) PS->PeerId = NextPeerId++;
+	if (S->FindByPeer(PS->PeerId)) { PS->bJoinedLobby = true; return; }
+	FBFLobbyPlayer Entry;
+	Entry.Name = PS->PlayerNameText.IsEmpty() ? TEXT("Spieler") : PS->PlayerNameText;
+	Entry.PeerId = PS->PeerId;
+	Entry.bIsHost = S->LobbyPlayers.IsEmpty();
+	// Team mit weniger Spielern wählen (Host zuerst Blau).
+	int32 Blue = S->TeamCount(0), Orange = S->TeamCount(1);
+	Entry.Team = (Blue <= Orange) ? 0 : 1;
+	if (Entry.bIsHost) Entry.Team = 0;
+	Entry.bReady = false;
+	Entry.bConnected = true;
+	Entry.Slot = -1;
+	S->LobbyPlayers.Add(Entry);
+	UE_LOG(LogTemp, Log, TEXT("HostTest: Lobby=%d"), S->LobbyPlayers.Num());
+	PS->bIsHost = Entry.bIsHost;
+	PS->Team = Entry.Team;
+	PS->bJoinedLobby = true;
+}
+
+void ABFGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	if (!NewPlayer) return;
+	// Der eigene Host-Spieler kann vor BeginPlay (bOnline=true) einloggen;
+	// die Tick-Nachlese registriert ihn dann.
+	if (bOnline)
+		AddLobbyPlayerFor(PlayerStateFor(NewPlayer));
+}
+
+void ABFGameMode::Logout(AController* ExitingPlayer)
+{
+	if (bOnline)
+	{
+		if (auto* PC = Cast<APlayerController>(ExitingPlayer))
+		{
+			if (auto* PS = PlayerStateFor(PC))
+			{
+				if (ABFGameState* S = GS())
+				{
+					for (int32 i = S->LobbyPlayers.Num() - 1; i >= 0; --i)
+						if (S->LobbyPlayers[i].PeerId == PS->PeerId) S->LobbyPlayers.RemoveAtSwap(i);
+				}
+			}
+		}
+	}
+	Super::Logout(ExitingPlayer);
+}
+
+void ABFGameMode::JoinLobby(APlayerController* PC, const FString& Name, const FString& Password)
+{
+	if (!bOnline || !PC) return;
+	if (!PendingPassword.IsEmpty() && Password != PendingPassword)
+	{
+		UE_LOG(LogTemp, Log, TEXT("HostTest: Reject Name='%s' Reason=Password"), *Name);
+		if (auto* BFPC = Cast<ABFPlayerController>(PC))
+		{
+			BFPC->Client_ShowMessage(TEXT("Falsches Passwort!"));
+			BFPC->Client_JoinRejected();
+		}
+		PC->ClientTravel(FString(), ETravelType::TRAVEL_Absolute);
+		return;
+	}
+	ABFPlayerState* PS = PlayerStateFor(PC);
+	if (!PS) return;
+	PS->PlayerNameText = Name.IsEmpty() ? TEXT("Spieler") : Name;
+	if (ABFGameState* S = GS())
+	{
+		if (FBFLobbyPlayer* E = S->FindByPeer(PS->PeerId))
+		{
+			E->Name = PS->PlayerNameText;
+			E->bConnected = true;
+		}
+	}
+	if (auto* BFPC = Cast<ABFPlayerController>(PC)) BFPC->Client_ShowMessage(TEXT("Verbunden: " + PS->PlayerNameText));
+}
+
+void ABFGameMode::SetReady(APlayerController* PC, bool Ready)
+{
+	if (!bOnline || !PC) return;
+	ABFPlayerState* PS = PlayerStateFor(PC);
+	if (!PS) return;
+	PS->bLobbyReady = Ready;
+	if (ABFGameState* S = GS())
+		if (FBFLobbyPlayer* E = S->FindByPeer(PS->PeerId)) E->bReady = Ready;
+}
+
+void ABFGameMode::SwitchTeam(APlayerController* PC)
+{
+	if (!bOnline || !PC || bMatchRunning) return;
+	ABFPlayerState* PS = PlayerStateFor(PC);
+	if (!PS) return;
+	ABFGameState* S = GS();
+	if (!S) return;
+	int32 Target = PS->Team == 0 ? 1 : 0;
+	if (S->TeamCount(Target) >= S->Format) return;
+	PS->Team = Target;
+	if (FBFLobbyPlayer* E = S->FindByPeer(PS->PeerId)) E->Team = Target;
+}
+
+void ABFGameMode::SetFormat(int32 Format)
+{
+	if (!bOnline || bMatchRunning) return;
+	ABFGameState* S = GS();
+	if (!S) return;
+	// Nur Host darf das Format ändern.
+	bool bHost = false;
+	for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+		if (PC->IsLocalController())
+			if (auto* PS = PlayerStateFor(PC)) bHost = PS->bIsHost;
+	if (!bHost) return;
+	Format = FMath::Clamp(Format, 1, 4);
+	// Keine Auto-Kicks: zu viele Spieler bleiben in der Lobby (CanStartMatch
+	// blockiert den Start, bis die Lobby wieder Format*2 Spieler hat).
+	// Teams neu verteilen: erste Format Blau, Rest Orange.
+	for (int32 i = 0; i < S->LobbyPlayers.Num(); ++i)
+	{
+		int32 Team = i < Format ? 0 : 1;
+		S->LobbyPlayers[i].Team = Team;
+		for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+			if (auto* PS = PlayerStateFor(PC))
+				if (PS->PeerId == S->LobbyPlayers[i].PeerId) PS->Team = Team;
+	}
+	S->Format = Format;
+	// Formatwechsel setzt die Bereitschaft zurueck.
+	for (auto& P : S->LobbyPlayers) P.bReady = false;
+	for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (auto* PS = PlayerStateFor(*It)) PS->bLobbyReady = false;
+	if (S->LobbyPlayers.Num() > Format * 2)
+		BroadcastMessage(FString::Printf(TEXT("Format %dx%d gesetzt: %d Spieler in der Lobby - ueberzuehlige muessen selbst verlassen oder vom Host gekickt werden."), Format, Format, S->LobbyPlayers.Num()));
+}
+
+void ABFGameMode::StartMatch()
+{
+	ABFGameState* S = GS();
+	if (!S || bMatchRunning) return;
+	// Nur Host darf starten.
+	bool bHost = false;
+	for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+		if (PC->IsLocalController())
+			if (auto* PS = PlayerStateFor(PC)) bHost = PS->bIsHost;
+	if (!bHost && GetNetMode() != NM_Standalone) return;
+	if (!S->CanStartMatch())
+	{
+		BroadcastMessage(TEXT("Match kann noch nicht starten: alle Spieler muessen bereit sein und beide Teams voll sein."));
+		return;
+	}
+	// Slots: Blau zuerst (Reihenfolge = Beitrittsreihenfolge), dann Orange.
+	TArray<FString> Names;
+	for (int32 Team = 0; Team < 2; ++Team)
+		for (const auto& P : S->LobbyPlayers)
+			if (P.Team == Team) Names.Add(P.Name);
+	int32 Slot = 0;
+	for (int32 Team = 0; Team < 2; ++Team)
+		for (int32 i = 0; i < S->LobbyPlayers.Num(); ++i)
+			if (S->LobbyPlayers[i].Team == Team)
+			{
+				S->LobbyPlayers[i].Slot = Slot;
+				for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+					if (auto* PS = PlayerStateFor(PC))
+						if (PS->PeerId == S->LobbyPlayers[i].PeerId) { PS->Slot = Slot; break; }
+				++Slot;
+			}
+	Sim.Setup(S->Format, Names, false, 0);
+	Sim.Start();
+	bMatchRunning = true; bResultsSent = false; bTraining = false; bOfflineBots = false;
+	S->bIsLobbyOpen = false;
+	SpawnMatchActors();
+	SyncReplicatedState();
+	BroadcastMessage(TEXT("Match startet!"));
+}
+
+void ABFGameMode::KickSlot(int32 Slot)
+{
+	if (!bOnline || bMatchRunning) return;
+	ABFGameState* S = GS();
+	if (!S) return;
+	for (int32 i = 0; i < S->LobbyPlayers.Num(); ++i)
+	{
+		if (S->LobbyPlayers[i].Slot != Slot) continue;
+		uint64 Peer = S->LobbyPlayers[i].PeerId;
+		S->LobbyPlayers.RemoveAtSwap(i);
+		for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+			if (auto* PS = PlayerStateFor(PC))
+				if (PS->PeerId == Peer) PC->ClientTravel(FString(), ETravelType::TRAVEL_Absolute);
+		break;
+	}
+}
+
+void ABFGameMode::Rematch()
+{
+	if (GetNetMode() == NM_Client) return;
+	if (bOfflineBots) { StartOfflineBotMatch(Sim.TeamSize, Difficulty); return; }
+	if (bTraining) { StartOfflineTraining(Sim.TrainingMode); return; }
+	if (bOnline)
+	{
+		// Alle bereit setzen und erneut starten (nur Host).
+		if (ABFGameState* S = GS())
+		{
+			S->bIsLobbyOpen = true;
+			for (auto& P : S->LobbyPlayers) P.bReady = false;
+			SyncReplicatedState();
+		}
+	}
+}
+
+void ABFGameMode::ReturnToLobby()
+{
+	if (GetNetMode() == NM_Client) return;
+	CleanupActors();
+	bMatchRunning = false;
+	Sim.State = EBFMatchState::Idle;
+	if (bOnline)
+	{
+		if (ABFGameState* S = GS())
+		{
+			S->bIsLobbyOpen = true;
+			for (auto& P : S->LobbyPlayers) { P.bReady = false; P.Slot = -1; }
+			SyncReplicatedState();
+		}
+	}
+	else
+	{
+		if (ABFGameState* S = GS()) S->MatchState = 0;
+	}
+}
+
+void ABFGameMode::StartOfflineBotMatch(int32 Format, int32 Diff)
+{
+	if (GetNetMode() == NM_Client) return;
+	Difficulty = FMath::Clamp(Diff, 0, 2);
+	bOnline = false; bOfflineBots = true; bTraining = false;
+	TArray<FString> Names;
+	Names.Add(TEXT("Spieler"));
+	for (int32 i = 1; i < Format * 2; ++i) Names.Add(FString::Printf(TEXT("Bot %d"), i));
+	Sim.Setup(Format, Names, false, 0);
+	Sim.Start();
+	SetupBots(Format);
+	bMatchRunning = true; bResultsSent = false;
+	if (ABFGameState* S = GS())
+	{
+		S->LobbyPlayers.Reset();
+		for (int32 i = 0; i < Format * 2; ++i)
+		{
+			FBFLobbyPlayer P; P.Name = Names[i]; P.Team = i < Format ? 0 : 1; P.bReady = true; P.bConnected = true; P.Slot = i; P.bIsHost = i == 0;
+			S->LobbyPlayers.Add(P);
+		}
+		S->Format = Format;
+		S->bIsLobbyOpen = false; S->bIsOfflineBots = true; S->bIsTraining = false;
+	}
+	SpawnMatchActors();
+	SyncReplicatedState();
+}
+
+void ABFGameMode::StartOfflineTraining(int32 Mode)
+{
+	if (GetNetMode() == NM_Client) return;
+	bOnline = false; bOfflineBots = false; bTraining = true;
+	TArray<FString> Names = { TEXT("Spieler"), TEXT("Training") };
+	Sim.Setup(1, Names, true, FMath::Clamp(Mode, 0, 2));
+	Sim.Start();
+	bMatchRunning = true; bResultsSent = false;
+	if (ABFGameState* S = GS())
+	{
+		S->bIsLobbyOpen = false; S->bIsTraining = true; S->bIsOfflineBots = false;
+		S->Format = 1;
+	}
+	SpawnMatchActors();
+	SyncReplicatedState();
+}
+
+void ABFGameMode::SetupBots(int32 Format)
+{
+	Bots.Reset();
+	for (int32 i = 0; i < Format * 2; ++i)
+	{
+		if (i == 0) continue; // Mensch
+		BFBotAI Bot;
+		Bot.Setup(i, i < Format ? 0 : 1, Difficulty);
+		Bots.Add(Bot);
+	}
+}
+
+void ABFGameMode::ResetTrainingBall()
+{
+	if (!bTraining) return;
+	Sim.Ball.Pos = FVector(0, 0, BFConfig::BallRadius + 2.f);
+	Sim.Ball.Vel = FVector::ZeroVector;
+	Sim.Ball.AngVel = FVector::ZeroVector;
+	if (Sim.TrainingMode != 0) Sim.SpawnTrainingBallPublic();
+	if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel);
+	SyncReplicatedState();
+}
+
+void ABFGameMode::ResetTrainingCar()
+{
+	if (!bTraining || Sim.Cars.IsEmpty()) return;
+	FVector P; float Y;
+	FBFSim::KickoffPosition(1, 0, P, Y);
+	auto& C = Sim.Cars[0];
+	C.Pos = P; C.Vel = FVector::ZeroVector; C.YawDeg = Y;
+	C.Boost = BFConfig::BoostStart; C.Grounded = true; C.Active = true;
+	if (ABFCarActor* A = FindCarActor(0))
+		A->SetSimState(C.Pos, C.Vel, C.YawDeg, 0, 0, C.Boost, true, true, false, false, 0);
+}
+
+void ABFGameMode::CleanupActors()
+{
+	for (ABFCarActor* A : CarActors) if (IsValid(A)) A->Destroy();
+	CarActors.Reset();
+	if (IsValid(BallActor)) BallActor->Destroy();
+	BallActor = nullptr;
+}
+
+void ABFGameMode::SpawnMatchActors()
+{
+	CleanupActors();
+	BuildArenaOnce();
+	for (int32 i = 0; i < Sim.Cars.Num(); ++i)
+	{
+		if (bTraining && i != 0) continue;
+		const FSimCar& C = Sim.Cars[i];
+		ABFCarActor* A = GetWorld()->SpawnActor<ABFCarActor>(ABFCarActor::StaticClass(), FTransform(FRotator(0, C.YawDeg, 0), C.Pos));
+		if (!A) continue;
+		A->Slot = C.Slot; A->Team = C.Team;
+		A->PlayerNameText = (i < Sim.Names.Num()) ? Sim.Names[i] : TEXT("Spieler");
+		A->SetTeamVisual(C.Team);
+		A->SetSimState(C.Pos, C.Vel, C.YawDeg, 0, 0, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
+		CarActors.Add(A);
+	}
+	BallActor = GetWorld()->SpawnActor<ABFBallActor>(ABFBallActor::StaticClass(), FTransform(FRotator(), Sim.Ball.Pos));
+	if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel);
+}
+
+void ABFGameMode::SyncReplicatedState()
+{
+	ABFGameState* S = GS();
+	if (!S) return;
+	S->MatchState = (int32)Sim.State;
+	S->TimeLeft = Sim.TimeLeft;
+	S->Countdown = Sim.Countdown;
+	S->GoalPause = Sim.GoalPause;
+	S->bOvertime = Sim.Overtime;
+	S->ScoreBlue = Sim.Score[0];
+	S->ScoreOrange = Sim.Score[1];
+	S->Winner = Sim.Winner;
+	S->TrainingGoals = Sim.TrainingGoals;
+	S->TrainingAttempts = Sim.TrainingAttempts;
+	S->TrainingStreak = Sim.TrainingStreak;
+	S->TrainingBestStreak = Sim.TrainingBestStreak;
+	S->TrainingMode = Sim.TrainingMode;
+	S->PadActive.Reset();
+	for (const auto& P : Sim.Pads) S->PadActive.Add(P.Active);
+}
+
+void ABFGameMode::HandleEvents(const TArray<FMatchEvent>& Events)
+{
+	auto PlayFXAll = [this](int32 Kind, float Strength, FVector Pos)
+	{
+		for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+			if (auto* BFPC = Cast<ABFPlayerController>(*It)) BFPC->Client_PlayFX(Kind, Strength, Pos);
+	};
+	for (const auto& E : Events)
+	{
+		if (E.Type == TEXT("goal"))
+		{
+			if (ABFGameState* S = GS())
+			{
+				S->LastGoalText = FString::Printf(TEXT("%s%s!  %s"), *E.Name, E.OwnGoal ? TEXT(" (Eigenes Tor)") : TEXT(""), E.Team == 0 ? TEXT("Blau schiesst!") : TEXT("Orange schiesst!"));
+				BroadcastMessage(S->LastGoalText);
+			}
+			PlayFXAll((int32)EBFfXKind::Goal, 1.0f, E.Pos);
+		}
+		else if (E.Type == TEXT("demolition"))
+		{
+			BroadcastMessage(TEXT("Demolition!"));
+			PlayFXAll((int32)EBFfXKind::Demolition, 1.0f, E.Pos);
+		}
+		else if (E.Type == TEXT("overtime"))
+		{
+			BroadcastMessage(TEXT("Verlaengerung - Goldenes Tor!"));
+			PlayFXAll((int32)EBFfXKind::Beep, 1.0f, FVector::ZeroVector);
+		}
+		else if (E.Type == TEXT("end"))
+		{
+			BroadcastMessage(TEXT("Spiel beendet!"));
+		}
+		else if (E.Type == TEXT("go"))
+		{
+			PlayFXAll((int32)EBFfXKind::Go, 1.0f, FVector::ZeroVector);
+		}
+		else if (E.Type == TEXT("miss"))
+		{
+			PlayFXAll((int32)EBFfXKind::Beep, 0.5f, FVector::ZeroVector);
+		}
+		else if (E.Type == TEXT("hit"))
+		{
+			// Nur laute Treffer spielen, um Audio-Spam zu vermeiden.
+			if (E.Strength > 20000.f) PlayFXAll((int32)EBFfXKind::Hit, FMath::Clamp(E.Strength / 120000.f, 0.3f, 1.f), E.Pos);
+		}
+		else if (E.Type == TEXT("pickup"))
+		{
+			PlayFXAll((int32)EBFfXKind::Pickup, 0.8f, E.Pos);
+		}
+	}
+	if (Sim.State == EBFMatchState::Ended && bMatchRunning && !bResultsSent)
+	{
+		bResultsSent = true;
+		for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+			if (auto* BFPC = Cast<ABFPlayerController>(PC)) BFPC->Client_ShowResults();
+	}
+}
+
+void ABFGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// Pad-Pulsieren auf allen Rechnern (Optik; Sichtbarkeit wird unten gesetzt).
+	if (!PadVisuals.IsEmpty() && GetWorld()) BFArena::PulsePads(PadVisuals, GetWorld()->GetTimeSeconds());
+	if (GetNetMode() == NM_Client) return;
+	// Nachlese: Spieler registrieren, die vor bOnline=true eingeloggt sind (z. B. der Host selbst).
+	LobbyEnsureTimer -= DeltaSeconds;
+	if (LobbyEnsureTimer <= 0.f)
+	{
+		LobbyEnsureTimer = 0.5f;
+		if (bOnline && GS())
+		{
+			for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+				if (APlayerController* PC = *It)
+					if (ABFPlayerState* PS = PlayerStateFor(PC))
+						if (!PS->bJoinedLobby) AddLobbyPlayerFor(PS);
+		}
+	}
+	if (!bMatchRunning || Sim.State == EBFMatchState::Idle) return;
+	Accumulator += DeltaSeconds;
+	const float Dt = 1.f / BFConfig::TickRate;
+	while (Accumulator >= Dt)
+	{
+		Accumulator -= Dt;
+		if (Sim.State == EBFMatchState::Idle || Sim.State == EBFMatchState::Ended) break;
+		TArray<FBFInput> Inputs;
+		Inputs.SetNum(Sim.Cars.Num());
+		for (int32 i = 0; i < Sim.Cars.Num(); ++i)
+		{
+			if (bTraining)
+			{
+				if (i == 0) Inputs[i] = ClientInputs.IsValidIndex(i) && ClientInputValid.IsValidIndex(i) && ClientInputValid[i] ? ClientInputs[i] : FBFInput();
+				continue;
+			}
+			if (!bOfflineBots || i == 0)
+			{
+				Inputs[i] = ClientInputs.IsValidIndex(i) && ClientInputValid.IsValidIndex(i) && ClientInputValid[i] ? ClientInputs[i] : FBFInput();
+			}
+			else
+			{
+				for (auto& Bot : Bots) if (Bot.Slot == i) Inputs[i] = Bot.Think(Dt, Sim, Sim.Cars[i]);
+			}
+		}
+		TArray<FMatchEvent> Events = Sim.Step(Dt, Inputs);
+		// Replizierte Fahrzeug-/Ball-Zustaende aktualisieren
+		for (int32 i = 0; i < CarActors.Num(); ++i)
+		{
+			int32 Slot = CarActors[i]->Slot;
+			if (Sim.Cars.IsValidIndex(Slot))
+			{
+				const FSimCar& C = Sim.Cars[Slot];
+				CarActors[i]->SetSimState(C.Pos, C.Vel, C.YawDeg, C.PitchVis, C.RollVis, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
+			}
+		}
+		if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel);
+		for (int32 i = 0; i < PadVisuals.Num() && i < Sim.Pads.Num(); ++i)
+			BFArena::SetPadVisible(PadVisuals[i], Sim.Pads[i].Active);
+		HandleEvents(Events);
+		SyncReplicatedState();
+		if (Sim.State == EBFMatchState::Ended) { bMatchRunning = false; }
+	}
+}
+
+ABFCarActor* ABFGameMode::FindCarActor(int32 Slot) const
+{
+	for (ABFCarActor* A : CarActors) if (IsValid(A) && A->Slot == Slot) return A;
+	return nullptr;
+}
+ABFBallActor* ABFGameMode::FindBallActor() const { return IsValid(BallActor) ? BallActor : nullptr; }
+int32 ABFGameMode::MatchStateForCamera() const
+{
+	if (ABFGameState* S = GS()) return S->MatchState;
+	return 0;
+}
+int32 ABFGameMode::SlotForController(APlayerController* PC) const
+{
+	if (auto* PS = PlayerStateFor(PC)) return PS->Slot;
+	return -1;
+}
+ABFPlayerState* ABFGameMode::PlayerStateFor(APlayerController* PC) const
+{
+	return PC ? Cast<ABFPlayerState>(PC->PlayerState) : nullptr;
+}
+void ABFGameMode::SetClientInput(APlayerController* PC, const FBFInput& In)
+{
+	int32 Slot = SlotForController(PC);
+	if (Slot < 0) return;
+	if (!ClientInputs.IsValidIndex(Slot)) { ClientInputs.SetNum(Slot + 1); ClientInputValid.SetNum(Slot + 1); for (int32 k = 0; k < ClientInputValid.Num(); ++k) ClientInputValid[k] = false; }
+	ClientInputs[Slot] = In;
+	ClientInputValid[Slot] = true;
+}
+void ABFGameMode::SetLocalInput(int32 Slot, const FBFInput& In)
+{
+	if (Slot < 0) return;
+	if (!ClientInputs.IsValidIndex(Slot)) { ClientInputs.SetNum(Slot + 1); ClientInputValid.SetNum(Slot + 1); for (int32 k = 0; k < ClientInputValid.Num(); ++k) ClientInputValid[k] = false; }
+	ClientInputs[Slot] = In;
+	ClientInputValid[Slot] = true;
+}
+void ABFGameMode::BroadcastMessage(const FString& Text)
+{
+	if (ABFGameState* S = GS()) S->Message = Text;
+	for (TActorIterator<APlayerController> It(GetWorld()); It; ++It)
+		if (APlayerController* PC = *It)
+		if (auto* BFPC = Cast<ABFPlayerController>(PC)) BFPC->Client_ShowMessage(Text);
+}

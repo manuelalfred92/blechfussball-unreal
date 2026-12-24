@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [".opencode/profiles/premium.md"],
+  "agents": {
+    "orchestrator": { "model": "opencode-go/deepseek-v4.1-flash", "permissions": [{ "action": "edit", "resource": "*", "effect": "allow" }, { "action": "shell", "resource": "*", "effect": "allow" }, { "action": "subagent", "resource": "*", "effect": "deny" }, { "action": "subagent", "resource": "developer", "effect": "allow" }, { "action": "subagent", "resource": "tester", "effect": "allow" }, { "action": "subagent", "resource": "architect", "effect": "allow" }, { "action": "subagent", "resource": "designer", "effect": "allow" }, { "action": "subagent", "resource": "debugger", "effect": "allow" }, { "action": "subagent", "resource": "reviewer", "effect": "allow" }, { "action": "subagent", "resource": "security", "effect": "allow" }, { "action": "subagent", "resource": "explorer", "effect": "allow" }, { "action": "subagent", "resource": "fast-developer", "effect": "allow" }, { "action": "subagent", "resource": "documenter", "effect": "allow" }] },
+    "architect": { "model": "opencode-go/kimi-k3.1-pro" },
+    "debugger": { "model": "opencode-go/qwen4-max" },
+    "security": { "model": "opencode-go/glm-5.4" },
+    "designer": { "model": "opencode-go/qwen4-max" },
+    "reviewer": { "model": "opencode-go/glm-5.4" }
+  }
+}

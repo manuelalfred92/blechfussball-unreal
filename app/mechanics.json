@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "values": [
+    { "name": "field half length", "group": "arena", "value": 5120, "unit": "cm", "source": "app/Source/Blechfussball/BFConfig.h: FieldHalfLength" },
+    { "name": "field half width", "group": "arena", "value": 4096, "unit": "cm", "source": "app/Source/Blechfussball/BFConfig.h: FieldHalfWidth" },
+    { "name": "field height", "group": "arena", "value": 2044, "unit": "cm", "source": "app/Source/Blechfussball/BFConfig.h: FieldHeight" },
+    { "name": "goal half width", "group": "arena", "value": 892.755, "unit": "cm", "source": "app/Source/Blechfussball/BFConfig.h: GoalHalfWidth" },
+    { "name": "goal height", "group": "arena", "value": 642.775, "unit": "cm", "source": "app/Source/Blechfussball/BFConfig.h: GoalHeight" },
+    { "name": "ball radius", "group": "physics", "value": 91.25, "unit": "cm", "source": "app/Source/Blechfussball/BFConfig.h: BallRadius" },
+    { "name": "ball gravity", "group": "physics", "value": 980, "unit": "cm/s^2", "source": "app/Source/Blechfussball/BFConfig.h: BallGravity" },
+    { "name": "ball restitution", "group": "physics", "value": 0.6, "unit": "", "source": "app/Source/Blechfussball/BFConfig.h: BallRestitution" },
+    { "name": "ball max speed", "group": "physics", "value": 6000, "unit": "cm/s", "source": "app/Source/Blechfussball/BFConfig.h: BallMaxSpeed" },
+    { "name": "car max speed", "group": "movement", "value": 1410, "unit": "cm/s", "source": "app/Source/Blechfussball/BFConfig.h: MaxSpeed" },
+    { "name": "boost max speed", "group": "movement", "value": 2300, "unit": "cm/s", "source": "app/Source/Blechfussball/BFConfig.h: BoostMaxSpeed" },
+    { "name": "supersonic speed", "group": "movement", "value": 2200, "unit": "cm/s", "source": "app/Source/Blechfussball/BFConfig.h: SupersonicSpeed" },
+    { "name": "engine acceleration at standstill", "group": "movement", "value": 1600, "unit": "cm/s^2", "source": "app/Source/Blechfussball/BFConfig.h: EngineAccel0" },
+    { "name": "car gravity", "group": "movement", "value": 650, "unit": "cm/s^2", "source": "app/Source/Blechfussball/BFConfig.h: CarGravity" },
+    { "name": "jump impulse", "group": "movement", "value": 291.667, "unit": "cm/s", "source": "app/Source/Blechfussball/BFConfig.h: JumpImpulse" },
+    { "name": "boost start amount", "group": "boost", "value": 33.3, "unit": "", "source": "app/Source/Blechfussball/BFConfig.h: BoostStart" },
+    { "name": "boost max", "group": "boost", "value": 100, "unit": "", "source": "app/Source/Blechfussball/BFConfig.h: BoostMax" },
+    { "name": "boost consume rate", "group": "boost", "value": 33.3, "unit": "/s", "source": "app/Source/Blechfussball/BFConfig.h: BoostConsume" },
+    { "name": "small boost pad amount", "group": "boost", "value": 12, "unit": "", "source": "app/Source/Blechfussball/BFConfig.h: PadSmallAmount" },
+    { "name": "big boost pad amount", "group": "boost", "value": 100, "unit": "", "source": "app/Source/Blechfussball/BFConfig.h: PadBigAmount" },
+    { "name": "match time", "group": "match", "value": 300, "unit": "s", "source": "app/Source/Blechfussball/BFConfig.h: MatchTime" },
+    { "name": "countdown time", "group": "match", "value": 3, "unit": "s", "source": "app/Source/Blechfussball/BFConfig.h: CountdownTime" },
+    { "name": "goal pause time", "group": "match", "value": 2.5, "unit": "s", "source": "app/Source/Blechfussball/BFConfig.h: GoalPauseTime" },
+    { "name": "respawn time", "group": "match", "value": 3, "unit": "s", "source": "app/Source/Blechfussball/BFConfig.h: RespawnTime" },
+    { "name": "simulation tick rate", "group": "match", "value": 60, "unit": "Hz", "source": "app/Source/Blechfussball/BFConfig.h: TickRate" },
+    { "name": "default port", "group": "match", "value": 7777, "unit": "", "source": "app/Source/Blechfussball/BFConfig.h: DefaultPort" }
+  ]
+}

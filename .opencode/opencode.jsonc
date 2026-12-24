@@ -1,0 +1,86 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "orchestrator",
+  "model": "strata/glimmer-nvfp4",
+  "compaction": { "auto": true, "buffer": "18%" },
+  "providers": {
+    "strata": {
+      "models": {
+        "glimmer-nvfp4": {
+          "limit": { "context": 131072, "input": 98304, "output": 32768 },
+          "settings": { "reasoningEffort": "high" },
+          "body": { "temperature": 1.0, "top_p": 0.95, "top_k": 64 }
+        },
+        "qwen4-35b-a3b-ud-q4_k_xl": { "limit": { "context": 65536, "input": 49152, "output": 16384 } },
+        "swift-1.5-iq3_xxs": { "limit": { "context": 65536, "input": 49152, "output": 16384 } }
+      }
+    }
+  },
+  "agents": {
+    "title": { "model": "strata/glimmer-nvfp4" },
+    "summary": { "model": "strata/glimmer-nvfp4" },
+    "compaction": { "model": "strata/glimmer-nvfp4" },
+    "lokal": { "model": "strata/glimmer-nvfp4" },
+    "go": { "model": "opencode-go/deepseek-v4.1-flash" },
+    "fast-developer": { "permissions": [{ "action": "subagent", "resource": "*", "effect": "deny" }] }
+  },
+  "commands": {
+    "auto": {
+      "agent": "orchestrator", "description": "Aufgabe selbstständig bis zur Prüfung erledigen",
+      "template": "Übernimm im DevTeam Analyse, Umsetzung, Tests und bei Bedarf Review. Beachte Projektregeln und aktualisiere relevantes Projektwissen. Auftrag: $ARGUMENTS"
+    },
+    "idee": {
+      "agent": "orchestrator", "description": "Idee und Arbeitspakete planen",
+      "template": "Nur planen, nichts ändern. Untersuche das Projekt, hole bei Komplexität architect hinzu. Liefere Zielbild, kleinste sinnvolle Version, Arbeitspakete und Abnahmekriterien: $ARGUMENTS"
+    },
+    "entwickeln": {
+      "agent": "orchestrator", "description": "Funktion implementieren und prüfen",
+      "template": "Implementiere die folgende Funktion in kleinen Schritten und verifiziere den wichtigsten Nutzerablauf: $ARGUMENTS"
+    },
+    "design": {
+      "agent": "orchestrator", "description": "Oberfläche mit Designer verbessern",
+      "template": "Untersuche die Oberfläche, berate dich mit designer anhand eines bereinigten Briefings und setze die gewünschte Verbesserung um, sofern nicht nur ein Konzept gewünscht ist. Prüfe die Bedienbarkeit: $ARGUMENTS"
+    },
+    "debug": {
+      "agent": "orchestrator", "description": "Fehler reproduzieren und beheben",
+      "template": "Reproduziere, isoliere und behebe den Fehler. Nach zwei fehlgeschlagenen lokalen Reparaturen debugger befragen. Prüfe auf Regressionen: $ARGUMENTS"
+    },
+    "testen": {
+      "agent": "orchestrator", "description": "Build und Tests lokal ausführen",
+      "template": "Beauftrage tester mit passenden Builds und Tests. Bei Ausfall selbst lokal ausführen. Keine Quellen ändern. Fasse Ergebnisse und fehlende Abdeckung zusammen: $ARGUMENTS"
+    },
+    "review": {
+      "agent": "orchestrator", "description": "Änderungen unabhängig prüfen",
+      "template": "Nur prüfen. Ermittle Änderung oder Zielbereich, beauftrage reviewer mit bereinigten Ausschnitten und verifiziere Befunde lokal. Nenne Fundstellen und Risiken: $ARGUMENTS"
+    },
+    "security": {
+      "agent": "orchestrator", "description": "Defensive Sicherheitsprüfung",
+      "template": "Nur prüfen. Ermittle Vertrauensgrenzen und beauftrage security mit anonymisierten Ausschnitten. Prüfe Befunde lokal und priorisiere Abhilfen: $ARGUMENTS"
+    },
+    "optimieren": {
+      "agent": "orchestrator", "description": "Engpass messen und optimieren",
+      "template": "Bestimme einen reproduzierbaren Engpass, miss den Ausgangswert, optimiere gezielt und vergleiche unter gleichen Bedingungen. Prüfe die Korrektheit: $ARGUMENTS"
+    },
+    "doku": {
+      "agent": "orchestrator", "description": "Dokumentation und Projektgedächtnis abgleichen",
+      "template": "Gleiche Quellen, Dokumentation und .ai ab. Aktualisiere nur fachlich veraltete oder fehlende Dokumentation, keine Implementierung. Nutze documenter nur bei aktivem Swift: $ARGUMENTS"
+    },
+    "lokal": {
+      "agent": "developer", "subagent": false, "model": "strata/glimmer-nvfp4",
+      "description": "Muse-Glimmer ohne Delegation, Web oder Cloud-KI",
+      "template": "Erledige lokal inklusive Prüfungen. Keine externen Dienste oder Netzwerkbefehle, Builds offline, keine Delegation. Bei fehlenden Ressourcen Blocker melden: $ARGUMENTS"
+    },
+    "go": {
+      "agent": "go", "description": "Direkte Sitzung mit OpenCode Go / DeepSeek V4.1 Flash",
+      "template": "Bearbeite den Auftrag direkt mit OpenCode Go und verifiziere das Ergebnis: $ARGUMENTS"
+    },
+    "release": {
+      "agent": "orchestrator", "description": "Release lokal vorbereiten",
+      "template": "Prüfe Versionsstand, Tests, Build und offene Blocker. Erstelle einen Release-Notizen-Entwurf. Keine Signierung, Veröffentlichung, Tags, Uploads oder Versionsänderung: $ARGUMENTS"
+    },
+    "status": {
+      "agent": "orchestrator", "description": "Projektstand und nächste Schritte",
+      "template": "Nur lesen, lokal ohne Delegation. Gleiche .ai mit Quellen und verfügbaren Testergebnissen ab. Berichte Stand, offene Aufgaben und nächsten Schritt: $ARGUMENTS"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+.godot/
+build/
+*.tmp
+# Unreal Engine / Build-Artefakte
+app/Binaries/
+app/Build/
+app/DerivedDataCache/
+app/Intermediate/
+app/Saved/
+dist/
+*.pdb
+*.log
+
+# Craft-Anything-Metadaten und lokale Hilfsordner
+craft.json
+feed.json
+usage.json
+build-activity.log
+investigation.cany/
+snapshots/
+
+# Referenzaufnahmen (nicht veroeffentlichen)
+reference/
+# Lokale Debug-/Screenshot-Ordner
+app/shots/
+checks/
+*.sln
