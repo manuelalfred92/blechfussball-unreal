@@ -348,12 +348,24 @@ void FBFSim::StepCar(FSimCar& C, const FBFInput& In, float Dt, TArray<FMatchEven
 void FBFSim::StepBall(float Dt, TArray<FMatchEvent>& Events)
 {
 	(void)Events;
+	// Luftwiderstand + Schwerkraft (RL-Werte: 650 uu/s^2, Drag 0.0305)
+	Ball.Vel *= FMath::Exp(-BallAirDrag * Dt);
 	Ball.Vel.Z -= BallGravity * Dt;
 	Ball.Pos += Ball.Vel * Dt;
 	if (Ball.Vel.Size() > BallMaxSpeed) Ball.Vel = Ball.Vel.GetSafeNormal() * BallMaxSpeed;
 	if (Ball.AngVel.Size() > BallMaxAngSpeed) Ball.AngVel = Ball.AngVel.GetSafeNormal() * BallMaxAngSpeed;
-	// Boden / Decke
-	if (Ball.Pos.Z < BallRadius) { Ball.Pos.Z = BallRadius; if (Ball.Vel.Z < 0) Ball.Vel.Z *= -BallRestitution; Ball.AngVel.X *= 0.9f; }
+	bool bOnGround = false;
+	// Boden
+	if (Ball.Pos.Z < BallRadius)
+	{
+		Ball.Pos.Z = BallRadius;
+		bOnGround = true;
+		if (Ball.Vel.Z < 0.f)
+		{
+			Ball.Vel.Z = -Ball.Vel.Z * BallRestitution;
+			if (FMath::Abs(Ball.Vel.Z) < 35.f) Ball.Vel.Z = 0.f;
+		}
+	}
 	if (Ball.Pos.Z > FieldHeight - BallRadius) { Ball.Pos.Z = FieldHeight - BallRadius; if (Ball.Vel.Z > 0) Ball.Vel.Z *= -BallRestitution; }
 	// Seitenwaende
 	if (Ball.Pos.Y > FieldHalfWidth - BallRadius) { Ball.Pos.Y = FieldHalfWidth - BallRadius; if (Ball.Vel.Y > 0) Ball.Vel.Y *= -BallRestitution; }
@@ -400,33 +412,66 @@ void FBFSim::StepBall(float Dt, TArray<FMatchEvent>& Events)
 		float Vn = Ball.Vel.Dot(N);
 		if (Vn > 0.f) Ball.Vel -= N * Vn * (1.f + BallRestitution);
 	}
+	// Rollreibung am Boden + Rollgeschwindigkeit
+	if (bOnGround)
+	{
+		FVector HV(Ball.Vel.X, Ball.Vel.Y, 0.f);
+		float HS = HV.Size();
+		if (HS > 0.5f)
+		{
+			float NewS = FMath::Max(0.f, HS - BallRollFriction * Dt);
+			float Sc = NewS / HS;
+			Ball.Vel.X *= Sc; Ball.Vel.Y *= Sc;
+		}
+		Ball.AngVel = FVector::CrossProduct(FVector::UpVector, Ball.Vel) / FMath::Max(BallRadius, 1.f);
+	}
 }
 
 void FBFSim::CarBallCollisions(TArray<FMatchEvent>& Events)
 {
-	const float Reach = BallRadius + 95.f;
+	// Kasten-vs-Kugel-Kollision (CarLength x CarWidth x CarHeight, yaw-orientiert)
+	const float HalfL = CarLength * 0.5f;
+	const float HalfW = CarWidth * 0.5f;
+	const float HalfH = CarHeight * 0.5f;
 	for (auto& C : Cars)
 	{
 		if (!C.Active || C.RespawnTimer > 0.f) continue;
-		FVector D = Ball.Pos - C.Pos;
-		float Dist = D.Size();
-		if (Dist >= Reach || Dist < 0.01f) continue;
-		FVector N = D / Dist;
-		float Pen = Reach - Dist;
-		Ball.Pos += N * Pen * 0.85f;
-		C.Pos -= N * Pen * 0.15f;
-		FVector NImp = FVector(N.X, N.Y * 0.35f, N.Z).GetSafeNormal(); // flachere Stoessrichtung (game_sim.gd)
+		FVector Fwd(FMath::Cos(FMath::DegreesToRadians(C.YawDeg)), FMath::Sin(FMath::DegreesToRadians(C.YawDeg)), 0.f);
+		FVector Right(-Fwd.Y, Fwd.X, 0.f);
+		FVector Rel = Ball.Pos - C.Pos;
+		FVector Local(Rel.Dot(Fwd), Rel.Dot(Right), Rel.Z);
+		FVector Closest(FMath::Clamp(Local.X, -HalfL, HalfL), FMath::Clamp(Local.Y, -HalfW, HalfW), FMath::Clamp(Local.Z, -HalfH, HalfH));
+		FVector Delta = Local - Closest;
+		float Dist = Delta.Size();
+		if (Dist >= BallRadius) continue;
+		FVector LocalN;
+		if (Dist > 0.001f)
+		{
+			LocalN = Delta / Dist;
+		}
+		else
+		{
+			float Dx = HalfL - FMath::Abs(Local.X);
+			float Dy = HalfW - FMath::Abs(Local.Y);
+			float Dz = HalfH - FMath::Abs(Local.Z);
+			if (Dx <= Dy && Dx <= Dz) LocalN = FVector(Local.X == 0.f ? 1.f : FMath::Sign(Local.X), 0.f, 0.f);
+			else if (Dy <= Dz) LocalN = FVector(0.f, Local.Y == 0.f ? 1.f : FMath::Sign(Local.Y), 0.f);
+			else LocalN = FVector(0.f, 0.f, Local.Z == 0.f ? 1.f : FMath::Sign(Local.Z));
+			Dist = 0.f;
+		}
+		FVector N = Fwd * LocalN.X + Right * LocalN.Y + FVector(0.f, 0.f, LocalN.Z);
+		Ball.Pos += N * (BallRadius - Dist);
 		FVector VRel = Ball.Vel - C.Vel;
-		float Vn = VRel.Dot(NImp);
+		float Vn = VRel.Dot(N);
 		if (Vn < 0.f)
 		{
 			float J = -(1.f + 0.65f) * Vn / (1.f / BallMass + 1.f / CarMass);
-			Ball.Vel += NImp * (J / BallMass);
-			C.Vel -= NImp * (J / CarMass) * 0.6f;
-			float Bonus = 200.f; // 2,0 m/s
+			Ball.Vel += N * (J / BallMass);
+			C.Vel -= N * (J / CarMass) * 0.6f;
+			float Bonus = 200.f;
 			if (C.Boosting) Bonus += 600.f;
 			if (C.Supersonic) Bonus += 600.f;
-			Ball.Vel += NImp * Bonus;
+			Ball.Vel += N * Bonus;
 			LastTouchSlot = C.Slot; LastTouchTeam = C.Team;
 			Events.Add(MakeEvent(TEXT("hit"), C.Slot, -1, -1, -1, J, FString(), false, Ball.Pos));
 			if (C.ShotCooldown <= 0.f && C.Speed() > 600.f)

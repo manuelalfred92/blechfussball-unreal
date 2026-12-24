@@ -2,6 +2,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/Material.h"
 #include "Net/UnrealNetwork.h"
+#include "BFConfig.h"
 
 ABFBallActor::ABFBallActor()
 {
@@ -30,7 +31,7 @@ void ABFBallActor::BeginPlay()
 		UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
 		if (!Parent) Parent = UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);
 		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Parent, this);
-		D->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.15f, 1.15f, 1.15f)); // hell-weisser Ballkern; Cyan-Baender bleiben
+		D->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.92f, 0.96f, 1.0f)); // heller Ballkern
 		D->SetScalarParameterValue(TEXT("Roughness"), 0.35f);
 		BallMesh->SetMaterial(0, D);
 	}
@@ -44,9 +45,9 @@ void ABFBallActor::BeginPlay()
 			C->SetRelativeRotation(Rot);
 			// Ballradius 91.25 cm; Engine-Zylinder: Radius 50, Hoehe 100.
 			// BandMesh haengt an BallMesh (Scale 1.825): Relative-Skala dadurch teilen.
-			C->SetRelativeScale3D(FVector(92.f / 50.f / 1.825f, 92.f / 50.f / 1.825f, 30.f / 100.f / 1.825f));
+			C->SetRelativeScale3D(FVector(91.8f / 50.f / 1.825f, 91.8f / 50.f / 1.825f, 16.f / 100.f / 1.825f));
 			UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Parent, this);
-			D->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.3f, 1.8f, 2.2f));
+			D->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.08f, 0.62f, 0.86f));
 			D->SetScalarParameterValue(TEXT("Roughness"), 0.3f);
 			C->SetMaterial(0, D);
 		};
@@ -80,9 +81,14 @@ void ABFBallActor::Tick(float DeltaSeconds)
 		float Alpha = 1.f - FMath::Exp(-16.f * DeltaSeconds);
 		SetActorLocation(FMath::Lerp(GetActorLocation(), SimPos, Alpha));
 	}
-	if (SimVel.Size() > 1.f)
+	if (SimVel.SizeSquared() > 100.f)
 	{
-		// Visuelles Rollen ueber die Replikationsgeschwindigkeit.
-		AddActorLocalRotation(FRotator(SimVel.Y * DeltaSeconds * 0.5f, SimVel.X * DeltaSeconds * 0.5f, 0));
+		// Rollen des Balls aus der Geschwindigkeit (Achse = V x Up).
+		FVector Axis = FVector::CrossProduct(SimVel, FVector::UpVector).GetSafeNormal();
+		if (!Axis.IsNearlyZero())
+		{
+			const float Angle = SimVel.Size() * DeltaSeconds / BFConfig::BallRadius;
+			AddActorWorldRotation(FQuat(Axis, Angle));
+		}
 	}
 }

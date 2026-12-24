@@ -101,3 +101,9 @@
 - **Boost-Pads:** Darstellung nutzte die Pickup-Radien (144/208 cm) direkt als sichtbaren Radius plus 1,45-fachen Ring – Pads wirkten dadurch riesig. Neu: BFConfig::PadSmallVisualRadius=62, PadBigVisualRadius=110 (wie Godot-Referenz/RL-Optik), Ringe 1,35x/1,30x, flachere Hoehe (18/26 cm). **Pickup-Radien in der Simulation unveraendert** (144/208).
 - **Arena:** 45-Grad-Wandfuss-Rampen an Seitenwaenden und Stirnwaenden ausserhalb der Tore als Optik ergaenzt (BFArena.cpp, wie Godot/RL-Uebergang).
 - Verifikation: Editor-Target Succeeded; Shipping neu gepackt (BUILD SUCCESSFUL, 14:52); Menue-Screenshot zeigt deutlich kleinere Pads und Rampen; Shipping-Smoke -autotrain gruen (START/FINISH/AFTER_REQUESTEXIT).
+## 2026-12-24 (Räder, Fahrzeugproportionen, Ballphysik)
+- **Räder:** Rollen jetzt um die Radachse (Y/Pitch) statt um X; Vorzeichen aus der vorwärts gerichteten Geschwindigkeit (vorwärts/rückwärts korrekt). Räder als runde Zylinder (Radius 14 cm, Breite 12 cm) mit sichtbaren Naben; Karosserie flacher, Kabine rund (Kugel), Stoßstangen als Zylinder.
+- **Proportionen:** CarRestOffset von 42 auf 18 cm (halbe Fahrzeughöhe) korrigiert – Fahrzeug schwebt nicht mehr über dem Boden, Räder stehen auf Z0; Verhältnis Auto/Boost-Pads stimmt jetzt.
+- **Ballphysik:** Gravitation auf dokumentierte RL-Werte 650 uu/s² (statt 980), Luftwiderstand 0.0305/s, Rollreibung 60 cm/s², ruhigeres Ausrollen/Bounce-Ausklang; 45°-Ecken/Wände/Tore weiter mit Restitution 0.6. Auto-Ball-Kollision von Kugel-Näherung auf orientierte Box (118×84×36 cm, yaw) umgestellt; Schuss-/Boost-Bonus beibehalten.
+- **Balloptik:** Kern hellweiß (0.92/0.96/1.0), Cyan-Bänder (0.08/0.62/0.86) dünner – Ball nicht mehr schwarz; Rollrotation aus Geschwindigkeit.
+- Verifikation: Editor-Build Succeeded; Shipping neu gepackt (BUILD SUCCESSFUL); -autotrain-Smoke grün; Screenshot zeigt hellen Ball mit Cyan-Band und stimmige Pad-Größen.

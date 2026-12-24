@@ -42,6 +42,7 @@ public:
 	UPROPERTY() UStaticMeshComponent* HubRL = nullptr;
 	UPROPERTY() UStaticMeshComponent* HubRR = nullptr;
 	UPROPERTY() UTextRenderComponent* NameTag = nullptr;
+	float WheelSpinRad = 0.f;
 	void SetSimState(const FVector& Pos, const FVector& Vel, float Yaw, float Pitch, float Roll, float Boost, bool Active, bool Grounded, bool Supersonic, bool Boosting, float RespawnTimer);
 	void SetTeamVisual(int32 InTeam);
 };

@@ -18,8 +18,10 @@ namespace BFConfig
 	// Ball
 	constexpr float BallRadius      = 91.25f;   // 0,9125 m
 	constexpr float BallMass        = 30.f;
-	constexpr float BallGravity     = 980.f;     // Godot-Standard 980 cm/s^2 (physics_match.gd)
-	constexpr float BallRestitution = 0.60f;    // physics_match.gd
+	constexpr float BallGravity     = 650.f;     // RL-Gravitation 650 uu/s^2 (RLBot/RocketSim)
+	constexpr float BallRestitution = 0.60f;    // RL-Ball-Restitution
+	constexpr float BallAirDrag     = 0.0305f;  // lineare Luftdaempfung (RL-Richtwert)
+	constexpr float BallRollFriction = 60.f;    // Rollreibung am Boden (cm/s^2)
 	constexpr float BallMaxSpeed    = 6000.f;   // ball_body.gd
 	constexpr float BallMaxAngSpeed = 6.f;
 
@@ -56,7 +58,7 @@ namespace BFConfig
 	constexpr float BoostConsume = 33.3f;
 	constexpr float BoostMax = 100.f;
 	constexpr float BoostStart = 33.3f;
-	constexpr float CarRestOffset = 42.f; // Schwerpunkt ueber der Kontaktflaeche
+	constexpr float CarRestOffset = 18.f; // halbe Fahrzeughoehe (CarHeight/2): Raeder stehen auf dem Boden
 
 	// Boost-Pads (boost_pads.gd)
 	constexpr float PadSmallAmount = 12.f;

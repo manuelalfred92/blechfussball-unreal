@@ -1,4 +1,4 @@
-﻿#include "BFCarActor.h"
+#include "BFCarActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
@@ -64,45 +64,59 @@ ABFCarActor::ABFCarActor()
 void ABFCarActor::BeginPlay()
 {
 	Super::BeginPlay();
-	// Engine-PrimitiveMeshes (keine externen Assets).
-	if (UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube")))
+	// Engine-PrimitiveMeshes (keine externen Assets): runde Raeder, runde Kabine, mehr Teile.
+	UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube"));
+	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder"));
+	UStaticMesh* Sph = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere"));
+	if (Box && Cyl)
 	{
+		const float WRadius = 14.f;
+		const float WWid = 12.f;
+		// Chassis (flacher, damit die Raeder sichtbar auf dem Boden stehen)
 		BodyMesh->SetStaticMesh(Box);
-		BodyMesh->SetRelativeScale3D(FVector(1.18f, 0.84f, 0.36f));
-		CabinMesh->SetStaticMesh(Box);
-		CabinMesh->SetRelativeLocation(FVector(0, 0, 18.f));
-		CabinMesh->SetRelativeScale3D(FVector(0.5f, 0.6f, 0.18f));
+		BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
+		BodyMesh->SetRelativeScale3D(FVector(1.18f, 0.82f, 0.22f));
+		// Runde Kabine / Glas (Kugel)
+		CabinMesh->SetStaticMesh(Sph ? Sph : Box);
+		CabinMesh->SetRelativeLocation(FVector(-6.f, 0.f, 15.f));
+		CabinMesh->SetRelativeScale3D(Sph ? FVector(0.56f, 0.66f, 0.32f) : FVector(0.5f, 0.6f, 0.18f));
+		// Raeder: Zylinder, Achse Y (Roll 90), Radius 14 cm, Breite 12 cm
 		for (UStaticMeshComponent* W : {WheelFL, WheelFR, WheelRL, WheelRR})
 		{
-			W->SetStaticMesh(Box);
-			W->SetRelativeScale3D(FVector(0.24f, 0.22f, 0.22f));
+			W->SetStaticMesh(Cyl);
+			W->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
+			W->SetRelativeScale3D(FVector(WRadius / 50.f, WRadius / 50.f, WWid / 100.f));
 		}
-		WheelFL->SetRelativeLocation(FVector(42.f, 42.f, -16.f));
-		WheelFR->SetRelativeLocation(FVector(42.f, -42.f, -16.f));
-		WheelRL->SetRelativeLocation(FVector(-42.f, 42.f, -16.f));
-		WheelRR->SetRelativeLocation(FVector(-42.f, -42.f, -16.f));
-		SpoilerMesh->SetStaticMesh(Box);
-		SpoilerMesh->SetRelativeLocation(FVector(-48.f, 0, 34.f));
-		SpoilerMesh->SetRelativeScale3D(FVector(0.22f, 0.78f, 0.07f));
-		FrontBumper->SetStaticMesh(Box);
-		FrontBumper->SetRelativeLocation(FVector(62.f, 0, -6.f));
-		FrontBumper->SetRelativeScale3D(FVector(0.14f, 0.82f, 0.18f));
-		RearBumper->SetStaticMesh(Box);
-		RearBumper->SetRelativeLocation(FVector(-62.f, 0, -6.f));
-		RearBumper->SetRelativeScale3D(FVector(0.14f, 0.82f, 0.18f));
+		const float WZ = -(BFConfig::CarRestOffset - WRadius); // Radunterseite auf Z=0
+		WheelFL->SetRelativeLocation(FVector(40.f, 36.f, WZ));
+		WheelFR->SetRelativeLocation(FVector(40.f, -36.f, WZ));
+		WheelRL->SetRelativeLocation(FVector(-40.f, 36.f, WZ));
+		WheelRR->SetRelativeLocation(FVector(-40.f, -36.f, WZ));
+		// Naben (sichtbare Rotation) als Kinder der Raeder
 		for (UStaticMeshComponent* H : {HubFL, HubFR, HubRL, HubRR})
 		{
 			H->SetStaticMesh(Box);
-			// Hub haengt am Rad (eigene Skala): Flaeche in X/Z, duenn in Y (Radachse).
-			H->SetRelativeScale3D(FVector(0.7f, 0.35f, 0.7f));
-			H->SetRelativeLocation(FVector(0, 0, 0));
+			H->SetRelativeLocation(FVector(0.f, 0.f, 0.f));
+			H->SetRelativeScale3D(FVector(0.55f, 0.55f, 1.05f));
 		}
+		// Runde Stoßstangen (Zylinder quer, Achse Y)
+		FrontBumper->SetStaticMesh(Cyl);
+		FrontBumper->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
+		FrontBumper->SetRelativeLocation(FVector(56.f, 0.f, -2.f));
+		FrontBumper->SetRelativeScale3D(FVector(0.16f, 0.16f, 0.78f));
+		RearBumper->SetStaticMesh(Cyl);
+		RearBumper->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
+		RearBumper->SetRelativeLocation(FVector(-56.f, 0.f, -2.f));
+		RearBumper->SetRelativeScale3D(FVector(0.16f, 0.16f, 0.78f));
+		SpoilerMesh->SetStaticMesh(Box);
+		SpoilerMesh->SetRelativeLocation(FVector(-48.f, 0.f, 26.f));
+		SpoilerMesh->SetRelativeScale3D(FVector(0.20f, 0.72f, 0.05f));
 	}
-	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere")))
+	if (Sph)
 	{
-		FlameMesh->SetStaticMesh(Sphere);
-		FlameMesh->SetRelativeLocation(FVector(-78.f, 0, -2.f));
-		FlameMesh->SetRelativeScale3D(FVector(1.3f, 0.5f, 0.5f));
+		FlameMesh->SetStaticMesh(Sph);
+		FlameMesh->SetRelativeLocation(FVector(-72.f, 0.f, -2.f));
+		FlameMesh->SetRelativeScale3D(FVector(1.2f, 0.5f, 0.5f));
 	}
 	// Teamfarben ueber einfarbige Material-Instanzen (Color-Parameter).
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
@@ -202,11 +216,17 @@ void ABFCarActor::Tick(float DeltaSeconds)
 		if (bShow && GetWorld())
 			FlameMesh->SetRelativeScale3D(FVector(1.1f + 0.3f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 22.f)), 0.5f, 0.5f));
 	}
-	// Rollen der Raeder bei Bewegung (nur Darstellung)
+	// Rollen der Raeder bei Bewegung (nur Darstellung): Achse Y, Vorzeichen vorwaerts
 	if (WheelFL && bSimActive)
 	{
-		float Spin = SimVel.Size() * DeltaSeconds / 30.f;
+		const float FwdX = FMath::Cos(FMath::DegreesToRadians(SimYaw));
+		const float FwdY = FMath::Sin(FMath::DegreesToRadians(SimYaw));
+		const float Vf = SimVel.X * FwdX + SimVel.Y * FwdY;
+		WheelSpinRad = FMath::Fmod(WheelSpinRad - (Vf * DeltaSeconds / 14.f), 2.f * PI);
+		FRotator Base(0.f, 0.f, 90.f);
+		FQuat Spin(FVector(0.f, 1.f, 0.f), WheelSpinRad);
+		FQuat Rel = Spin * Base.Quaternion();
 		for (UStaticMeshComponent* W : {WheelFL, WheelFR, WheelRL, WheelRR})
-			if (W) W->AddRelativeRotation(FRotator(0, 0, Spin * 57.2958f));
+			if (W) W->SetRelativeRotation(Rel);
 	}
 }
