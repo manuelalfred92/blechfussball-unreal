@@ -107,3 +107,4 @@
 - **Ballphysik:** Gravitation auf dokumentierte RL-Werte 650 uu/s² (statt 980), Luftwiderstand 0.0305/s, Rollreibung 60 cm/s², ruhigeres Ausrollen/Bounce-Ausklang; 45°-Ecken/Wände/Tore weiter mit Restitution 0.6. Auto-Ball-Kollision von Kugel-Näherung auf orientierte Box (118×84×36 cm, yaw) umgestellt; Schuss-/Boost-Bonus beibehalten.
 - **Balloptik:** Kern hellweiß (0.92/0.96/1.0), Cyan-Bänder (0.08/0.62/0.86) dünner – Ball nicht mehr schwarz; Rollrotation aus Geschwindigkeit.
 - Verifikation: Editor-Build Succeeded; Shipping neu gepackt (BUILD SUCCESSFUL); -autotrain-Smoke grün; Screenshot zeigt hellen Ball mit Cyan-Band und stimmige Pad-Größen.
+- **Kleinfixes:** NameTag zeigt Spielernamen statt Platzhaltertext (SpawnMatchActors setzt Text nach BeginPlay); CheckTrainingGoal zaehlt im freien Training nur noch einmal pro Tor (TrainingShotDone wird beim Ball-Reset zurueckgesetzt).

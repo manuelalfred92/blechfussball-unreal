@@ -1,4 +1,4 @@
-﻿#include "BFSim.h"
+#include "BFSim.h"
 
 using namespace BFConfig;
 
@@ -133,7 +133,7 @@ TArray<FMatchEvent> FBFSim::Step(float Dt, const TArray<FBFInput>& Inputs)
 			TrainingBallTimer -= Dt;
 			if (TrainingBallTimer <= 0.f)
 			{
-				if (TrainingMode == 0) { Ball.Pos = FVector(0,0,BallRadius+2.f); Ball.Vel = FVector::ZeroVector; }
+				if (TrainingMode == 0) { Ball.Pos = FVector(0,0,BallRadius+2.f); Ball.Vel = FVector::ZeroVector; TrainingShotDone = false; }
 				else SpawnTrainingBall();
 			}
 		}
@@ -610,7 +610,7 @@ void FBFSim::CheckGoal(TArray<FMatchEvent>& Events)
 
 void FBFSim::CheckTrainingGoal(TArray<FMatchEvent>& Events)
 {
-	if (TrainingShotDone && TrainingMode != 0) return;
+	if (TrainingShotDone) return;
 	if (Ball.Pos.X - BallRadius > FieldHalfLength && FMath::Abs(Ball.Pos.Y) < GoalHalfWidth && Ball.Pos.Z < GoalHeight)
 	{
 		if (TrainingMode != 0 && TrainingShotDone) return;

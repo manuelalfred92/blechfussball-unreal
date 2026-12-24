@@ -1,4 +1,4 @@
-﻿#include "BFGameMode.h"
+#include "BFGameMode.h"
 #include "BFGameState.h"
 #include "BFPlayerState.h"
 #include "BFPlayerController.h"
@@ -415,6 +415,7 @@ void ABFGameMode::SpawnMatchActors()
 		if (!A) continue;
 		A->Slot = C.Slot; A->Team = C.Team;
 		A->PlayerNameText = (i < Sim.Names.Num()) ? Sim.Names[i] : TEXT("Spieler");
+		if (A->NameTag) A->NameTag->SetText(FText::FromString(A->PlayerNameText));
 		A->SetTeamVisual(C.Team);
 		A->SetSimState(C.Pos, C.Vel, C.YawDeg, 0, 0, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
 		CarActors.Add(A);
