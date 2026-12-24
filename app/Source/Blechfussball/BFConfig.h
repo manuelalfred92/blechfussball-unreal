@@ -67,6 +67,10 @@ namespace BFConfig
 	constexpr float PadBigRadius = 208.f;
 	constexpr float PadSmallHeight = 165.f;
 	constexpr float PadBigHeight = 168.f;
+	// Darstellungsgroesse der Pads (Godot-Referenz/RL-Optik: klein 0,62 m, gross 1,10 m Radius)
+	// Pickup-Radien oben bleiben unveraendert (RLBot-Werte).
+	constexpr float PadSmallVisualRadius = 62.f;
+	constexpr float PadBigVisualRadius = 110.f;
 
 	// Match
 	constexpr float MatchTime = 300.f;

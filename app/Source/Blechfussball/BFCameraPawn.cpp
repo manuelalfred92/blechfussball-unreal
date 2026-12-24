@@ -51,8 +51,8 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 	{
 		// Menue-Orbit um die Arena
 		MenuOrbitAngle += DeltaSeconds * 0.08f;
-		FVector Center(0, 0, 400);
-		FVector Desired = Center + FVector(FMath::Cos(MenuOrbitAngle) * 3200.f, FMath::Sin(MenuOrbitAngle) * 3200.f, 1100.f);
+		FVector Center(0, 0, 800);
+		FVector Desired = Center + FVector(FMath::Cos(MenuOrbitAngle) * 3400.f, FMath::Sin(MenuOrbitAngle) * 3400.f, 700.f);
 		SetActorLocation(FMath::Lerp(GetActorLocation(), Desired, 1.f - FMath::Exp(-3.f * DeltaSeconds)));
 		LookAtTarget(this, Center);
 		return;

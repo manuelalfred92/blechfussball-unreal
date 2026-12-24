@@ -81,14 +81,14 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	const FLinearColor GrassLight(0.27f, 0.54f, 0.22f);
 	const FLinearColor WallCol(0.72f, 0.80f, 0.88f);      // helle Wandpaneele
 	const FLinearColor WallDark(0.52f, 0.62f, 0.73f);     // Paneelteilung
-	const FLinearColor CeilCol(0.2f, 2.50f, 0.2f);     // DIAG: gruenes Dach
+	const FLinearColor CeilCol(1.00f, 1.05f, 1.10f);    // helles Dach (wird vom Bounce-Fill von unten beleuchtet)
 	const FLinearColor BlueCol(0.10f, 0.45f, 1.0f);
 	const FLinearColor OrangeCol(1.0f, 0.55f, 0.08f);
 	const FLinearColor WhiteCol(0.95f, 0.95f, 0.95f);
 	const FLinearColor GoldCol(1.6f, 1.2f, 0.25f);       // HDR: leuchtende Goldkante
 	const FLinearColor FrameCol(0.92f, 0.94f, 0.96f);     // heller Torrahmen
 	const FLinearColor NetCol(0.16f, 0.18f, 0.22f);
-	const FLinearColor SkyCol(2.50f, 0.2f, 0.2f);       // DIAG: roter Himmel
+	const FLinearColor SkyCol(0.20f, 2.05f, 2.70f);       // HDR-Tuerkis: niedriger Rotanteil haelt die Farbe nach dem Tonemapping saettigt
 
 	// --- Boden: Rasen mit Mahdstreifen (zwei Gruentoeone) ---
 	Box(World, FVector(0, 0, -25), FVector(FieldHalfLength * 2 + 400, FieldHalfWidth * 2 + 400, 50), GrassDark, 0.f, 0.f, 0.f, 0.95f);
@@ -182,15 +182,15 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	}
 
 	// --- Himmel + offenes Dach aus hellen Traegern (Licht + Himmel sichtbar) ---
-	Box(World, FVector(0, 0, 3400.f), FVector(15000, 13000, 40), SkyCol, 0.f, 0.f, 0.f, 1.0f);
+	Box(World, FVector(0, 0, 3400.f), FVector(120000, 120000, 40), SkyCol, 0.f, 0.f, 0.f, 1.0f);
 	for (float Y : {-4096.f, -2048.f, 0.f, 2048.f, 4096.f})
 		Box(World, FVector(0, Y, FieldHeight + 30.f), FVector(FieldHalfLength * 2 + 400, 260, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f);
 	for (float X : {-5120.f, -2560.f, 0.f, 2560.f, 5120.f})
 		Box(World, FVector(X, 0, FieldHeight + 90.f), FVector(260, FieldHalfWidth * 2 + 400, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f);
 
 	// --- Tribuehnen (3 Stufen je Seite) + bunte Zuschauerpunkte ---
-	const FLinearColor StandCol(0.2f, 0.2f, 2.50f);     // DIAG: blaue Tribuehnen
-	const FLinearColor StandCol2(0.2f, 0.2f, 2.50f);
+	const FLinearColor StandCol(0.55f, 0.68f, 0.85f);     // heller als vorher: Tribuehnen fallen sonst in den Schatten
+	const FLinearColor StandCol2(0.72f, 0.82f, 0.95f);
 	const FLinearColor DotCols[] = {
 		FLinearColor(0.9f, 0.3f, 0.25f), FLinearColor(0.25f, 0.5f, 0.95f), FLinearColor(0.95f, 0.85f, 0.3f),
 		FLinearColor(0.95f, 0.95f, 0.95f), FLinearColor(0.2f, 0.85f, 0.8f), FLinearColor(0.55f, 0.3f, 0.85f),
@@ -222,6 +222,30 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		C->bAffectsWorld = true;
 		C->SetCastShadows(true);
 	}
+	// Bounce-Fill von unten: ein nach oben gerichteter Fuell-Sun beleuchtet alle
+	// Unterseiten (Himmelsebene, Dachtraeger, Tribuehnen) gleichmaessig. Punktlichter
+	// allein haben nur 60 m Radius und erreichen die ferne Himmelsflaeche nicht.
+	ADirectionalLight* Bounce = World->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(90.f, 0.f, 0.f), FVector(0, 0, 0), FVector::OneVector));
+	if (Bounce) if (auto* C = Bounce->GetComponentByClass<UDirectionalLightComponent>())
+	{
+		C->Mobility = EComponentMobility::Movable;
+		C->SetIntensity(1.5f);
+		C->SetLightColor(FLinearColor(0.78f, 0.95f, 1.0f));
+		C->SetCastShadows(false);
+	}
+	// Zwei schraege Fuell-Lichter fuer die vertikalen Waende/Tribuehnenfronten
+	// (steigen nach oben, treffen also nicht den Boden).
+	for (float Yaw : {35.f, 215.f})
+	{
+		ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(FRotator(22.f, Yaw, 0.f), FVector(0, 0, 0), FVector::OneVector));
+		if (Fill) if (auto* C = Fill->GetComponentByClass<UDirectionalLightComponent>())
+		{
+			C->Mobility = EComponentMobility::Movable;
+			C->SetIntensity(0.95f);
+			C->SetLightColor(FLinearColor(0.82f, 0.93f, 1.0f));
+			C->SetCastShadows(false);
+		}
+	}
 	ASkyLight* Sky = World->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform(FRotator(0, 0, 0), FVector(0, 0, 4000), FVector::OneVector));
 	if (Sky) if (auto* C = Sky->GetComponentByClass<USkyLightComponent>())
 	{
@@ -247,13 +271,32 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		PPV->bUnbound = true;
 		PPV->Priority = 0;
 		PPV->Settings.bOverride_BloomIntensity = true;
-		PPV->Settings.BloomIntensity = 0.55f;
+		PPV->Settings.BloomIntensity = 0.20f;
 		PPV->Settings.bOverride_BloomThreshold = true;
-		PPV->Settings.BloomThreshold = 1.0f;
+		PPV->Settings.BloomThreshold = 1.3f;
+		PPV->Settings.bOverride_AutoExposureMinBrightness = true;
+		PPV->Settings.AutoExposureMinBrightness = 1.5f; // EV100 fest; Min = Max deaktiviert Eye Adaptation
+		PPV->Settings.bOverride_AutoExposureMaxBrightness = true;
+		PPV->Settings.AutoExposureMaxBrightness = 1.5f;
 		PPV->Settings.bOverride_AutoExposureBias = true;
-		PPV->Settings.AutoExposureBias = 0.0f; // -0.15 machte den Himmel zu dunkel
+		PPV->Settings.AutoExposureBias = 0.0f;
 	}
 
+	// --- Wandfuss-Rampen (45 Grad, wie RL-Uebergang; nur Optik) ---
+	{
+		const FLinearColor RampCol(0.64f, 0.74f, 0.86f);
+		const float RD = 90.f;
+		for (float S : {-1.f, 1.f})
+		{
+			// Seitenwaende Y
+			Box(World, FVector(0, S * (FieldHalfWidth - RD), RD), FVector(FieldHalfLength * 2, 255, 24), RampCol, 0.f, 0.f, S * 45.f, 0.55f);
+			// Stirnwaende X ausserhalb der Toroeffnung
+			float SegLen = FieldHalfWidth - (GoalHalfWidth + 40.f);
+			float SegY = GoalHalfWidth + 40.f + SegLen * 0.5f;
+			for (float SY : {-1.f, 1.f})
+				Box(World, FVector(S * (FieldHalfLength - RD), SY * SegY, RD), FVector(255, SegLen, 24), RampCol, 0.f, S * 45.f, 0.f, 0.55f);
+		}
+	}
 	// --- Boost-Pads (Positionen identisch zur Simulation): Ring + leuchtende Scheibe ---
 	TArray<FVector> BigPads = {FVector(-4096,-3072,0), FVector(-4096,3072,0), FVector(0,-3584,0), FVector(0,3584,0), FVector(4096,-3072,0), FVector(4096,3072,0)};
 	for (auto& P : BigPads)
@@ -261,8 +304,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		FBFPadVisual V; V.Big = true; V.Phase = (float)(OutPadVisuals.Num() % 7) * 0.9f;
 		V.BaseColor = FLinearColor(1.6f, 1.2f, 0.15f);
 		V.RingColor = FLinearColor(2.2f, 1.7f, 0.3f);
-		V.RingActor = Cylinder(World, P + FVector(0, 0, 6), PadBigRadius * 1.45f, 12, V.RingColor, 0.f, 0.3f, &V.RingMat);
-		V.Actor = Cylinder(World, P + FVector(0, 0, 30), PadBigRadius, 48, V.BaseColor, 0.f, 0.25f, &V.PadMat);
+		V.RingActor = Cylinder(World, P + FVector(0, 0, 3), PadBigVisualRadius * 1.30f, 6, V.RingColor, 0.f, 0.3f, &V.RingMat);
+		V.Actor = Cylinder(World, P + FVector(0, 0, 15), PadBigVisualRadius, 26, V.BaseColor, 0.f, 0.25f, &V.PadMat);
 		OutPadVisuals.Add(V);
 	}
 	const float Small[][2] = {
@@ -277,8 +320,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		FBFPadVisual V; V.Big = false; V.Phase = (float)(OutPadVisuals.Num() % 11) * 0.55f;
 		V.BaseColor = FLinearColor(0.3f, 1.6f, 1.9f);
 		V.RingColor = FLinearColor(0.3f, 2.0f, 2.4f);
-		V.RingActor = Cylinder(World, FVector(S[0], S[1], 5), PadSmallRadius * 1.45f, 10, V.RingColor, 0.f, 0.25f, &V.RingMat);
-		V.Actor = Cylinder(World, FVector(S[0], S[1], 22), PadSmallRadius, 36, V.BaseColor, 0.f, 0.25f, &V.PadMat);
+		V.RingActor = Cylinder(World, FVector(S[0], S[1], 2.5f), PadSmallVisualRadius * 1.35f, 5, V.RingColor, 0.f, 0.25f, &V.RingMat);
+		V.Actor = Cylinder(World, FVector(S[0], S[1], 11), PadSmallVisualRadius, 18, V.BaseColor, 0.f, 0.25f, &V.PadMat);
 		OutPadVisuals.Add(V);
 	}
 }

@@ -27,26 +27,32 @@ void UBFBFHudWidget::BuildTree()
 	if (!WidgetTree) WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
 	RootCanvas = NewObject<UCanvasPanel>(this);
 	WidgetTree->RootWidget = RootCanvas;
-	// Pixel-Offsets statt Bruchteile: bei 0.085*1440=122px lag "Time" unter
-	// dem Panel (bis 118px). Jetzt alle drei Zeilen garantiert im Panel.
+	// ACHTUNG SConstraintCanvas: bei nicht gedehnten Ankern (min == max) sind
+	// FMargin.Right/Bottom die BREITE/HOEHE (nicht die rechte/untere Kante).
+	// Alle Koordinaten hier in logischen 1920x1080 (DPI-Scale 1.333 bei 2560x1440).
+	auto Place = [](UWidget* W, float AX, float AY, float X, float Y, float SX, float SY) {
+		if (auto* CSlot = Cast<UCanvasPanelSlot>(W->Slot))
+		{
+			CSlot->SetAnchors(FAnchors(AX, AY, AX, AY));
+			CSlot->SetAlignment(FVector2D(0.f, 0.f));
+			CSlot->SetOffsets(FMargin(X, Y, SX, SY));
+		}
+	};
+	// Pixel-Offsets statt Bruchteile: alle drei Zeilen liegen sicher im 110px-Panel.
 	auto TopCenter = [&](UTextBlock* T, float TopPx, float HeightPx, float Size) {
 		RootCanvas->AddChild(T);
-		if (auto* CSlot = Cast<UCanvasPanelSlot>(T->Slot))
-		{
-			CSlot->SetAnchors(FAnchors(0.5f, 0.0f, 0.5f, 0.0f));
-			CSlot->SetAlignment(FVector2D(0.5f, 0.0f));
-			CSlot->SetOffsets(FMargin(-210.f, TopPx, 210.f, TopPx + HeightPx));
-		}
+		Place(T, 0.5f, 0.f, -210.f, TopPx, 420.f, HeightPx);
+		T->SetJustification(ETextJustify::Center);
 		T->SetFontSize(static_cast<int32>(Size));
 	};
 	// Dunkelblaue Panels (UBorder) hinter Score/Zeit, Boost und Speed/Info.
-	auto PanelRect = [&](FAnchors Anch, FMargin Offs, FVector2D Align) {
+	auto PanelRect = [&](float AX, float AY, float X, float Y, float SX, float SY) {
 		UBorder* P = NewObject<UBorder>(this);
 		P->SetBrushColor(FLinearColor(0.02f, 0.05f, 0.12f, 0.78f));
 		RootCanvas->AddChild(P);
-		if (auto* S = Cast<UCanvasPanelSlot>(P->Slot)) { S->SetAnchors(Anch); S->SetOffsets(Offs); S->SetAlignment(Align); }
+		Place(P, AX, AY, X, Y, SX, SY);
 	};
-	PanelRect(FAnchors(0.5f, 0.0f, 0.5f, 0.0f), FMargin(-210.f, 8.f, 210.f, 118.f), FVector2D(0.5f, 0.0f));
+	PanelRect(0.5f, 0.0f, -210.f, 8.f, 420.f, 110.f);
 	TitleText = NewObject<UTextBlock>(this);
 	SetT(TitleText, TEXT("BLECHFUSSBALL"));
 	TitleText->SetColorAndOpacity(FLinearColor(0.35f, 0.9f, 1.0f));
@@ -62,38 +68,36 @@ void UBFBFHudWidget::BuildTree()
 	SetT(BannerText, TEXT(""));
 	BannerText->SetColorAndOpacity(FLinearColor(1, 1, 1));
 	RootCanvas->AddChild(BannerText);
-	if (auto* CSlot = Cast<UCanvasPanelSlot>(BannerText->Slot))
-	{
-		CSlot->SetAnchors(FAnchors(0.5f, 0.35f, 0.5f, 0.35f));
-		CSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-	}
+	Place(BannerText, 0.5f, 0.35f, -600.f, -60.f, 1200.f, 120.f);
+	BannerText->SetJustification(ETextJustify::Center);
 	BannerText->SetFontSize(56);
-	PanelRect(FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FMargin(-330.f, -135.f, -18.f, -18.f), FVector2D(1.0f, 1.0f));
-	PanelRect(FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FMargin(18.f, -135.f, 330.f, -18.f), FVector2D(0.0f, 1.0f));
+	PanelRect(1.0f, 1.0f, -330.f, -135.f, 312.f, 117.f);
+	PanelRect(0.0f, 1.0f, 18.f, -135.f, 312.f, 117.f);
 	InfoText = NewObject<UTextBlock>(this);
 	SetT(InfoText, TEXT(""));
 	InfoText->SetFontSize(16);
 	InfoText->SetColorAndOpacity(FLinearColor(0.8f, 0.9f, 1.0f));
 	RootCanvas->AddChild(InfoText);
-	if (auto* CSlot = Cast<UCanvasPanelSlot>(InfoText->Slot)) { CSlot->SetAnchors(FAnchors(0.0f, 1.0f, 0.0f, 1.0f)); CSlot->SetAlignment(FVector2D(0.0f, 1.0f)); CSlot->SetOffsets(FMargin(30.f, -112.f, 312.f, -92.f)); }
+	Place(InfoText, 0.0f, 1.0f, 30.f, -112.f, 288.f, 20.f);
 	SpeedText = NewObject<UTextBlock>(this);
 	SetT(SpeedText, TEXT("0 km/h"));
 	SpeedText->SetFontSize(20);
 	SpeedText->SetColorAndOpacity(FLinearColor(1.0f, 0.9f, 0.4f));
 	RootCanvas->AddChild(SpeedText);
-	if (auto* CSlot = Cast<UCanvasPanelSlot>(SpeedText->Slot)) { CSlot->SetAnchors(FAnchors(0.0f, 1.0f, 0.0f, 1.0f)); CSlot->SetAlignment(FVector2D(0.0f, 1.0f)); CSlot->SetOffsets(FMargin(30.f, -80.f, 312.f, -48.f)); }
+	Place(SpeedText, 0.0f, 1.0f, 30.f, -80.f, 288.f, 32.f);
 	// Boost gross rechts unten
 	BoostText = NewObject<UTextBlock>(this);
 	SetT(BoostText, TEXT("Boost 33"));
 	BoostText->SetFontSize(28);
 	BoostText->SetColorAndOpacity(FLinearColor(0.35f, 0.95f, 1.0f));
+	BoostText->SetJustification(ETextJustify::Right);
 	RootCanvas->AddChild(BoostText);
-	if (auto* CSlot = Cast<UCanvasPanelSlot>(BoostText->Slot)) { CSlot->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f)); CSlot->SetAlignment(FVector2D(1.0f, 1.0f)); CSlot->SetOffsets(FMargin(-312.f, -112.f, -30.f, -80.f)); }
+	Place(BoostText, 1.0f, 1.0f, -318.f, -112.f, 288.f, 32.f);
 	BoostBar = NewObject<UProgressBar>(this);
 	BoostBar->SetPercent(0.33f);
 	BoostBar->SetFillColorAndOpacity(FLinearColor(0.3f, 0.85f, 1.0f));
 	RootCanvas->AddChild(BoostBar);
-	if (auto* CSlot = Cast<UCanvasPanelSlot>(BoostBar->Slot)) { CSlot->SetAnchors(FAnchors(1.0f, 1.0f, 1.0f, 1.0f)); CSlot->SetAlignment(FVector2D(1.0f, 1.0f)); CSlot->SetOffsets(FMargin(-310.f, -70.f, -30.f, -46.f)); }
+	Place(BoostBar, 1.0f, 1.0f, -318.f, -70.f, 288.f, 24.f);
 	PlayerListWidget = NewObject<UVerticalBox>(this);
 	RootCanvas->AddChild(PlayerListWidget);
 	if (auto* CSlot = Cast<UCanvasPanelSlot>(PlayerListWidget->Slot))
