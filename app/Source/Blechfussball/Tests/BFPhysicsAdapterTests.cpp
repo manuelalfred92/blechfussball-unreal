@@ -1084,6 +1084,76 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		}
 	}
 
+	// --- P12i: Modus 2 klemmt nicht an Wandfuss-Rundung und Tor ---
+	{
+		int32 Arena = -1, Car = -1;
+		FString Err;
+		if (TestTrue(TEXT("P12i Wandfuss: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
+		{
+			// Langsamer Ansatz (400 uu/s + Vollgas) an die Wandfuss-Rundung
+			// (Fuss bei RS.x = 4454,4): Auto muss klettern, nicht haengen bleiben.
+			BFRS::SetCarState(Arena, Car, FVector(4200.f, 300.f, 17.03f), FQuat::Identity, FVector(400.f, 0.f, 0.f), FVector::ZeroVector, 33.f);
+			BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
+			float MaxZ = 17.03f;
+			for (int32 i = 0; i < 480; ++i)
+			{
+				BFRS::Step(Arena, 1);
+				BFRS::FBFRSMappedCar S;
+				if (BFRS::GetCarState(Arena, Car, S)) MaxZ = FMath::Max(MaxZ, S.Position.Z);
+			}
+			AddInfo(FString::Printf(TEXT("P12i Wandfuss 400 Modus 2: maxZ=%.1f"), MaxZ));
+			TestTrue(TEXT("P12i Modus 2 klettert an der Wandfuss-Rundung (maxZ > 500)"), MaxZ > 500.f);
+			BFRS::DestroyArena(Arena);
+		}
+	}
+	{
+		int32 Arena = -1, Car = -1;
+		FString Err;
+		if (TestTrue(TEXT("P12i Tor: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
+		{
+			// Gerade ins Tor (+RS.Y = BF +X; Torlinie RS.y = 5888, Rueckwand 6900).
+			const FQuat Yaw90(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(90.f));
+			BFRS::SetCarState(Arena, Car, FVector(0.f, 5200.f, 17.03f), Yaw90, FVector(0.f, 800.f, 0.f), FVector::ZeroVector, 33.f);
+			BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
+			float MaxY = 5200.f;
+			for (int32 i = 0; i < 360; ++i)
+			{
+				BFRS::Step(Arena, 1);
+				BFRS::FBFRSMappedCar S;
+				if (BFRS::GetCarState(Arena, Car, S)) MaxY = FMath::Max(MaxY, S.Position.Y);
+			}
+			AddInfo(FString::Printf(TEXT("P12i Tor Einfahrt Modus 2: maxY=%.1f"), MaxY));
+			TestTrue(TEXT("P12i Modus 2 faehrt ins Tor (maxY > 6300)"), MaxY > 6300.f);
+			BFRS::DestroyArena(Arena);
+		}
+	}
+
+	// --- P12j: Stirnwand-Rampe laeuft am Torpfosten aus (keine Endkappe) ---
+	{
+		int32 Arena = -1, Car = -1;
+		FString Err;
+		if (TestTrue(TEXT("P12j Stirnwand-Rampe: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
+		{
+			// Auf der Stirnwand-Rampe (BF X=5750, Y=2000, Z=52) mit 700 uu/s
+			// Richtung -Y (BF) = +RS.X auf das Tor zu. Frueher stoppte die
+			// Rampen-Endkappe bei BF Y ~ +1027; jetzt rollt das Auto ueber die
+			// Anfasung ins Tor (Torraum BF X > 5888).
+			BFRS::SetCarState(Arena, Car, FVector(-2000.f, 5750.f, 52.f), FQuat::Identity, FVector(700.f, 0.f, 0.f), FVector::ZeroVector, 33.f);
+			BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
+			FVector Last = FVector::ZeroVector;
+			for (int32 i = 0; i < 600; ++i)
+			{
+				BFRS::Step(Arena, 1);
+				BFRS::FBFRSMappedCar S;
+				if (BFRS::GetCarState(Arena, Car, S)) Last = S.Position;
+			}
+			AddInfo(FString::Printf(TEXT("P12j Stirnwand-Rampe Modus 2: Ende RS=(%.1f, %.1f, %.1f) = BF (%.1f, %.1f, %.1f)"),
+				Last.X, Last.Y, Last.Z, Last.Y, -Last.X, Last.Z));
+			TestTrue(TEXT("P12j Modus 2 rollt ueber die Anfasung ins Tor (BF X > 5900)"), Last.Y > 5900.f);
+			BFRS::DestroyArena(Arena);
+		}
+	}
+
 	// --- P12g: Modus 2 = formnahe konvexe Huelle == BFConfig ---
 	{
 		int32 Arena = -1, Car = -1;

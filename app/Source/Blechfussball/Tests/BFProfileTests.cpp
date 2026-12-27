@@ -92,7 +92,7 @@ bool FBFProfileRLNah::RunTest(const FString& Parameters)
 			if (TestTrue(TEXT("GetCarHitbox (rl_nah)"), BFRS::GetCarHitbox(Arena, Car, Size, Offset)))
 			{
 				AddInfo(FString::Printf(TEXT("rl_nah Huellen-BBox: Size=(%.3f, %.3f, %.3f) Offset=(%.3f, %.3f, %.3f)"), Size.X, Size.Y, Size.Z, Offset.X, Offset.Y, Offset.Z));
-				TestTrue(TEXT("rl_nah Huellen-BBox 133 x 68 x 47.6, Versatz 13.9/0/11.3"),
+				TestTrue(TEXT("rl_nah Huellen-BBox 133 x 68 x 33.7, Versatz 13.9/0/18.25"),
 					(Size - FVector(BFConfig::ShapeHullBBoxSizeX, BFConfig::ShapeHullBBoxSizeY, BFConfig::ShapeHullBBoxSizeZ)).Size() < 0.01f &&
 					(Offset - FVector(BFConfig::ShapeHullBBoxOffsetX, BFConfig::ShapeHullBBoxOffsetY, BFConfig::ShapeHullBBoxOffsetZ)).Size() < 0.01f);
 			}

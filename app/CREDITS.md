@@ -16,6 +16,13 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - Eingebaut als Sichtmodell über `tools/art/convert_car_stylized.py` → `tools/art/out/bf_car_user.obj` (Gruppen `body`/`wheel_FL/FR/RL/RR`), Texturen `tools/art/out/bf_car_stylized_{body,wheels_left,wheels_right}.png`, UE-Import `tools/ue/import_car_stylized.py` → `/Game/Cars/Textures/T_Stylized*` + `/Game/Cars/M_CarStylized` (Unlit). Eingebettete Fallback-Kopie `Source/Blechfussball/BFCarUserData.h`.
 - Gebackene Maße (CarVisualScale 1,0, P12e einheitlicher Maßstab ohne Streckung): 190 × 97,2 × 74,5 cm, Unterkante −40,7, Dach +33,81; bei `rl_nah` (×0,7) 133 × 68,0 × 52,2 cm (Dach 52,2 uu ueber Boden). Die formnahe Compound-Hitbox (`BFConfig::BFGetShapeHitboxBoxes`, 8 Boxen) ist aus den Oberflächenmaßen dieses Sichtmodells abgeleitet (siehe `.ai\plan\PHYSIK.md` P12e).
 
+## Ball-Sichtmodell "Simple soccer football" (Smirnoff Alexander, Nutzer-ZIP)
+
+- Modell **"Simple soccer football" von Smirnoff Alexander**, vom Nutzer bereitgestelltes ZIP `Simple soccer football by Smirnoff Alexander - 57u6P7Sr7K0.zip` (`ball.obj`, `ball.mtl`, `black.jpg`, `white.jpg`).
+- **Lizenz:** Im ZIP lag keine Lizenzdatei; Lizenz vor einer Veröffentlichung klären. Der Urheber Smirnoff Alexander wird hiermit genannt (Namensnennung). Keine Rocket-League-Datei.
+- Quelle im Projekt: `tools\art\out\ball_user\`; Umwandlung `tools\art\convert_ball_user.py` → `tools\art\out\bf_ball_user.obj` (13.200 Dreiecke: 8.240 weiß, 4.960 schwarz; auf Radius 100 cm normiert, Winding für Unreal gedreht) und `bf_ball_white.jpg` / `bf_ball_black.jpg`; eingebettete Fallback-Kopie `Source\Blechfussball\BFBallUserData.h` (`tools\ue\gen_ball_user_embedded.ps1`).
+- UE-Import `tools\ue\import_ball_assets.py` → `/Game/Ball/Textures/T_BallWhite`, `T_BallBlack` und `/Game/Ball/M_Ball` (Lit, Roughness 0,42, Specular 0,45). Sichtmodell in `BFBallActor` (zwei ProceduralMesh-Sektionen, sichtbarer Radius = `BallRadius` × `BallVisualScale`); Physik unverändert, frühere Kugel mit Cyan-Bändern nur noch Fallback.
+
 ## Früheres Nutzer-Auto (Mint, CC0 1.0, nicht mehr als Sichtmodell verwendet)
 
 - Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer; durch „Stylized Car“ ersetzt (alte Dateien nur noch historisch in `tools/art/out/bf_car_user_diffuse.jpg` / Generator `convert_car_user.py`).
@@ -28,9 +35,10 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 ## CC0-PBR-Texturen (G1b, ambientCG)
 - Lizenz: CC0 1.0 (keine Namensnennung erforderlich; Quelle/Hersteller: ambientCG).
-- Grass002 (2K-JPG), https://ambientcg.com/view?id=Grass002 — `tools\art\out\g1_pbr\Grass002_Color.jpg`, `Grass002_NormalGL.jpg`, `Grass002_Roughness.jpg`.
-- Metal032 (2K-JPG, grauer Stahl), https://ambientcg.com/view?id=Metal032 — `tools\art\out\g1_pbr\Metal006_Color.jpg`, `Metal006_NormalGL.jpg`, `Metal006_Roughness.jpg` (Zielnamen des Fetch-Skripts).
-- Concrete037 (2K-JPG), https://ambientcg.com/view?id=Concrete037 — `tools\art\out\g1_pbr\Concrete037_Color.jpg`, `Concrete037_NormalGL.jpg`, `Concrete037_Roughness.jpg`.
+- Grass005 (2K-JPG, satter kurzer Rasen; G2-Nachtrag 27.12.2026, ersetzt Grass002), https://ambientcg.com/view?id=Grass005 - `tools\art\out\g2_pbr\Grass005_Color.jpg`, `Grass005_NormalGL.jpg`, `Grass005_Roughness.jpg` (Skript `tools\art\fetch_g2_textures.ps1`).
+- Metal038 (2K-JPG, dunkler Stahl mit Kratzern; G2-Nachtrag 27.12.2026, ersetzt Metal032/Metal006), https://ambientcg.com/view?id=Metal038 - `tools\art\out\g2_pbr\Metal038_Color.jpg`, `Metal038_NormalGL.jpg`, `Metal038_Roughness.jpg` (Skript `tools\art\fetch_g2_textures.ps1`).
+- Concrete037 (2K-JPG), https://ambientcg.com/view?id=Concrete037 - `tools\art\out\g1_pbr\Concrete037_Color.jpg`, `Concrete037_NormalGL.jpg`, `Concrete037_Roughness.jpg`.
+- Frueher verwendet (nicht mehr aktiv): Grass002 und Metal032 (`tools\art\out\g1_pbr\Grass002_*` / `Metal006_*`, Skript `tools\art\fetch_g1_pbr.ps1`).
 - Download-/Extraktionsskript: `tools\art\fetch_g1_pbr.ps1` (Zips unter `tools\art\out\g1_pbr\_zips\`). Die JPGs liegen nicht in `Content` — nur die daraus importierten `uasset`-Texturen `/Game/Arena/Textures/T_Grass_*`, `T_Metal_*`, `T_Concrete_*` sowie die eigenen Defaults `T_White` / `T_FlatNormal` (im Fetch-Skript erzeugt). Verwendet über `M_BFBase` / `M_ArenaGlass` (Import: `tools\ue\import_g1_assets.py`).
 
 ## Eigene G1-Texturen (Grafik-Paket G1)

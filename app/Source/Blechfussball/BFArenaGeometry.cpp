@@ -136,6 +136,40 @@ namespace
 	bool IsEndEdge(const FEdge& E) { return FMath::Abs(E.A.X) == FieldHalfLength && FMath::Abs(E.B.X) == FieldHalfLength; }
 	bool IsCornerEdge(const FEdge& E) { return !IsSideEdge(E) && !IsEndEdge(E); }
 
+	// P12j: Tor-Rampen-Anfasung. An der Stirnwand laeuft die Boden-Wand-
+	// Rundung auf den Torpfosten (Y = +-GoalHalfWidth) ueber GoalRampTaper
+	// uu spitz aus (Radius -> 0), damit ein Auto auf der Stirnwand-Rampe
+	// nicht an einer senkrechten Endkappe am Torpfosten haengen bleibt,
+	// sondern vor dem Tor auf den Boden abrutscht/weiterrollt. Die
+	// Endkappe entfaellt damit; die Stirnwand reicht dort bis Z = 0.
+	constexpr float GoalRampTaper = 384.f;
+	constexpr int32 GoalRampTaperStations = 6;
+
+	float GoalRampScaleAbsY(float YAbs)
+	{
+		const float T = (YAbs - GoalHalfWidth) / GoalRampTaper;
+		if (T <= 0.f) return 0.f;
+		if (T >= 1.f) return 1.f;
+		return T * T * (3.f - 2.f * T); // weicher Auslauf, Enden exakt 0/1
+	}
+
+	// Punkt der Boden-Wand-Rundung mit variablem Radius (P12j: Tor-Anfasung;
+	// Radius = FloorWallRampRadius ergibt exakt FloorRampPoint).
+	FVector ScaledFloorRampPoint(const FVector2D& WallPoint, const FVector2D& Out, int32 SegmentIndex, int32 Segments, float Radius)
+	{
+		if (Radius <= 1e-3f) return FVector(WallPoint.X, WallPoint.Y, 0.f);
+		const FVector2D Center = WallPoint - Out * Radius;
+		// Endpunkte exakt als Wandpunkt bzw. Rundungszentrum zurueckgeben:
+		// Center + Out*Radius rundet bei schrägen Out-Richtungen (Ecken) sonst
+		// 1 ULP daneben und erzeugt Export-Dubletten zu den Wandpunkten.
+		if (SegmentIndex <= 0) return FVector(Center.X, Center.Y, 0.f);
+		if (SegmentIndex >= Segments) return FVector(WallPoint.X, WallPoint.Y, Radius);
+		const float Angle = -UE_HALF_PI + (float)SegmentIndex / (float)Segments * (UE_PI / 2.f);
+		return FVector(Center.X + Out.X * Radius * FMath::Cos(Angle),
+			Center.Y + Out.Y * Radius * FMath::Cos(Angle),
+			Radius + Radius * FMath::Sin(Angle));
+	}
+
 	// Punkt der Boden-Wand-Rundung fuer eine Wandkante: WallPoint2D ist
 	// ein Punkt auf der Wand, SegmentIndex in [0, Segments]. Index 0 liegt
 	// auf dem Boden (Abstand Radius von der Wand), Index Segments auf der
@@ -143,17 +177,7 @@ namespace
 	// Querschnitt, zentriert Radius von der Wand entfernt.
 	FVector FloorRampPoint(const FVector2D& WallPoint, const FVector2D& Out, int32 SegmentIndex, int32 Segments)
 	{
-		const float R = FloorWallRampRadius;
-		const FVector2D Center = WallPoint - Out * R;
-		// Endpunkte exakt als Wandpunkt bzw. Rundungszentrum zurueckgeben:
-		// Center + Out*R rundet bei schrägen Out-Richtungen (Ecken) sonst
-		// 1 ULP daneben und erzeugt Export-Dubletten zu den Wandpunkten.
-		if (SegmentIndex <= 0) return FVector(Center.X, Center.Y, 0.f);
-		if (SegmentIndex >= Segments) return FVector(WallPoint.X, WallPoint.Y, R);
-		const float Angle = -UE_HALF_PI + (float)SegmentIndex / (float)Segments * (UE_PI / 2.f);
-		return FVector(Center.X + Out.X * R * FMath::Cos(Angle),
-			Center.Y + Out.Y * R * FMath::Cos(Angle),
-			R + R * FMath::Sin(Angle));
+		return ScaledFloorRampPoint(WallPoint, Out, SegmentIndex, Segments, FloorWallRampRadius);
 	}
 
 	// Entsprechend die Wand-Decke-Rundung: Index 0 auf der Wand
@@ -246,34 +270,39 @@ namespace
 			const FVector Bf(E.B.X - E.Out.X * FloorWallRampRadius, E.B.Y - E.Out.Y * FloorWallRampRadius, 0.f);
 			if (IsEndEdge(E))
 			{
-				const float X = Af.X; // = Stirnwand minus Radius
-				// Zwischenglied bei X = +-FieldHalfLength (Stirnwand): die Kante
-				// Einschnitt -> Stirnwand gehoert zur Rampen-Endkappe,
-				// Stirnwand -> Torrueckwand zur Torseitenwand.
-				const float XFront = X > 0.f ? FieldHalfLength : -FieldHalfLength;
-				const float XBack = X > 0.f ? FieldHalfLength + GoalDepth : -(FieldHalfLength + GoalDepth);
-				if (E.A.Y > E.B.Y) // von +Y nach -Y
+				// P12j: Fusskante folgt der Tor-Anfasung (Radius nimmt ueber
+				// GoalRampTaper bis GoalHalfWidth auf 0 ab), damit Rampen-
+				// und Bodenkanten exakt zusammenpassen.
+				const float WallX = E.A.X;
+				const float SX = E.Out.X > 0.f ? 1.f : -1.f;
+				const float FootX = WallX - E.Out.X * FloorWallRampRadius;
+				const float XBack = SX * (FieldHalfLength + GoalDepth);
+				const float StartSign = E.A.Y >= 0.f ? 1.f : -1.f;
+				auto AddFoot = [&](float YAbs, float Sign)
 				{
-					Points.Add(Af);
-					Points.Add(FVector(X, GoalHalfWidth, 0.f));
-					Points.Add(FVector(XFront, GoalHalfWidth, 0.f));
-					Points.Add(FVector(XBack, GoalHalfWidth, 0.f));
-					Points.Add(FVector(XBack, -GoalHalfWidth, 0.f));
-					Points.Add(FVector(XFront, -GoalHalfWidth, 0.f));
-					Points.Add(FVector(X, -GoalHalfWidth, 0.f));
-					Points.Add(Bf);
-				}
-				else // von -Y nach +Y
+					const float R = FloorWallRampRadius * GoalRampScaleAbsY(YAbs);
+					Points.Add(FVector(WallX - E.Out.X * R, Sign * YAbs, 0.f));
+				};
+				Points.Add(Af);
+				// gerade Fusskante CornerY -> GoalHalfWidth + GoalRampTaper
+				Points.Add(FVector(FootX, StartSign * (GoalHalfWidth + GoalRampTaper), 0.f));
+				// Anfasung bis zum Torpfosten (Radius -> 0)
+				for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
 				{
-					Points.Add(Af);
-					Points.Add(FVector(X, -GoalHalfWidth, 0.f));
-					Points.Add(FVector(XFront, -GoalHalfWidth, 0.f));
-					Points.Add(FVector(XBack, -GoalHalfWidth, 0.f));
-					Points.Add(FVector(XBack, GoalHalfWidth, 0.f));
-					Points.Add(FVector(XFront, GoalHalfWidth, 0.f));
-					Points.Add(FVector(X, GoalHalfWidth, 0.f));
-					Points.Add(Bf);
+					const float YA = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+					AddFoot(YA, StartSign);
 				}
+				// Torraum
+				Points.Add(FVector(XBack, StartSign * GoalHalfWidth, 0.f));
+				Points.Add(FVector(XBack, -StartSign * GoalHalfWidth, 0.f));
+				// gegenueberliegende Seite: Torpfosten -> Anfasung -> gerade Fusskante
+				Points.Add(FVector(WallX, -StartSign * GoalHalfWidth, 0.f));
+				for (int32 k = 1; k <= GoalRampTaperStations; ++k)
+				{
+					const float YA = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+					AddFoot(YA, -StartSign);
+				}
+				Points.Add(Bf);
 			}
 			else
 			{
@@ -300,21 +329,25 @@ namespace
 			const FVector Bc(E.B.X - E.Out.X * R, E.B.Y - E.Out.Y * R, FieldHeight);
 			if (IsEndEdge(E))
 			{
+				// P12j: Deckenrand an denselben Y-Stationen wie die Stirnwand
+				// teilen (obere Wandkante ist dort durch die Anfasung geteilt,
+				// Wand-Decke-Rampe ebenfalls).
 				const float X = Ac.X;
-				if (E.A.Y > E.B.Y)
+				const float StartSign = E.A.Y >= 0.f ? 1.f : -1.f;
+				Points.Add(Ac);
+				Points.Add(FVector(X, StartSign * (GoalHalfWidth + GoalRampTaper), FieldHeight));
+				for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
 				{
-					Points.Add(Ac);
-					Points.Add(FVector(X, GoalHalfWidth, FieldHeight));
-					Points.Add(FVector(X, -GoalHalfWidth, FieldHeight));
-					Points.Add(Bc);
+					const float YA = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+					Points.Add(FVector(X, StartSign * YA, FieldHeight));
 				}
-				else
+				Points.Add(FVector(X, -StartSign * GoalHalfWidth, FieldHeight));
+				for (int32 k = 1; k <= GoalRampTaperStations; ++k)
 				{
-					Points.Add(Ac);
-					Points.Add(FVector(X, -GoalHalfWidth, FieldHeight));
-					Points.Add(FVector(X, GoalHalfWidth, FieldHeight));
-					Points.Add(Bc);
+					const float YA = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+					Points.Add(FVector(X, -StartSign * YA, FieldHeight));
 				}
+				Points.Add(Bc);
 			}
 			else
 			{
@@ -358,13 +391,45 @@ namespace
 				FBFMesh& M = Set.EndWalls;
 				const float X = E.A.X;
 				const float CornerY = FMath::Abs(E.A.Y); // FieldHalfWidth - CornerRadius = 3385,6
-				// Seiten unterteilt in unterem (bis Torhoehe) und oberem
-				// Teil, damit die Kanten mit Torseiten (0..R, R..Torhoehe)
-				// und dem ueberem Tor-Abschnitt exakt zusammenpassen.
-				AddWallQuad(M, X, GoalHalfWidth, CornerY, ZLo, GoalHeight);
-				AddWallQuad(M, X, GoalHalfWidth, CornerY, GoalHeight, ZHi);
-				AddWallQuad(M, X, -CornerY, -GoalHalfWidth, ZLo, GoalHeight);
-				AddWallQuad(M, X, -CornerY, -GoalHalfWidth, GoalHeight, ZHi);
+				// P12j: Unterkante der Stirnwand folgt der Tor-Rampen-Anfasung
+				// (ab GoalHalfWidth + GoalRampTaper wieder auf ZLo = 256, zum
+				// Torpfosten hin bis Z = 0). Zellen an denselben Y-Stationen
+				// wie die Rampen-Anfasung, damit die Kanten exakt passen; bei
+				// Z = 256 geteilt (Torseitenwand hat dort ebenfalls eine Kante).
+				for (float SY : { -1.f, 1.f })
+				{
+					float YPrev = SY * CornerY;
+					float BPrev = FloorWallRampRadius;
+					auto AddWallCell = [&](float YNext, float BNext)
+					{
+						if (BPrev < FloorWallRampRadius - 1e-3f && BNext < FloorWallRampRadius - 1e-3f)
+						{
+							AddQuad(M, FVector(X, YPrev, BPrev), FVector(X, YNext, BNext),
+								FVector(X, YNext, FloorWallRampRadius), FVector(X, YPrev, FloorWallRampRadius));
+						}
+						else if (BPrev < FloorWallRampRadius - 1e-3f)
+						{
+							AddTri(M, FVector(X, YPrev, BPrev), FVector(X, YNext, FloorWallRampRadius),
+								FVector(X, YPrev, FloorWallRampRadius));
+						}
+						else if (BNext < FloorWallRampRadius - 1e-3f)
+						{
+							AddTri(M, FVector(X, YPrev, FloorWallRampRadius), FVector(X, YNext, BNext),
+								FVector(X, YNext, FloorWallRampRadius));
+						}
+						AddWallQuad(M, X, YPrev, YNext, FloorWallRampRadius, GoalHeight);
+						AddWallQuad(M, X, YPrev, YNext, GoalHeight, ZHi);
+						YPrev = YNext;
+						BPrev = BNext;
+					};
+					// gerade Aussenzelle bis GoalHalfWidth + GoalRampTaper
+					AddWallCell(SY * (GoalHalfWidth + GoalRampTaper), FloorWallRampRadius);
+					for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
+					{
+						const float YA = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+						AddWallCell(SY * YA, FloorWallRampRadius * GoalRampScaleAbsY(YA));
+					}
+				}
 				AddWallQuad(M, X, -GoalHalfWidth, GoalHalfWidth, GoalHeight, ZHi);
 			}
 		}
@@ -378,9 +443,31 @@ namespace
 			{
 				const float X = E.A.X;
 				const float CornerY = FMath::Abs(E.A.Y);
-				// Nur ausserhalb der Toroeffnung: Ecke -> Torrand.
-				AddRampStrip(Mesh, FVector2D(X, CornerY), FVector2D(X, GoalHalfWidth), E.Out, true);
-				AddRampStrip(Mesh, FVector2D(X, -CornerY), FVector2D(X, -GoalHalfWidth), E.Out, true);
+				const float FullY = GoalHalfWidth + GoalRampTaper;
+				// P12j: Nur ausserhalb der Toroeffnung; Torrand mit Anfasung
+				// (Radius 256 an GoalHalfWidth + GoalRampTaper -> 0 am Pfosten).
+				AddRampStrip(Mesh, FVector2D(X, CornerY), FVector2D(X, FullY), E.Out, true);
+				AddRampStrip(Mesh, FVector2D(X, -CornerY), FVector2D(X, -FullY), E.Out, true);
+				for (float SY : { -1.f, 1.f })
+				{
+					float YPrevAbs = FullY;
+					float RPrev = FloorWallRampRadius;
+					for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
+					{
+						const float YNextAbs = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+						const float RNext = FloorWallRampRadius * GoalRampScaleAbsY(YNextAbs);
+						for (int32 j = 0; j < FloorWallRampSegments; ++j)
+						{
+							const FVector A0 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j, FloorWallRampSegments, RPrev);
+							const FVector A1 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j + 1, FloorWallRampSegments, RPrev);
+							const FVector B0 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j, FloorWallRampSegments, RNext);
+							const FVector B1 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j + 1, FloorWallRampSegments, RNext);
+							AddQuad(Mesh, A0, B0, B1, A1);
+						}
+						YPrevAbs = YNextAbs;
+						RPrev = RNext;
+					}
+				}
 			}
 			else
 			{
@@ -403,11 +490,22 @@ namespace
 			{
 				const float X = E.A.X;
 				const float CornerY = FMath::Abs(E.A.Y);
-				// Drei Stuecke ueber die ganze Stirnwand, passend zu den
-				// drei Hoehen-Abschnitten der Endwand (s. BuildWalls).
-				AddRampStrip(Mesh, FVector2D(X, CornerY), FVector2D(X, GoalHalfWidth), E.Out, false);
+				const float FullY = GoalHalfWidth + GoalRampTaper;
+				// P12j: Aussenstuecke an den Y-Stationen der Stirnwand geteilt
+				// (obere Wandkante der Anfasung), Tor-Abschnitt in einem Stueck.
+				AddRampStrip(Mesh, FVector2D(X, CornerY), FVector2D(X, FullY), E.Out, false);
+				AddRampStrip(Mesh, FVector2D(X, -CornerY), FVector2D(X, -FullY), E.Out, false);
+				for (float SY : { -1.f, 1.f })
+				{
+					float YPrevAbs = FullY;
+					for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
+					{
+						const float YNextAbs = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+						AddRampStrip(Mesh, FVector2D(X, SY * YPrevAbs), FVector2D(X, SY * YNextAbs), E.Out, false);
+						YPrevAbs = YNextAbs;
+					}
+				}
 				AddRampStrip(Mesh, FVector2D(X, GoalHalfWidth), FVector2D(X, -GoalHalfWidth), E.Out, false);
-				AddRampStrip(Mesh, FVector2D(X, -GoalHalfWidth), FVector2D(X, -CornerY), E.Out, false);
 			}
 			else
 			{
@@ -448,20 +546,9 @@ namespace
 					FVector(XBack, Y, FloorWallRampRadius), FVector(XFront, Y, FloorWallRampRadius));
 				AddQuad(Mesh, FVector(XFront, Y, FloorWallRampRadius), FVector(XBack, Y, FloorWallRampRadius),
 					FVector(XBack, Y, GoalHeight), FVector(XFront, Y, GoalHeight));
-				// End-Kappe der Boden-Wand-Rampe an der Toroeffnung:
-				// ebene Flaeche in Y = +-Torbreite, begrenzt durch
-				// Rundungsbogen, vertikaler Vorderkante und Bodenlinie.
-				TArray<FVector> Arc;
-				for (int32 j = 0; j <= FloorWallRampSegments; ++j)
-				{
-					Arc.Add(FloorRampPoint(FVector2D(XFront, Y), FVector2D(SX, 0.f), j, FloorWallRampSegments));
-				}
-				for (int32 j = 0; j < Arc.Num() - 1; ++j)
-				{
-					AddTri(Mesh, Arc[0], Arc[j], Arc[j + 1]);
-				}
-				// Dreieck Arc[0] -> letzter Bogenpunkt -> (XFront, Y, 0).
-				AddTri(Mesh, Arc[0], Arc[Arc.Num() - 1], FVector(XFront, Y, 0.f));
+				// P12j: Rampen-Endkappe entfaellt - die Stirnwand-Rampe laeuft
+				// zum Torpfosten spitz aus (GoalRampTaper) und trifft dort auf
+				// die Torseitenwand (Kante XFront, Y, Z 0..256).
 			}
 		}
 	}

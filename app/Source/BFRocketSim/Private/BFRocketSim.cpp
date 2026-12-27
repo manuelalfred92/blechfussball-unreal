@@ -28,17 +28,18 @@ namespace
 	// Auto-Lokal-UU mit halber Breite je Punkt; jeder Punkt wird als
 	// (X, -HalfY, Z) und (X, +HalfY, Z) in die btConvexHullShape gegeben
 	// (Reihenfolge wie BFGetShapeHullVertices: je Punkt links dann rechts).
-	// P12h nach Nutzerzeichnung: flaches waagerechtes Dach auf Z 35,1 von
-	// Heck bis Dachvorn, gerade Frontschraege, senkrechtes Heck, Unterboden
-	// auf Z -12,5 (4,5 ueber Boden).
+	// P12h/P12i nach Nutzerzeichnung: flaches waagerechtes Dach auf Z 35,1
+	// von Heck bis Dachvorn, gerade Frontschraege, senkrechtes Heck,
+	// Unterboden auf Z 1,4 (18,4 ueber Boden, wie Octane-Hitbox-Unterkante;
+	// P12i gegen Haengenbleiben an Wandfuss-Rundungen/Ecken und am Tor).
 	// Test Blechfussball.Adapter.HitboxMode prueft die Gleichheit.
 	struct FShapeHullPoint { float X; float Z; float HalfY; };
 	const FShapeHullPoint GShapeHullProfile[] = {
-		{ -52.6f, -12.5f, 34.0f }, // Heck unten
+		{ -52.6f,   1.4f, 34.0f }, // Heck unten
 		{ -52.6f,  35.1f, 27.0f }, // Heck oben (waagerechtes Dach)
 		{  22.0f,  35.1f, 19.0f }, // Dach vorn
 		{  80.4f,   5.0f, 33.5f }, // Nase oben (gerade Frontschraege)
-		{  80.4f, -12.5f, 34.0f }, // Nase unten
+		{  80.4f,   1.4f, 34.0f }, // Nase unten
 	};
 	constexpr int32 GShapeHullProfileCount = UE_ARRAY_COUNT(GShapeHullProfile);
 	static_assert(GShapeHullProfileCount * 2 <= RocketSim::CarConfig::MAX_HULL_POINTS, "zu viele Huelle-Punkte fuer CarConfig");
@@ -500,8 +501,8 @@ int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot)
 		// bleiben Octane; Traegheit wie Modus 1 auf die Octane-Hitbox
 		// festgesetzt (nur Kontakte aendern sich).
 		RocketSim::CarConfig Cfg = RocketSim::CAR_CONFIG_OCTANE;
-		Cfg.hitboxSize = RocketSim::Vec(133.f, 68.f, 47.6f);
-		Cfg.hitboxPosOffset = RocketSim::Vec(13.9f, 0.f, 11.3f);
+		Cfg.hitboxSize = RocketSim::Vec(133.f, 68.f, 33.7f);
+		Cfg.hitboxPosOffset = RocketSim::Vec(13.9f, 0.f, 18.25f);
 		Cfg.numExtraHitboxes = 0;
 		Cfg.numHullPoints = 0;
 		for (int32 i = 0; i < GShapeHullProfileCount * 2 && Cfg.numHullPoints < RocketSim::CarConfig::MAX_HULL_POINTS; ++i)

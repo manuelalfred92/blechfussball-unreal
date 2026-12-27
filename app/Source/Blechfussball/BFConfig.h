@@ -196,30 +196,33 @@ namespace BFConfig
 	constexpr float CarUserWheelCenterZ = -24.32f;
 	constexpr float CarUserWheelWidth = 19.73f;
 
-	// P12g/P12h: Formnahe, einfache Hitbox-Huelle fuer rl_nah (Hitbox-Modus 2,
-	// Standard): Seitenprofil (X/Z) in Sim-Lokal-Koordinaten (X vorn, Z hoch,
-	// Grundlage SimPos = 17,01 ueber Boden) mit halber Breite je Punkt.
-	// RocketSim baut daraus eine btConvexHullShape (Punkte links/rechts
-	// gespiegelt, 2 * ShapeHullPointCount). P12h nach Nutzerzeichnung
-	// (Seiten-Silhouette, einfach): flaches, immer waagerechtes Dach auf
-	// Z 35,1 von der Heckkante bis zur Dachvorderkante, gerade Frontschraege
-	// von der Nase zum Dach, senkrechtes Heck, waagerechter Unterboden auf
-	// Z -12,5 (4,5 uu ueber Boden, kein Bodenkontakt). 5 Profilpunkte:
-	// Heck unten -> Heck oben -> Dach vorn -> Nase oben -> Nase unten.
-	// Alle Autos (AddOctaneCar) nutzen im Modus 2 dieselbe Form. MUSS mit
-	// BFRocketSim.cpp (GShapeHullProfile) uebereinstimmen; Test
-	// Blechfussball.Adapter.HitboxMode prueft die Gleichheit.
+	// P12g/P12h/P12i: Formnahe, einfache Hitbox-Huelle fuer rl_nah
+	// (Hitbox-Modus 2, Standard): Seitenprofil (X/Z) in Sim-Lokal-Koordinaten
+	// (X vorn, Z hoch, Grundlage SimPos = 17,01 ueber Boden) mit halber Breite
+	// je Punkt. RocketSim baut daraus eine btConvexHullShape (Punkte
+	// links/rechts gespiegelt, 2 * ShapeHullPointCount). P12h nach
+	// Nutzerzeichnung (Seiten-Silhouette, einfach): flaches, immer
+	// waagerechtes Dach auf Z 35,1 von der Heckkante bis zur Dachvorderkante,
+	// gerade Frontschraege von der Nase zum Dach, senkrechtes Heck,
+	// waagerechter Unterboden auf Z 1,4 (= 18,4 uu ueber Boden, gleiche Hoehe
+	// wie die Octane-Hitbox-Unterkante). P12i: Unterboden von -12,5 auf 1,4
+	// angehoben, weil die zu tiefe Huelle an Wandfuss-Rundungen/Ecken und am
+	// Tor haengen blieb. 5 Profilpunkte: Heck unten -> Heck oben -> Dach vorn
+	// -> Nase oben -> Nase unten. Alle Autos (AddOctaneCar) nutzen im Modus 2
+	// dieselbe Form. MUSS mit BFRocketSim.cpp (GShapeHullProfile)
+	// uebereinstimmen; Test Blechfussball.Adapter.HitboxMode prueft die
+	// Gleichheit.
 	struct FBFHitboxHullPoint { float X; float Z; float HalfY; };
 	constexpr int32 ShapeHullPointCount = 5;
 	inline void BFGetShapeHullProfile(FBFHitboxHullPoint Out[ShapeHullPointCount])
 	{
 		// Reihenfolge im X/Z-Profil (Hull-Reihenfolge egal, Bullet rechnet sie):
 		// Heck unten -> Heck oben -> Dach vorn -> Nase oben -> Nase unten.
-		Out[0] = { -52.6f, -12.5f, 34.0f };
+		Out[0] = { -52.6f,   1.4f, 34.0f };
 		Out[1] = { -52.6f,  35.1f, 27.0f };
 		Out[2] = {  22.0f,  35.1f, 19.0f };
 		Out[3] = {  80.4f,   5.0f, 33.5f };
-		Out[4] = {  80.4f, -12.5f, 34.0f };
+		Out[4] = {  80.4f,   1.4f, 34.0f };
 	}
 	// 3D-Huellpunkte (je Profilpunkt links -HalfY, dann rechts +HalfY).
 	constexpr int32 ShapeHullVertexCount = 2 * ShapeHullPointCount;
@@ -240,10 +243,10 @@ namespace BFConfig
 	// im Modus 2 nicht als Kollisionsbox genutzt, nur GetCarHitbox/Anzeige).
 	constexpr float ShapeHullBBoxSizeX = 133.0f;
 	constexpr float ShapeHullBBoxSizeY = 68.0f;
-	constexpr float ShapeHullBBoxSizeZ = 47.6f;
+	constexpr float ShapeHullBBoxSizeZ = 33.7f;
 	constexpr float ShapeHullBBoxOffsetX = 13.9f;
 	constexpr float ShapeHullBBoxOffsetY = 0.0f;
-	constexpr float ShapeHullBBoxOffsetZ = 11.3f;
+	constexpr float ShapeHullBBoxOffsetZ = 18.25f;
 
 	// P12: Sichtmassstab/Sichtmitte aus dem aktiven Profil (rl_nah: 0,7 ->
 	// CenterZ 11,48; custom: 1,1 -> CenterZ 27,76). Die compile-time

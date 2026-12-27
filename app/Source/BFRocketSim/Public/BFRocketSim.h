@@ -117,7 +117,7 @@ namespace BFRS
 	// 13,876/0/43,95; Raeder unveraendert),
 	// 2 = formnahe konvexe Huelle aus dem Seitenprofil (5 Profilpunkte,
 	// 10 3D-Punkte; flaches waagerechtes Dach auf Z 35,1, gerade Front-
-	// schraege, Unterboden Z -12,5 = 4,5 ueber Boden, kein Bodenkontakt;
+	// schraege, Unterboden Z 1,4 = 18,4 ueber Boden wie Octane-Unterkante;
 	// rl_nah-Standard, alle Autos gleich; Raeder unveraendert,
 	// Traegheit bleibt Octane). Gilt ab dem naechsten
 	// AddOctaneCar-Aufruf; SetHitboxMode klemmt alles ausser 0/2 auf 1.

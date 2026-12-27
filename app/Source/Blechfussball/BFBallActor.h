@@ -4,6 +4,9 @@
 #include "BFRenderInterp.h"
 #include "BFBallActor.generated.h"
 
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+
 UCLASS()
 class BLECHFUSSBALL_API ABFBallActor : public AActor
 {
@@ -21,6 +24,11 @@ public:
 	UPROPERTY() UStaticMeshComponent* BallMesh = nullptr;
 	UPROPERTY() UStaticMeshComponent* BandMesh = nullptr;
 	UPROPERTY() UStaticMeshComponent* Band2Mesh = nullptr;
+	// P12k: Sichtmodell "Simple soccer football" (Smirnoff Alexander, Nutzer-ZIP):
+	// ProzeduralMesh mit zwei Sektionen (weiss/schwarz) und Texturmateralien.
+	UPROPERTY() UProceduralMeshComponent* CustomBallMesh = nullptr;
+	UPROPERTY() UMaterialInstanceDynamic* BallMatWhite = nullptr;
+	UPROPERTY() UMaterialInstanceDynamic* BallMatBlack = nullptr;
 	// P8: bf.ShowHitbox als gruenefarbene Aequatorringe (Radius
 	// BallRadius + 6) statt DrawDebug-Sphaere - siehe BFDebug.h.
 	UPROPERTY() TArray<UStaticMeshComponent*> DebugBallRings;

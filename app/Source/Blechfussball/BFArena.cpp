@@ -286,12 +286,14 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 {
 	if (!World) return;
 	// G1b: farbige PBR-Texturen -> nur neutrale Tints (kein Graustufen-Look).
-	const FLinearColor GrassBase(1.35f, 1.38f, 1.25f);    // Hauptrasen (PBR-Rasen ist dunkel -> neutral aufhellen)
-	const FLinearColor GrassStripe(1.60f, 1.60f, 1.42f);  // Mahdstreifen leicht heller
+	// G2: Grass005 (ambientCG CC0) ist bereits saftig-gruen; Tints nur noch
+	// leicht aufhellen (vorher 1,35/1,38/1,25 fuer das dunkle Grass002).
+	const FLinearColor GrassBase(1.06f, 1.08f, 0.98f);    // Hauptrasen
+	const FLinearColor GrassStripe(1.24f, 1.24f, 1.12f);  // Mahdstreifen leicht heller
 	const FLinearColor WallCol(0.85f, 0.88f, 0.90f);      // Beton-Wandpaneele
-	const FLinearColor WallDark(0.52f, 0.62f, 0.73f);     // dunkle Pfosten
+	const FLinearColor WallDark(0.72f, 0.82f, 0.92f);     // dunkle Pfosten (G2: Metal038 ist dunkler)
 	const FLinearColor GlassCol(0.58f, 0.74f, 0.84f);     // Glaswaende
-	const FLinearColor CeilCol(1.65f, 1.72f, 1.82f);    // helles Stahl-Dach (PBR-Metall dunkel -> aufgehellt)
+	const FLinearColor CeilCol(1.95f, 2.00f, 2.10f);    // helles Stahl-Dach (G2: Metal038 dunkler)
 	// G1b: untere Wand solide bis 460 uu, oberhalb Glas (nur Sichtgeometrie;
 	// Kollision/Physik bleiben in BFArenaGeometry unveraendert).
 	const float WallSolidTop = 460.f;
@@ -301,7 +303,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	const FLinearColor OrangeCol(1.0f, 0.55f, 0.08f);
 	const FLinearColor WhiteCol(0.95f, 0.95f, 0.95f);
 	const FLinearColor GoldCol(1.8f, 1.3f, 0.28f);       // HDR: leuchtende Goldkante
-	const FLinearColor FrameCol(1.50f, 1.55f, 1.62f);     // heller Stahl-Torrahmen
+	const FLinearColor FrameCol(1.75f, 1.80f, 1.88f);     // heller Stahl-Torrahmen (G2)
 	const FLinearColor NetCol(0.16f, 0.18f, 0.22f);
 	const FLinearColor SkyCol(0.20f, 2.05f, 2.70f);       // HDR-Tuerkis: niedriger Rotanteil haelt die Farbe nach dem Tonemapping saettigt
 
@@ -588,13 +590,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		CreateArenaRampMesh(World, Geom.FloorWallRamps, TEXT("BFArenaRampMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		CreateArenaRampMesh(World, Geom.WallCeilingRamps, TEXT("BFArenaCeilRampMesh"), FLinearColor(0.38f, 0.48f, 0.62f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		// P9-Feedback 11: Rampen-Endkappen an der Toroeffnung sichtbar machen.
-		// Die Kollision enthaelt sie im Goals-Mesh (Viertelkreis-Spandrel in
-		// den Ebenen Y = +-GoalHalfWidth, X zwischen XFront - FloorWallRampRadius
-		// und XFront), die Sicht bisher nicht -> ein Auto auf der
-		// Stirnwand-Rampe stiess am Torrand gegen eine unsichtbare Kante.
-		// Aus Geom.Goals herausfiltern (alle 3 Punkte |Y| = GoalHalfWidth und
-		// |X| <= FieldHalfLength; Torrueckwand/Torseiten liegen bei |X| bis
-		// FieldHalfLength + GoalDepth) und mit der Rampenfarbe rendern.
+		// P12j: Die Endkappen entfallen (Stirnwand-Rampe laeuft zum Torpfosten
+		// spitz aus, kein senkrechtes Hindernis mehr); der Filter findet daher
+		// keine Dreiecke mehr und legt keinen Actor an. Bleibt als Schutz fuer
+		// alte Meshes stehen.
 		{
 			BFArenaGeometry::FBFMesh GoalCaps;
 			GoalCaps.Vertices = Geom.Goals.Vertices;
@@ -634,7 +633,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			FBFPadVisual V; V.Big = true; V.Phase = (float)(OutPadVisuals.Num() % 7) * 0.9f;
 			V.BaseColor = FLinearColor(1.15f, 0.80f, 0.08f);
 			V.RingColor = FLinearColor(1.70f, 1.20f, 0.18f);
-			const FLinearColor MetalDark(0.34f, 0.37f, 0.40f);
+			const FLinearColor MetalDark(0.45f, 0.48f, 0.52f);
 			V.HousingActor = Cylinder(World, P + FVector(0, 0, 5), PadBigVisualRadius * 1.48f, 10, MetalDark, 0.f, 1.0f, &V.HousingMat, EBFArenaSurface::Metal);
 			V.RingActor = Cylinder(World, P + FVector(0, 0, 10.5f), PadBigVisualRadius * 1.27f, 4, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
 			V.Actor = Cylinder(World, P + FVector(0, 0, 14), PadBigVisualRadius * 0.95f, 16, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
@@ -645,7 +644,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			FBFPadVisual V; V.Big = false; V.Phase = (float)(OutPadVisuals.Num() % 11) * 0.55f;
 			V.BaseColor = FLinearColor(0.18f, 1.00f, 1.25f);
 			V.RingColor = FLinearColor(0.30f, 1.50f, 1.80f);
-			const FLinearColor MetalDark(0.34f, 0.37f, 0.40f);
+			const FLinearColor MetalDark(0.45f, 0.48f, 0.52f);
 			V.HousingActor = Cylinder(World, P + FVector(0, 0, 3.5f), PadSmallVisualRadius * 1.55f, 7, MetalDark, 0.f, 1.0f, &V.HousingMat, EBFArenaSurface::Metal);
 			V.RingActor = Cylinder(World, P + FVector(0, 0, 7.5f), PadSmallVisualRadius * 1.28f, 3, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
 			V.Actor = Cylinder(World, P + FVector(0, 0, 10), PadSmallVisualRadius * 0.92f, 12, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);

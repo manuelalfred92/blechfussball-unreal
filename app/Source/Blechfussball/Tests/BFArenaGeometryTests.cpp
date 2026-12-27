@@ -118,6 +118,21 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Torbreite 1026,66825 in Goals (P11-6)"), bGoalWidth);
 	TestTrue(TEXT("Torhoehe 642,775 in Goals"), bGoalHeight);
+	// P12j: Rampen-Endkappen am Torpfosten entfallen (Goals beginnt erst an
+	// der Torlinie |X| >= FieldHalfLength); Rampen-Anfasung endet bei Z=0
+	// am Torpfosten (FloorWallRamps hat Vertex |Y| = GoalHalfWidth, Z = 0).
+	bool bNoRampCaps = true;
+	for (const FVector& P : Set.Goals.Vertices)
+	{
+		if (FMath::Abs(P.X) < FieldHalfLength - 0.01f) bNoRampCaps = false;
+	}
+	TestTrue(TEXT("Goals ohne Rampen-Endkappen vor der Torlinie (P12j)"), bNoRampCaps);
+	bool bTaperTip = false;
+	for (const FVector& P : Set.FloorWallRamps.Vertices)
+	{
+		if (Near(P.Z, 0.f, 0.01f) && Near(FMath::Abs(P.Y), GoalHalfWidth, 0.01f)) bTaperTip = true;
+	}
+	TestTrue(TEXT("Rampen-Anfasung endet am Torpfosten (GoalHalfWidth, Z=0)"), bTaperTip);
 	TestTrue(TEXT("Torrueckwand bei |X| = 6900 (5888 + 1012, P11-6)"), Near(MeshMaxX(Set.Goals), FieldHalfLength + GoalDepth) && Near(MeshMinX(Set.Goals), -(FieldHalfLength + GoalDepth)));
 	for (const FVector& P : Set.EndWalls.Vertices)
 	{

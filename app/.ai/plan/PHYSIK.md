@@ -347,3 +347,36 @@ Messwerte (Build Succeeded, `physiktest.ps1` **78/78**, 31 Legacy-Messwerte unve
 - Profil-Diagnose: `rl_nah Huellen-BBox: Size=(133.000, 68.000, 49.100) Offset=(13.900, 0.000, 10.550)`, 18 Huellpunkte == BFConfig, keine Extra-Boxen.
 - Autoshot `-bf.ShowHitbox=1` Exit 0, Log `bf.Profile=rl_nah HitboxMode=2`, `P8-Debug: ShowHitbox aktiv (Slot 0, 36 Kanten, ...)`, `BF FPSAVG 38.83` (Systemlast), Bilder `.ai\grafik\G1g_kickoff.png`, `G1g_drive.png`: Netz folgt Nase/Haube/Windlauf/Dach/Spoiler/Heck.
 - `nettest.ps1 -Port 7778` NETTEST PASS; Headless-Smoke Exit 0 (`bf.HitboxMode=2`). Sicht-/Fahrtabnahme offen beim Nutzer.
+
+### P12h Huellen-Hitbox nach Nutzerzeichnung (27.12.2026, Leitung)
+
+Nutzerkorrektur zu P12g: Unterkante nicht im Boden, Dach immer waagerecht, Front gerade und einfach; Nutzer zeichnete die Zielkontur in die Seitenansicht. Profil auf **5 Punkte** vereinfacht (`BFConfig::ShapeHullPointCount = 5`, 10 3D-Punkte):
+
+- Heck unten (-52,6 / -12,5, w34), Heck oben (-52,6 / 35,1, w27), Dach vorn (22 / 35,1, w19), Nase oben (80,4 / 5,0, w33,5), Nase unten (80,4 / -12,5, w34).
+- Dach Z 35,1 durchgehend waagerecht von Heck bis Dachvorn; gerade Frontschraege Nase->Dach; senkrechtes Heck; Unterboden Z -12,5 = **4,5 uu ueber Boden** (kein Bodenkontakt). Diagnose-BBox 133 x 68 x 47,6, Versatz 13,9/0/11,3; Debug-Netz 13 Kanten (3*5-2) von 36.
+- `BFGetShapeHullProfile` == `GShapeHullProfile` (Tests pruefen 10 Punkte == BFConfig). Vorschau `.ai\grafik\P12h_sideview.png` (aus OBJ x0,7 + Profil) vor dem Spielstart gezeigt, vom Nutzer bestaetigt.
+- Pruefung: Build Succeeded; `physiktest.ps1` **78/78**, 31 Legacy-Messwerte unveraendert. Modus 2: Ruhehoehe 17,044; Flips maxZ 89,6 / 123,1 / 74,8 (landen auf Raedern); Rampe 500/1400/2300 uu/s maxZ 750,5 / 1282,4 / 1500,7; Ballkontakt-X 132,5 / 122,4 (Octane 150,3 / 148,3); Zentraltreffer |angVel| 2,272 rad/s; `invInertiaDiag` (0,018495, 0,010406, 0,007562) innerhalb 1 % Octane.
+- Offen: Sicht-/Fahrtest des Nutzers (Spiel mit `-bf.ShowHitbox=1` gestartet); Netztest/Smoke/Autoshot nach dem Formwechsel noch offen.
+
+### P12i Hullenschwerpunkt: Unterboden angehoben, Wandfuss/Tor-Diagnose (27.12.2026, Leitung)
+
+Nutzerfeedback: "die hitbox ist noch zu niedrig... ich bleibe bei den rundungen stecken. Davon unabhängig bleibe ich am Tor hängen."
+
+- **Unterboden angehoben:** Profilpunkte Heck unten/Nase unten von Z -12,5 auf **Z 1,4** (= 18,4 uu ueber Boden, gleiche Hoehe wie die Octane-Hitbox-Unterkante). Profil bleibt 5 Punkte: Heck unten (-52,6/1,4/w34), Heck oben (-52,6/35,1/w27), Dach vorn (22/35,1/w19), Nase oben (80,4/5,0/w33,5), Nase unten (80,4/1,4/w34). Dach weiter waagerecht Z 35,1; Diagnose-BBox 133 x 68 x 33,7 / Versatz 13,9/0/18,25; Huellenkanten 13.
+- **Begruendung:** Die tiefe Huelle (Unterkante 4,5 uu ueber Boden, unterhalb der Radachsen) setzte an den Wandfuss-Rundungen (Radius 256, 8 Segmente, auch an der runden Ecke) und an der Tor-Rampenkappe zu frueh auf und liess das Auto haengen; mit 18,4 uu ueber Boden bleibt der Rad-Abstand wie bei der Octane-Box.
+- **Fahrproben (temporaerer Diagnose-Test, danach entfernt; Modus 0 und 2 verglichen):**
+  - Wandfuss langsam (400 uu/s + Vollgas frontal): Modus 0/2 klettert bis zur Decke (maxZ 2338,2), kein Haengenbleiben; 800/1400 ebenso.
+  - Runde Ecke an der Seitenwand entlang (800/1400): Modus 0/2 faehrt ueber die Ecke weiter (maxZ 2337, endet auf der Stirnwand).
+  - Tor Einfahrt gerade (Mitte und Y=850, 500/1200): Modus 0/2 faehrt bis zur Torrueckwand (Ende X 6826 bzw. 6816); Tor Ausfahrt aus dem Torraum (Mitte/Pfosten, 800) faehrt frei heraus (Ende X 1523).
+  - Befund Tor: Faehrt man auf der **Stirnwand-Rampe** (Wandfuss) seitlich auf die Toroeffnung zu, stoppt das Auto an der Rampen-Endkappe (GoalCap-Ebene Y=+-GoalHalfWidth, X 5632..5888, Z 0..256) - in Modus 0 und 2 gleich (Ende ca. Y 1100/1111, |v| ~13), also unabhaengig von der Hitbox-Form. Das ist die seitliche Kante der Rampenflaeche am Torpfosten (Kollision + Sicht BFArenaGoalCapMesh). Offen: ob der Nutzer dieses Verhalten meint; ggf. Kappe abflachen/entfernen oder Toroeffnung anfasen.
+- **Neue Wachen in `Blechfussball.Adapter.HitboxMode`:** P12i Wandfuss 400 Modus 2 maxZ=2338,2 (>500); P12i Tor Einfahrt Modus 2 maxY=6818,9 (>6300).
+- Pruefung: Build Succeeded; `physiktest.ps1` **78/78**, 31 Legacy-Messwerte unveraendert. Modus 2: Ruhehoehe 17,032; Ballkontakt-X 132,0/121,7; Zentraltreffer |angVel| 2,494 rad/s; Huellen-BBox 133 x 68 x 33,7 / 13,9/0/18,25. Vorschau `.ai\grafik\P12i_sideview.png` vor Spielstart erzeugt. Netztest/Smoke/Autoshot und Fahrtest offen.
+
+### P12j Tor-Rampen-Anfasung am Torpfosten (27.12.2026, Leitung)
+
+Nutzerentscheidung (Frage „Hitbox am Tor“): Rampenkappe am Torpfosten beheben - Auto blieb auf der gelben Stirnwand-Rampe an der senkrechten Rampen-Endkappe (Y = +-GoalHalfWidth, X 5632..5888, Z 0..256) haengen, in Hitbox-Modus 0 und 2 gleich (nicht hitboxbedingt).
+
+- **Geometrie (`BFArenaGeometry.cpp`):** Die Boden-Wand-Rampe der Stirnwand laeuft ueber `GoalRampTaper = 384` uu (6 Stationen, Smoothstep) zum Torpfosten hin spitz aus: Radius 256 bei |Y| >= GoalHalfWidth + 384, dann bis 0 bei |Y| = GoalHalfWidth. Endkappen im Goals-Mesh entfallen; die Stirnwand-Unterkante folgt der Anfasung bis Z = 0 (Zellen an denselben Y-Stationen, bei Z = 256 geteilt wegen Torseitenwand), Boden- und Deckenrand sowie Wand-Decke-Rampe an denselben Stationen geteilt -> `Arena.Seams`/`Normals`/`Dimensions` gruen. Neue Wachen: `Goals ohne Rampen-Endkappen vor der Torlinie`, `Rampen-Anfasung endet am Torpfosten (GoalHalfWidth, Z=0)`; Export jetzt **4436 Dreiecke / 2356 Punkte** (vorher 3592/1912, `RocketSim.MeshExport` aktualisiert). `BFArenaGoalCapMesh` findet keine Kappen mehr (0 Dreiecke).
+- **Verhalten (temporaerer Diagnose-Test, danach entfernt; BF-Koordinaten, 700 uu/s + Vollgas Richtung -Y auf der Stirnwand-Rampe ab Y=2000):** X=5700 rollt ueber die Anfasung auf den Boden und weiter ins Feld (minV 700, Ende Y -4280); X=5750/X=5800 rollen von der Rampe **ins Tor** (Ende BF X 5991..6340, Y ~ -945, gegenueberliegende Torseitenwand) statt an Y ~ 1027 zu stoppen; X=5750 mit 300 uu/s ebenso (Ende X 5965). Modus 0 und 2 gleich.
+- **Neue Wache in `Blechfussball.Adapter.HitboxMode`:** `P12j Stirnwand-Rampe Modus 2: Ende RS=(942.2, 5991.1, 16.8) = BF (5991.1, -942.2, 16.8)`, Assert BF X > 5900 (rollt ins Tor).
+- **Pruefung:** Build Succeeded; `physiktest.ps1` **78/78**, 31 Legacy-Messwerte unveraendert (P12i Wachen weiter gruen: Wandfuss 400 maxZ 2338.2, Tor Einfahrt maxY 6818.9); Autoshot Exit 0 (`Tor-Rampenkappen 0 Dreiecke`, `FloorWallRamps 1996`, `WallCeilingRamps 2060`, `BF FPSAVG 147.07`), Bilder `.ai\grafik\P12j_kickoff.png`, `P12j_drive.png`; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0 (`FloorWallRamps 1996`, `WallCeilingRamps 2060`). Offen: Fahrtest des Nutzers (Stirnwand-Rampe/Tor).

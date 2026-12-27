@@ -3,7 +3,8 @@ r"""G1b: CC0-PBR-Texturen + Master-Material M_BFBase + M_ArenaGlass importieren.
 Headless-Aufruf (UE 5.9):
   UnrealEditor-Cmd.exe "<uproject>" -run=pythonscript -script="<abs>\import_g1_assets.py" -unattended -nopause -nosplash
 
-Quelle: tools/art/out/g1_pbr/*.jpg/.png (tools/art/fetch_g1_pbr.ps1, ambientCG CC0).
+Quelle: tools/art/out/g1_pbr/*.jpg/.png (tools/art/fetch_g1_pbr.ps1, ambientCG CC0)
+und tools/art/out/g2_pbr/Grass005_*, Metal038_* (tools/art/fetch_g2_textures.ps1, ambientCG CC0).
 Material M_BFBase: BaseColor = Color * Tex.RGB, Normal = NormalTex.RGB,
   Roughness = Roughness * RoughTex.G, UV = TexCoord * UVTiling.xy an alle
   drei TextureSamples. Parameter: Color (Vector), UVTiling (Vector),
@@ -15,21 +16,23 @@ import os
 
 import unreal
 
-# (Asset-Name, Quelldateiname, Art) - Art steuert sRGB/Komprimierung.
+# (Asset-Name, Quelldateiname relativ zu out\, Art) - Art steuert sRGB/Komprimierung.
+# G2 (27.12.): Rasen Grass005 und Metall Metal038 (ambientCG CC0) statt
+# Grass002/Metal006; Beton bleibt Concrete037.
 TEXTURES = [
-    ("T_Grass_Color", "Grass002_Color.jpg", "Color"),
-    ("T_Grass_Normal", "Grass002_NormalGL.jpg", "Normal"),
-    ("T_Grass_Rough", "Grass002_Roughness.jpg", "Rough"),
-    ("T_Metal_Color", "Metal006_Color.jpg", "Color"),
-    ("T_Metal_Normal", "Metal006_NormalGL.jpg", "Normal"),
-    ("T_Metal_Rough", "Metal006_Roughness.jpg", "Rough"),
-    ("T_Concrete_Color", "Concrete037_Color.jpg", "Color"),
-    ("T_Concrete_Normal", "Concrete037_NormalGL.jpg", "Normal"),
-    ("T_Concrete_Rough", "Concrete037_Roughness.jpg", "Rough"),
-    ("T_White", "T_White.png", "White"),
-    ("T_FlatNormal", "T_FlatNormal.png", "FlatNormal"),
+    ("T_Grass_Color", "g2_pbr/Grass005_Color.jpg", "Color"),
+    ("T_Grass_Normal", "g2_pbr/Grass005_NormalGL.jpg", "Normal"),
+    ("T_Grass_Rough", "g2_pbr/Grass005_Roughness.jpg", "Rough"),
+    ("T_Metal_Color", "g2_pbr/Metal038_Color.jpg", "Color"),
+    ("T_Metal_Normal", "g2_pbr/Metal038_NormalGL.jpg", "Normal"),
+    ("T_Metal_Rough", "g2_pbr/Metal038_Roughness.jpg", "Rough"),
+    ("T_Concrete_Color", "g1_pbr/Concrete037_Color.jpg", "Color"),
+    ("T_Concrete_Normal", "g1_pbr/Concrete037_NormalGL.jpg", "Normal"),
+    ("T_Concrete_Rough", "g1_pbr/Concrete037_Roughness.jpg", "Rough"),
+    ("T_White", "g1_pbr/T_White.png", "White"),
+    ("T_FlatNormal", "g1_pbr/T_FlatNormal.png", "FlatNormal"),
 ]
-OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "out", "g1_pbr")
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "out")
 
 
 def _set_prop(obj, name, value, label):

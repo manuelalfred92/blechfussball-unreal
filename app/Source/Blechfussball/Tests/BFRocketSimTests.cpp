@@ -69,8 +69,10 @@ bool FBFRocketSimMeshExport::RunTest(const FString& Parameters)
 		// P9-Feedback 10: exakte Export-Zahl fuer runde Ecken (N=12 je Ecke,
 		// 52 Kanten, Rampen inkl. Eck-Patches). Deterministisch aus
 		// BFArenaGeometry::Build(); Aenderung hier = Geometrie-Aenderung.
-		TestTrue(TEXT("Export-Dreiecke = 3592 (runde Ecken)"), NumTris == 3592);
-		TestTrue(TEXT("Export-Punkte = 1912 (runde Ecken)"), NumVerts == 1912);
+		// P12j: Tor-Rampen-Anfasung an der Stirnwand (GoalRampTaper 384,
+		// 6 Stationen) erhoeht die deterministische Zahl (vorher 3592/1912).
+		TestTrue(TEXT("Export-Dreiecke = 4436 (runde Ecken + Tor-Anfasung P12j)"), NumTris == 4436);
+		TestTrue(TEXT("Export-Punkte = 2356 (runde Ecken + Tor-Anfasung P12j)"), NumVerts == 2356);
 	}
 	return true;
 }

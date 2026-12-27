@@ -7,10 +7,12 @@ Nichts davon ist Rocket-League-Material. Keine Pflicht zur Namensnennung (Höfli
 |---|---|---|---|---|---|
 | Rasen | Grass Ground | https://polyhaven.com/a/grass_ground | CC0 | 16K | kachelbarer Bodenrasen, Basistextur Spielfeld |
 | Rasen | Leafy Grass | https://polyhaven.com/a/leafy_grass | CC0 | 8K | kachelbar, für Nahansicht |
-| Rasen | Grass 002 | https://ambientcg.com/view?id=Grass002 | CC0 | 8K | Alternative |
+| Rasen | Grass 002 | https://ambientcg.com/view?id=Grass002 | CC0 | 8K | Alternative (G1b, nicht mehr aktiv) |
+| Rasen | Grass 005 | https://ambientcg.com/view?id=Grass005 | CC0 | 8K | **G2 27.12.2026 gewaehlt** (2K-JPG): sauberer, kurzer, satter Rasen; `tools\art\out\g2_pbr\Grass005_*` |
 | Abgenutzter Boden (Torraum/Rand) | Concrete Floor Worn 001 | https://polyhaven.com/a/concrete_floor_worn_001 | CC0 | 16K | abgenutzter Hallenboden |
 | Abgenutzter Boden | Anti Slip Concrete | https://polyhaven.com/a/anti_slip_concrete | CC0 | 8K | Sporthallen-Boden |
-| Metall (Auto, Tribünen) | Rusty Painted Metal | https://polyhaven.com/a/rusty_painted_metal | CC0 | 16K | lackiertes Metall mit Abnutzung, passt zum Blech-Look |
+| Metall (Arena-Stahl) | Metal 038 | https://ambientcg.com/view?id=Metal038 | CC0 | 8K | **G2 27.12.2026 gewaehlt** (2K-JPG): dunkler Stahl mit feinen Kratzern; `tools\art\out\g2_pbr\Metal038_*` |
+| Metall (Auto, Tribünen) | Rusty Painted Metal | https://polyhaven.com/a/rusty_painted_metal | CC0 | 16K | lackiertes Metall mit Abnutzung, passt zum Blech-Look (verworfen: zu rostig/rot fuer Arena) |
 | Metall | Blue Metal Plate | https://polyhaven.com/a/blue_metal_plate | CC0 | 16K | blaues lackiertes Blech |
 | Metall | Painted Metal 006 | https://ambientcg.com/view?id=PaintedMetal006 | CC0 | 8K | Alternative für Karosserie |
 | Beton (Tribünen, Wände) | Brushed Concrete 04 | https://polyhaven.com/a/brushed_concrete_04 | CC0 | 8K | glatter Beton |
