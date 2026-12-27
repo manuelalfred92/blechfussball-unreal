@@ -1,0 +1,12 @@
+newmtl body_paint
+Kd 0.15 0.45 0.85
+Ka 0.05 0.05 0.05
+Ks 0.3 0.3 0.3
+Ns 40
+
+newmtl wheel_rubber
+Kd 0.04 0.04 0.04
+Ka 0.05 0.05 0.05
+Ks 0.3 0.3 0.3
+Ns 40
+

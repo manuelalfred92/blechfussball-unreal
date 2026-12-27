@@ -1,4 +1,4 @@
-#include "BFArena.h"
+﻿#include "BFArena.h"
 #include "Engine/World.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -11,33 +11,189 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/PostProcessVolume.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameters.h"
+#include "Engine/Texture2D.h"
 #include "BFConfig.h"
+#include "BFArenaGeometry.h"
+#include "ProceduralMeshComponent.h"
+#include "EngineUtils.h"
+#include "UObject/StrongObjectPtr.h"
 
 using namespace BFConfig;
 
-static UMaterialInstanceDynamic* Paint(UWorld* World, FLinearColor Col, float Rough = 0.85f)
+// G1b: Oberflaechen fuer M_BFBase (CC0-PBR: Color/Normal/Rough) und
+// M_ArenaGlass (transparente Waende). Plain = Master-Defaults
+// (T_White / T_FlatNormal / T_White), Roughness wie uebergeben.
+// Grass -> T_Grass_*, Metal/Ceiling -> T_Metal_*, Wall/Concrete -> T_Concrete_*.
+enum class EBFArenaSurface : uint8 { Plain, Grass, Metal, Wall, Ceiling, Concrete, Glass, Glow };
+
+// G1-Nachtrag: statische Asset-Zeiger GC-sicher halten (TStrongObjectPtr).
+// Vorher konnte GC das Material zwischen Laden und Paint() einsammeln
+// (Absturz im NetTest-Host in UMaterialInstanceDynamic::Create).
+static UMaterialInterface* GetArenaParentMaterial()
 {
-	// BasicShapeMaterial (nicht _Inst) wird vom Engine-Wuerfel referenziert und
-	// ist damit auch im paketierten Shipping-Build sicher enthalten. Es hat nur
-	// die Parameter Color + Roughness — "Glow" entsteht durch HDR-Farben (>1)
-	// plus Bloom (PostProcessVolume in Build()).
-	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
-	if (!Parent) Parent = UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);
-	UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Parent, World);
+	static TStrongObjectPtr<UMaterialInterface> Parent;
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_BFBase")))
+			Parent.Reset(Loaded);
+	}
+	return Parent.IsValid() ? Parent.Get() : UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);
+}
+
+static UMaterialInterface* GetGlassParentMaterial()
+{
+	static TStrongObjectPtr<UMaterialInterface> Parent;
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_ArenaGlass")))
+			Parent.Reset(Loaded);
+	}
+	return Parent.IsValid() ? Parent.Get() : UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);
+}
+
+struct FBFArenaSurfaceTextures
+{
+	TStrongObjectPtr<UTexture> Base;
+	TStrongObjectPtr<UTexture> Normal;
+	TStrongObjectPtr<UTexture> Rough;
+};
+
+static const FBFArenaSurfaceTextures* GetSurfaceTextures(EBFArenaSurface Surface)
+{
+	// Einmal laden: 3 PBR-Saetze (Grass, Metal, Concrete); Ceiling teilt
+	// Metal, Wall teilt Concrete mit den Tribuehnen. Zaehlung 9/9 bezieht
+	// sich auf die neun distincten PBR-Dateien.
+	static FBFArenaSurfaceTextures Sets[3];
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		static const TCHAR* Paths[3][3] = {
+			{ TEXT("/Game/Arena/Textures/T_Grass_Color"), TEXT("/Game/Arena/Textures/T_Grass_Normal"), TEXT("/Game/Arena/Textures/T_Grass_Rough") },
+			{ TEXT("/Game/Arena/Textures/T_Metal_Color"), TEXT("/Game/Arena/Textures/T_Metal_Normal"), TEXT("/Game/Arena/Textures/T_Metal_Rough") },
+			{ TEXT("/Game/Arena/Textures/T_Concrete_Color"), TEXT("/Game/Arena/Textures/T_Concrete_Normal"), TEXT("/Game/Arena/Textures/T_Concrete_Rough") },
+		};
+		int32 Loaded = 0;
+		for (int32 s = 0; s < 3; ++s)
+		{
+			if (UTexture* Tex = LoadObject<UTexture>(nullptr, Paths[s][0])) { Sets[s].Base.Reset(Tex); ++Loaded; }
+			if (UTexture* Tex = LoadObject<UTexture>(nullptr, Paths[s][1])) { Sets[s].Normal.Reset(Tex); ++Loaded; }
+			if (UTexture* Tex = LoadObject<UTexture>(nullptr, Paths[s][2])) { Sets[s].Rough.Reset(Tex); ++Loaded; }
+		}
+		UE_LOG(LogTemp, Log, TEXT("G1b: Arena-Material M_BFBase geladen (PBR: %d/9, Glas: %d)"), Loaded, GetGlassParentMaterial() != UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface) ? 1 : 0);
+	}
+	switch (Surface)
+	{
+	case EBFArenaSurface::Grass: return &Sets[0];
+	case EBFArenaSurface::Metal:
+	case EBFArenaSurface::Ceiling: return &Sets[1];
+	case EBFArenaSurface::Wall:
+	case EBFArenaSurface::Concrete: return &Sets[2];
+	default: return nullptr;
+	}
+}
+
+// Tiling (Wiederholungen pro UV 0..1) aus den Box-Massen in uu ableiten:
+// Gras ~350, Wand ~275, Metall ~175, Decke ~250 uu pro Kachel. Bei Flach-
+// platten (z- klein) laufen U/V entlang X/Y; bei Waenden (eine horizontale
+// Achse duenn) laeuft die zweite Achse entlang Z statt Y.
+static FVector2D TilingForBox(const FVector& ScaleCm, EBFArenaSurface Surface)
+{
+	float TileSize = 0.f;
+	switch (Surface)
+	{
+	case EBFArenaSurface::Grass: TileSize = 350.f; break;
+	case EBFArenaSurface::Wall:
+	case EBFArenaSurface::Concrete: TileSize = 275.f; break;
+	case EBFArenaSurface::Metal: TileSize = 175.f; break;
+	case EBFArenaSurface::Ceiling: TileSize = 250.f; break;
+	default: return FVector2D(1.f, 1.f);
+	}
+	if (ScaleCm.Z <= FMath::Min(ScaleCm.X, ScaleCm.Y))
+		return FVector2D(ScaleCm.X / TileSize, ScaleCm.Y / TileSize);
+	if (FMath::Min(ScaleCm.X, ScaleCm.Y) < ScaleCm.Z)
+		return FVector2D(FMath::Max(ScaleCm.X, ScaleCm.Y) / TileSize, ScaleCm.Z / TileSize);
+	return FVector2D(FMath::Max(ScaleCm.X, ScaleCm.Y) / TileSize, ScaleCm.Z / TileSize);
+}
+
+static FVector2D TilingForCylinder(float Radius, float Height, EBFArenaSurface Surface)
+{
+	float TileSize = 0.f;
+	switch (Surface)
+	{
+	case EBFArenaSurface::Grass: TileSize = 350.f; break;
+	case EBFArenaSurface::Wall:
+	case EBFArenaSurface::Concrete: TileSize = 275.f; break;
+	case EBFArenaSurface::Metal: TileSize = 175.f; break;
+	case EBFArenaSurface::Ceiling: TileSize = 250.f; break;
+	default: return FVector2D(1.f, 1.f);
+	}
+	const float Diameter = Radius * 2.f;
+	if (Height <= Diameter)
+		return FVector2D(Diameter / TileSize, Diameter / TileSize);
+	return FVector2D(Diameter / TileSize, Height / TileSize);
+}
+
+static UMaterialInstanceDynamic* Paint(UWorld* World, FLinearColor Col, float Rough = 0.85f, EBFArenaSurface Surface = EBFArenaSurface::Plain, const FVector2D& Tiling = FVector2D(1.f, 1.f))
+{
+	// G1b: M_BFBase (Color * Tex.RGB, NormalTex, Roughness * RoughTex.G,
+	// UV = TexCoord * UVTiling) bzw. M_ArenaGlass fuer transparente Waende.
+	// Fehlt ein Parent, greift das Engine-Default-Material; "Glow" entsteht
+	// durch HDR-Farben (>1) plus Bloom (PostProcessVolume in Build()).
+	if (Surface == EBFArenaSurface::Glass)
+	{
+		// G1c: echtes Glas - niedrige Grunddeckung, Fresnel im Material,
+		// glatte Reflexion (Specular 1, Roughness 0.03).
+		UMaterialInstanceDynamic* G = UMaterialInstanceDynamic::Create(GetGlassParentMaterial(), World);
+		if (!G) return nullptr;
+		G->SetVectorParameterValue(TEXT("Color"), Col);
+		G->SetScalarParameterValue(TEXT("Opacity"), 0.05f);
+		G->SetScalarParameterValue(TEXT("Roughness"), 0.03f);
+		G->SetScalarParameterValue(TEXT("Specular"), 1.0f);
+		return G;
+	}
+	UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(GetArenaParentMaterial(), World);
 	if (!D) return nullptr;
 	D->SetVectorParameterValue(TEXT("Color"), Col);
-	D->SetScalarParameterValue(TEXT("Roughness"), Rough);
+	if (Surface == EBFArenaSurface::Plain || Surface == EBFArenaSurface::Glow)
+	{
+		D->SetScalarParameterValue(TEXT("Roughness"), Rough);
+		D->SetScalarParameterValue(TEXT("Specular"), Surface == EBFArenaSurface::Glow ? 0.15f : 0.5f);
+		D->SetScalarParameterValue(TEXT("Metallic"), 0.0f);
+		D->SetScalarParameterValue(TEXT("EmissiveScale"), Surface == EBFArenaSurface::Glow ? 1.0f : 0.0f);
+		return D;
+	}
+	// PBR (G1c): Gras matt (keine Rough-Textur, Specular 0.06), Beton matt,
+	// Metall halb-metallisch (Metallic 0.35, Specular 0.8, Rough-Textur):
+	// volles Metallic (1.0) wird ohne Reflexionsumgebung schwarz.
+	D->SetScalarParameterValue(TEXT("Metallic"), (Surface == EBFArenaSurface::Metal || Surface == EBFArenaSurface::Ceiling) ? 0.30f : 0.0f);
+	D->SetScalarParameterValue(TEXT("Specular"), Surface == EBFArenaSurface::Grass ? 0.06f : ((Surface == EBFArenaSurface::Metal || Surface == EBFArenaSurface::Ceiling) ? 0.9f : 0.3f));
+	D->SetScalarParameterValue(TEXT("EmissiveScale"), 0.0f);
+	D->SetScalarParameterValue(TEXT("Roughness"), Surface == EBFArenaSurface::Grass ? 0.96f : 1.0f);
+	if (const FBFArenaSurfaceTextures* Set = GetSurfaceTextures(Surface))
+	{
+		if (Set->Base.IsValid()) D->SetTextureParameterValue(TEXT("Tex"), Set->Base.Get());
+		if (Set->Normal.IsValid()) D->SetTextureParameterValue(TEXT("NormalTex"), Set->Normal.Get());
+		// Gras bleibt matt: Rough-Textur nur fuer Metall/Beton.
+		if (Surface != EBFArenaSurface::Grass && Set->Rough.IsValid()) D->SetTextureParameterValue(TEXT("RoughTex"), Set->Rough.Get());
+	}
+	D->SetVectorParameterValue(TEXT("UVTiling"), FLinearColor(Tiling.X, Tiling.Y, 0.f, 0.f));
 	return D;
 }
 
-static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FLinearColor Col, float YawDeg = 0.f, float PitchDeg = 0.f, float RollDeg = 0.f, float Rough = 0.85f, UMaterialInstanceDynamic** OutMat = nullptr)
+static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FLinearColor Col, float YawDeg = 0.f, float PitchDeg = 0.f, float RollDeg = 0.f, float Rough = 0.85f, UMaterialInstanceDynamic** OutMat = nullptr, EBFArenaSurface Surface = EBFArenaSurface::Plain)
 {
 	static int32 Seq = 0;
 	FActorSpawnParameters SP;
 	SP.Name = *FString::Printf(TEXT("BFBox%02d"), ++Seq);
 	FTransform Xf(FRotator(PitchDeg, YawDeg, RollDeg), Loc, FVector::OneVector);
-	// WICHTIG: AStaticMeshActor statt nacktem AActor — nur so traegt die
+	// WICHTIG: AStaticMeshActor statt nacktem AActor â€” nur so traegt die
 	// Spawn-Transform einen Root-Component und die Geometrie landet nicht
 	// gestapelt im Weltursprung.
 	AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), Xf, SP);
@@ -49,12 +205,13 @@ static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FL
 	M->SetMobility(EComponentMobility::Movable);
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->CastShadow = false; // Arena-Visuals (bes. Himmelsebene) duerfen kein Sonnenlicht blockieren
-	if (OutMat) *OutMat = Paint(World, Col, Rough);
-	M->SetMaterial(0, OutMat && *OutMat ? *OutMat : Paint(World, Col, Rough));
+	const FVector2D Tiling = TilingForBox(ScaleCm, Surface);
+	if (OutMat) *OutMat = Paint(World, Col, Rough, Surface, Tiling);
+	M->SetMaterial(0, OutMat && *OutMat ? *OutMat : Paint(World, Col, Rough, Surface, Tiling));
 	return A;
 }
 
-static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float Height, FLinearColor Col, float YawDeg = 0.f, float Rough = 0.4f, UMaterialInstanceDynamic** OutMat = nullptr)
+static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float Height, FLinearColor Col, float YawDeg = 0.f, float Rough = 0.4f, UMaterialInstanceDynamic** OutMat = nullptr, EBFArenaSurface Surface = EBFArenaSurface::Plain)
 {
 	static int32 Seq = 0;
 	FActorSpawnParameters SP;
@@ -69,35 +226,102 @@ static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float H
 	M->SetMobility(EComponentMobility::Movable);
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	M->CastShadow = false;
-	if (OutMat) *OutMat = Paint(World, Col, Rough);
-	M->SetMaterial(0, OutMat && *OutMat ? *OutMat : Paint(World, Col, Rough));
+	const FVector2D Tiling = TilingForCylinder(Radius, Height, Surface);
+	if (OutMat) *OutMat = Paint(World, Col, Rough, Surface, Tiling);
+	M->SetMaterial(0, OutMat && *OutMat ? *OutMat : Paint(World, Col, Rough, Surface, Tiling));
 	return A;
+}
+
+// P9: eine Rampenflaeche (FloorWallRamps bzw. WallCeilingRamps aus
+// BFArenaGeometry::Build()) als Prozedural-Mesh. Nur Optik: NoCollision,
+// keine Physik. Normale/UV aus den Dreiecken wie bisher.
+static void CreateArenaRampMesh(UWorld* World, const BFArenaGeometry::FBFMesh& Ramp, const FString& ActorName, FLinearColor Col, float Rough, EBFArenaSurface Surface = EBFArenaSurface::Plain, const FVector2D& Tiling = FVector2D(1.f, 1.f))
+{
+	if (!World || Ramp.IsEmpty()) return;
+	TArray<FVector> Normals;
+	Normals.SetNumZeroed(Ramp.Vertices.Num());
+	for (int32 i = 0; i + 2 < Ramp.Indices.Num(); i += 3)
+	{
+		const FVector& A = Ramp.Vertices[Ramp.Indices[i]];
+		const FVector& B = Ramp.Vertices[Ramp.Indices[i + 1]];
+		const FVector& C = Ramp.Vertices[Ramp.Indices[i + 2]];
+		const FVector N = (B - A).Cross(C - A).GetSafeNormal();
+		Normals[Ramp.Indices[i]] += N;
+		Normals[Ramp.Indices[i + 1]] += N;
+		Normals[Ramp.Indices[i + 2]] += N;
+	}
+	for (FVector& N : Normals) N = N.SizeSquared() > 0.f ? N.GetSafeNormal() : FVector(0, 0, 1);
+	TArray<FVector2D> UVs;
+	UVs.SetNum(Ramp.Vertices.Num());
+	for (int32 i = 0; i < Ramp.Vertices.Num(); ++i) UVs[i] = FVector2D(Ramp.Vertices[i].X / 100.f, Ramp.Vertices[i].Y / 100.f);
+	FActorSpawnParameters SP;
+	SP.Name = FName(*ActorName);
+	AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SP);
+	if (!Actor) return;
+	UProceduralMeshComponent* PMC = NewObject<UProceduralMeshComponent>(Actor, *ActorName);
+	Actor->AddOwnedComponent(PMC);
+	PMC->RegisterComponent();
+	PMC->SetMobility(EComponentMobility::Movable);
+	PMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PMC->CastShadow = false;
+	// P9-Feedback 8: BFArenaGeometry windet die Dreiecke so, dass die
+	// algebraische Normale zum Innenraum zeigt (fuer Kollision/Export).
+	// UE rendert aber die im Uhrzeigersinn gesehene Seite als Frontface;
+	// mit der Original-Windung liegt die Frontflaeche aussen und die Rampe
+	// ist von innen backface-culled (unsichtbar). Daher Indizes fuer das
+	// Rendering tauschen (B<->C); die Normale bleibt nach innen (Licht).
+	TArray<int32> RenderIndices;
+	RenderIndices.Reserve(Ramp.Indices.Num());
+	for (int32 i = 0; i + 2 < Ramp.Indices.Num(); i += 3)
+	{
+		RenderIndices.Add(Ramp.Indices[i]);
+		RenderIndices.Add(Ramp.Indices[i + 2]);
+		RenderIndices.Add(Ramp.Indices[i + 1]);
+	}
+	PMC->CreateMeshSection(0, Ramp.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	PMC->SetMaterial(0, Paint(World, Col, Rough, Surface, Tiling));
 }
 
 void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 {
 	if (!World) return;
-	const FLinearColor GrassDark(0.16f, 0.40f, 0.16f);
-	const FLinearColor GrassLight(0.27f, 0.54f, 0.22f);
-	const FLinearColor WallCol(0.72f, 0.80f, 0.88f);      // helle Wandpaneele
-	const FLinearColor WallDark(0.52f, 0.62f, 0.73f);     // Paneelteilung
-	const FLinearColor CeilCol(1.00f, 1.05f, 1.10f);    // helles Dach (wird vom Bounce-Fill von unten beleuchtet)
+	// G1b: farbige PBR-Texturen -> nur neutrale Tints (kein Graustufen-Look).
+	const FLinearColor GrassBase(1.35f, 1.38f, 1.25f);    // Hauptrasen (PBR-Rasen ist dunkel -> neutral aufhellen)
+	const FLinearColor GrassStripe(1.60f, 1.60f, 1.42f);  // Mahdstreifen leicht heller
+	const FLinearColor WallCol(0.85f, 0.88f, 0.90f);      // Beton-Wandpaneele
+	const FLinearColor WallDark(0.52f, 0.62f, 0.73f);     // dunkle Pfosten
+	const FLinearColor GlassCol(0.58f, 0.74f, 0.84f);     // Glaswaende
+	const FLinearColor CeilCol(1.65f, 1.72f, 1.82f);    // helles Stahl-Dach (PBR-Metall dunkel -> aufgehellt)
+	// G1b: untere Wand solide bis 460 uu, oberhalb Glas (nur Sichtgeometrie;
+	// Kollision/Physik bleiben in BFArenaGeometry unveraendert).
+	const float WallSolidTop = 460.f;
+	const float GlassH = FieldHeight - WallSolidTop;
+	const float GlassZ = WallSolidTop + GlassH * 0.5f;
 	const FLinearColor BlueCol(0.10f, 0.45f, 1.0f);
 	const FLinearColor OrangeCol(1.0f, 0.55f, 0.08f);
 	const FLinearColor WhiteCol(0.95f, 0.95f, 0.95f);
-	const FLinearColor GoldCol(1.6f, 1.2f, 0.25f);       // HDR: leuchtende Goldkante
-	const FLinearColor FrameCol(0.92f, 0.94f, 0.96f);     // heller Torrahmen
+	const FLinearColor GoldCol(1.8f, 1.3f, 0.28f);       // HDR: leuchtende Goldkante
+	const FLinearColor FrameCol(1.50f, 1.55f, 1.62f);     // heller Stahl-Torrahmen
 	const FLinearColor NetCol(0.16f, 0.18f, 0.22f);
 	const FLinearColor SkyCol(0.20f, 2.05f, 2.70f);       // HDR-Tuerkis: niedriger Rotanteil haelt die Farbe nach dem Tonemapping saettigt
 
 	// --- Boden: Rasen mit Mahdstreifen (zwei Gruentoeone) ---
-	Box(World, FVector(0, 0, -25), FVector(FieldHalfLength * 2 + 400, FieldHalfWidth * 2 + 400, 50), GrassDark, 0.f, 0.f, 0.f, 0.95f);
+	Box(World, FVector(0, 0, -25), FVector(FieldHalfLength * 2 + 400, FieldHalfWidth * 2 + 400, 50), GrassBase, 0.f, 0.f, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
+	// P9-Feedback 11: Rasenboden bis zur Torrueckwand (X = +-6900, P11-6) - die
+	// Hauptplatte endete bei +-5320, dahinter lag der Torraum ohne Sichtboden.
+	for (float Side : {-1.f, 1.f})
+	{
+		const float X0 = FieldHalfLength + 200.f;
+		const float X1 = FieldHalfLength + GoalDepth;
+		Box(World, FVector(Side * (X0 + X1) * 0.5f, 0, -25), FVector(X1 - X0, GoalHalfWidth * 2 + 100, 50), GrassBase, 0.f, 0.f, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
+	}
+	// P11-6: Streifenabstand 1024*1,15 = 1177,6 (10 Streifen ueber die neue Laenge).
 	for (int32 i = 0; i < 10; ++i)
 	{
 		if (i % 2 == 0)
 		{
-			float Cx = -FieldHalfLength + 512.f + i * 1024.f;
-			Box(World, FVector(Cx, 0, 2.f), FVector(1024, FieldHalfWidth * 2, 4), GrassLight, 0.f, 0.f, 0.f, 0.95f);
+			float Cx = -FieldHalfLength + 512.f * ArenaHorizontalScale + i * 1024.f * ArenaHorizontalScale;
+			Box(World, FVector(Cx, 0, 2.f), FVector(1024.f * ArenaHorizontalScale, FieldHalfWidth * 2, 4), GrassStripe, 0.f, 0.f, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
 		}
 	}
 	// Team-Endzonen (dezent, unter den Streifen)
@@ -113,7 +337,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	Box(World, FVector(FieldHalfLength - Inset, 0, 4.f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	// Mittelkreis: weisser Ring (Aussenscheibe + innere Gruenscheibe)
 	Cylinder(World, FVector(0, 0, 3.f), 1230.f, 3.f, WhiteCol, 0.f, 0.6f);
-	Cylinder(World, FVector(0, 0, 4.f), 1170.f, 4.f, GrassLight, 0.f, 0.95f);
+	Cylinder(World, FVector(0, 0, 4.f), 1170.f, 4.f, GrassStripe, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
 	Cylinder(World, FVector(0, 0, 4.f), 90.f, 4.f, WhiteCol, 0.f, 0.6f);
 	// Torraum-Linien (je Seite: Querlinie + zwei Seitenlinien)
 	for (float Side : {-1.f, 1.f})
@@ -125,42 +349,77 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	}
 
 	// --- Seitenwaende (Y): helle Paneele + abwechselnde Akzentstreifen + Goldkante ---
+	// P9-Feedback 10: Seitenwand nur bis zur Bogen-Tangenz X (FieldHalfLength -
+	// CornerRadius = 4563,2, P11-6), nicht mehr bis FieldHalfLength - sonst
+	// stecken die Panels hinter dem Bogen. 8 Panels a SideTangencyX*2/8.
+	const float SideTangencyX = FieldHalfLength - BFConfig::CornerRadius;
+	const float PanelW = SideTangencyX * 2.f / 8.f;
 	for (float Side : {-1.f, 1.f})
 	{
 		for (int32 i = 0; i < 8; ++i)
 		{
-			float Cx = -FieldHalfLength + 640.f + i * 1280.f;
-			Box(World, FVector(Cx, Side * (FieldHalfWidth + 25), FieldHeight * 0.5f), FVector(1280, 50, FieldHeight), WallCol, 0.f, 0.f, 0.f, 0.55f);
-			Box(World, FVector(Cx, Side * (FieldHalfWidth + 46), 420.f), FVector(1280, 60, 90), i % 2 == 0 ? BlueCol : OrangeCol, 0.f, 0.f, 0.f, 0.4f);
+			float Cx = -SideTangencyX + PanelW * 0.5f + i * PanelW;
+			// G1b: solid 0..460, Glas 460..FieldHeight (gleiche Dicke/Position).
+			Box(World, FVector(Cx, Side * (FieldHalfWidth + 25), WallSolidTop * 0.5f), FVector(PanelW, 50, WallSolidTop), WallCol, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall);
+			Box(World, FVector(Cx, Side * (FieldHalfWidth + 25), GlassZ), FVector(PanelW, 50, GlassH), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
+			Box(World, FVector(Cx, Side * (FieldHalfWidth + 46), 420.f), FVector(PanelW, 60, 90), i % 2 == 0 ? BlueCol : OrangeCol, 0.f, 0.f, 0.f, 0.4f);
 			if (i > 0)
-				Box(World, FVector(Cx - 640.f, Side * (FieldHalfWidth + 46), FieldHeight * 0.5f), FVector(30, 60, FieldHeight), WallDark, 0.f, 0.f, 0.f, 0.55f);
+				// Dunkler Pfosten voller Hoehe (rahmt das Glas).
+				Box(World, FVector(Cx - PanelW * 0.5f, Side * (FieldHalfWidth + 46), FieldHeight * 0.5f), FVector(18, 60, FieldHeight), WallDark, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Metal);
 		}
-		Box(World, FVector(0, Side * (FieldHalfWidth + 46), FieldHeight - 35.f), FVector(FieldHalfLength * 2, 70, 70), GoldCol, 0.f, 0.f, 0.f, 0.35f);
+		Box(World, FVector(0, Side * (FieldHalfWidth + 46), FieldHeight - 35.f), FVector(SideTangencyX * 2, 70, 70), GoldCol, 0.f, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
 	}
-	// 45-Grad-Ecken + Goldkante
-	for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
+	// Runde Ecken + Goldkante: Bogen aus CornerSegments kleinen Wandsegmenten
+	// (gleiche Quelle wie BFArenaGeometry::Build). Je Segment: Mitte auf dem
+	// Bogen P(Theta) = C + R*(cos, sin) am Segmentmittelpunkt, um die halbe
+	// Dicke (25) radial nach aussen versetzt, damit die Innenflaeche auf
+	// dem Bogen liegt; Laenge = Bogenlaenge R*dTheta + kleiner Ueberlapp,
+	// Yaw = Theta - 90 Grad (Tangente, Weltwinkel des radialen Vektors).
+	// Theta laeuft je Ecke von 90 Grad bis 0 Grad (im lokalen, um SX/SY
+	// gespiegelten System); der Weltwinkel ergibt sich aus dem radialen
+	// Vektor (SX*cos, SY*sin).
 	{
-		float Ax = SX * (CornerSum - FieldHalfWidth);
-		float Az = SY * (CornerSum - FieldHalfLength);
-		FVector Mid((Ax + SX * FieldHalfLength) * 0.5f, (SY * FieldHalfWidth + Az) * 0.5f, FieldHeight * 0.5f);
-		Mid.X += -SX * 35.f; Mid.Y += -SY * 35.f;
-		float Len = FVector2D(SX * (FieldHalfLength - FMath::Abs(Ax)), SY * (FieldHalfWidth - FMath::Abs(Az))).Size() + 80.f;
-		float Yaw = (SX > 0 && SY > 0) ? -45.f : (SX > 0 ? 45.f : (SY > 0 ? 135.f : -135.f));
-		Box(World, Mid, FVector(Len, 50, FieldHeight), WallCol, Yaw, 0.f, 0.f, 0.55f);
-		Box(World, FVector(Mid.X, Mid.Y, FieldHeight - 35.f), FVector(Len, 70, 70), GoldCol, Yaw, 0.f, 0.f, 0.35f);
+		const float R = BFConfig::CornerRadius;
+		const int32 N = BFArenaGeometry::CornerSegments;
+		const float StepRad = (UE_PI / 2.f) / (float)N;
+		const float SegLen = R * StepRad + 20.f;
+		for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
+		{
+			const FVector2D Center(SX * (FieldHalfLength - R), SY * (FieldHalfWidth - R));
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float ThLocal = UE_HALF_PI - ((float)i + 0.5f) * StepRad; // Segmentmittelpunkt
+				const FVector2D RadialLocal(FMath::Cos(ThLocal), FMath::Sin(ThLocal));
+				const FVector2D Radial(SX * RadialLocal.X, SY * RadialLocal.Y);
+				const FVector2D P = Center + Radial * R;
+				const FVector Mid(P.X + Radial.X * 25.f, P.Y + Radial.Y * 25.f, WallSolidTop * 0.5f);
+				const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Radial.Y, Radial.X)) - 90.f;
+				Box(World, Mid, FVector(SegLen, 50, WallSolidTop), WallCol, Yaw, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall);
+				Box(World, FVector(Mid.X, Mid.Y, GlassZ), FVector(SegLen, 50, GlassH), GlassCol, Yaw, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
+				Box(World, FVector(Mid.X, Mid.Y, FieldHeight - 35.f), FVector(SegLen, 70, 70), GoldCol, Yaw, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
+			}
+		}
 	}
 	// Stirnwaende mit Toroeffnung + Akzentstreifen + Goldkante
 	for (float Side : {-1.f, 1.f})
 	{
 		FLinearColor TeamCol = Side > 0 ? OrangeCol : BlueCol;
-		float SegW = FieldHalfWidth - GoalHalfWidth;
+		// P9-Feedback 10/11: Stirnwand nur bis zur Bogen-Tangenz an der
+		// Stirnwand (CornerY = FieldHalfWidth - CornerRadius = 3385,6, P11-6), nicht
+		// bis FieldHalfWidth. Feedback 11: hier stand faelschlich
+		// FieldHalfLength - CornerRadius, die Sicht-Stirnwand war damit zu lang.
+		float CornerY = FieldHalfWidth - BFConfig::CornerRadius;
+		float SegW = CornerY - GoalHalfWidth;
 		for (float SZ : {-1.f, 1.f})
 		{
-			Box(World, FVector(Side * (FieldHalfLength + 25), SZ * (GoalHalfWidth + SegW * 0.5f), FieldHeight * 0.5f), FVector(50, SegW, FieldHeight), WallCol, 0.f, 0.f, 0.f, 0.55f);
+			// G1b: solid 0..460, Glas 460..FieldHeight (gleiche Dicke/Position).
+			Box(World, FVector(Side * (FieldHalfLength + 25), SZ * (GoalHalfWidth + SegW * 0.5f), WallSolidTop * 0.5f), FVector(50, SegW, WallSolidTop), WallCol, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall);
+			Box(World, FVector(Side * (FieldHalfLength + 25), SZ * (GoalHalfWidth + SegW * 0.5f), GlassZ), FVector(50, SegW, GlassH), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
 			Box(World, FVector(Side * (FieldHalfLength + 46), SZ * (GoalHalfWidth + SegW * 0.5f), 420.f), FVector(60, SegW, 90), TeamCol, 0.f, 0.f, 0.f, 0.4f);
 		}
-		Box(World, FVector(Side * (FieldHalfLength + 25), 0, GoalHeight + (FieldHeight - GoalHeight) * 0.5f), FVector(50, GoalHalfWidth * 2, FieldHeight - GoalHeight), WallCol, 0.f, 0.f, 0.f, 0.55f);
-		Box(World, FVector(Side * (FieldHalfLength + 46), 0, FieldHeight - 35.f), FVector(60, GoalHalfWidth * 2, 70), GoldCol, 0.f, 0.f, 0.f, 0.35f);
+		// Ueber der Toroeffnung (GoalHeight > 460): vollstaendig Glas.
+		Box(World, FVector(Side * (FieldHalfLength + 25), 0, GoalHeight + (FieldHeight - GoalHeight) * 0.5f), FVector(50, GoalHalfWidth * 2, FieldHeight - GoalHeight), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
+		Box(World, FVector(Side * (FieldHalfLength + 46), 0, FieldHeight - 35.f), FVector(60, GoalHalfWidth * 2, 70), GoldCol, 0.f, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
 		// Torraum (Teamfarbe, etwas gedimmt)
 		FLinearColor GoalCol = Side > 0 ? FLinearColor(0.85f, 0.45f, 0.08f) : FLinearColor(0.10f, 0.40f, 0.95f);
 		Box(World, FVector(Side * (FieldHalfLength + GoalDepth + 25), 0, GoalHeight * 0.5f), FVector(50, GoalHalfWidth * 2 + 100, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
@@ -168,9 +427,9 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), GoalHalfWidth + 25, GoalHeight * 0.5f), FVector(GoalDepth, 50, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
 		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), 0, GoalHeight + 25), FVector(GoalDepth, GoalHalfWidth * 2, 50), GoalCol, 0.f, 0.f, 0.f, 0.5f);
 		// Heller Torrahmen
-		Box(World, FVector(Side * (FieldHalfLength + 10), -GoalHalfWidth, GoalHeight * 0.5f), FVector(60, 60, GoalHeight), FrameCol, 0.f, 0.f, 0.f, 0.3f);
-		Box(World, FVector(Side * (FieldHalfLength + 10), GoalHalfWidth, GoalHeight * 0.5f), FVector(60, 60, GoalHeight), FrameCol, 0.f, 0.f, 0.f, 0.3f);
-		Box(World, FVector(Side * (FieldHalfLength + 10), 0, GoalHeight + 30), FVector(60, GoalHalfWidth * 2 + 60, 60), FrameCol, 0.f, 0.f, 0.f, 0.3f);
+		Box(World, FVector(Side * (FieldHalfLength + 10), -GoalHalfWidth, GoalHeight * 0.5f), FVector(60, 60, GoalHeight), FrameCol, 0.f, 0.f, 0.f, 0.3f, nullptr, EBFArenaSurface::Metal);
+		Box(World, FVector(Side * (FieldHalfLength + 10), GoalHalfWidth, GoalHeight * 0.5f), FVector(60, 60, GoalHeight), FrameCol, 0.f, 0.f, 0.f, 0.3f, nullptr, EBFArenaSurface::Metal);
+		Box(World, FVector(Side * (FieldHalfLength + 10), 0, GoalHeight + 30), FVector(60, GoalHalfWidth * 2 + 60, 60), FrameCol, 0.f, 0.f, 0.f, 0.3f, nullptr, EBFArenaSurface::Metal);
 		// Netzlinien (nur Optik)
 		float Nx = Side * (FieldHalfLength + GoalDepth - 15.f);
 		for (float Ny = -GoalHalfWidth + 180.f; Ny < GoalHalfWidth; Ny += 180.f)
@@ -183,32 +442,51 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 
 	// --- Himmel + offenes Dach aus hellen Traegern (Licht + Himmel sichtbar) ---
 	Box(World, FVector(0, 0, 3400.f), FVector(120000, 120000, 40), SkyCol, 0.f, 0.f, 0.f, 1.0f);
-	for (float Y : {-4096.f, -2048.f, 0.f, 2048.f, 4096.f})
-		Box(World, FVector(0, Y, FieldHeight + 30.f), FVector(FieldHalfLength * 2 + 400, 260, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f);
-	for (float X : {-5120.f, -2560.f, 0.f, 2560.f, 5120.f})
-		Box(World, FVector(X, 0, FieldHeight + 90.f), FVector(260, FieldHalfWidth * 2 + 400, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f);
+	// P11-6: DachtrÃ¤ger auf die neuen ArenahÃ¤lften (FÃ¼nftel-AbstÃ¤nde).
+	for (float Y : {-FieldHalfWidth, -FieldHalfWidth * 0.5f, 0.f, FieldHalfWidth * 0.5f, FieldHalfWidth})
+		Box(World, FVector(0, Y, FieldHeight + 30.f), FVector(FieldHalfLength * 2 + 400, 260, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling);
+	for (float X : {-FieldHalfLength, -FieldHalfLength * 0.5f, 0.f, FieldHalfLength * 0.5f, FieldHalfLength})
+		Box(World, FVector(X, 0, FieldHeight + 90.f), FVector(260, FieldHalfWidth * 2 + 400, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling);
 
 	// --- Tribuehnen (3 Stufen je Seite) + bunte Zuschauerpunkte ---
-	const FLinearColor StandCol(0.55f, 0.68f, 0.85f);     // heller als vorher: Tribuehnen fallen sonst in den Schatten
-	const FLinearColor StandCol2(0.72f, 0.82f, 0.95f);
+	const FLinearColor StandCol(0.85f, 0.88f, 0.90f);     // Beton-PBR, helle Tönung
+	const FLinearColor StandCol2(0.95f, 0.97f, 0.99f);
 	const FLinearColor DotCols[] = {
 		FLinearColor(0.9f, 0.3f, 0.25f), FLinearColor(0.25f, 0.5f, 0.95f), FLinearColor(0.95f, 0.85f, 0.3f),
 		FLinearColor(0.95f, 0.95f, 0.95f), FLinearColor(0.2f, 0.85f, 0.8f), FLinearColor(0.55f, 0.3f, 0.85f),
 		FLinearColor(0.95f, 0.55f, 0.2f), FLinearColor(0.35f, 0.8f, 0.4f) };
 	uint32 Rng = 12345u;
 	auto NextDot = [&]() { Rng = Rng * 1664525u + 1013904223u; return DotCols[(Rng >> 16) % UE_ARRAY_COUNT(DotCols)]; };
-	for (int32 Tier = 0; Tier < 3; ++Tier)
+	for (int32 Tier = 0; Tier < 4; ++Tier)
 	{
-		float Zc = FieldHeight + 160.f + Tier * 260.f;
+		// G1b: Tribuehnen hinter der Glaswand sichtbar (Stufen ab ~420 uu
+		// statt ueber dem Dach), nach aussen ansteigend.
+		float Zc = 420.f + Tier * 360.f;
 		float Top = Zc + 130.f;
 		for (float S : {-1.f, 1.f})
 		{
-			Box(World, FVector(0, S * (FieldHalfWidth + 700.f + Tier * 650.f), Zc), FVector(FieldHalfLength * 2 + 1200, 500, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f);
+			// G1b: Tribuehnen als Beton-PBR (Surface Concrete), Sitzbloecke
+			// in Team-/Neutralfarben auf den Stufen (Plain, keine Kollision).
+			const float YPos = S * (FieldHalfWidth + 700.f + Tier * 650.f);
+			const float XPos = S * (FieldHalfLength + 700.f + Tier * 650.f);
+			Box(World, FVector(0, YPos, Zc), FVector(FieldHalfLength * 2 + 1200, 500, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+			int32 SegIdx = 0;
+			for (float Cx = -FieldHalfLength - 400.f + 550.f; Cx <= FieldHalfLength + 400.f; Cx += 1200.f, ++SegIdx)
+			{
+				const FLinearColor BlockCol = (SegIdx + Tier) % 3 == 0 ? BlueCol : ((SegIdx + Tier) % 3 == 1 ? OrangeCol : FLinearColor(0.70f, 0.72f, 0.75f));
+				Box(World, FVector(Cx, YPos, Top + 18.f), FVector(1100, 260, 36), BlockCol, 0.f, 0.f, 0.f, 0.85f);
+			}
 			for (float X = -FieldHalfLength - 400.f; X <= FieldHalfLength + 400.f; X += 340.f)
-				Box(World, FVector(X, S * (FieldHalfWidth + 700.f + Tier * 650.f), Top + 20.f), FVector(90, 90, 40), NextDot(), 0.f, 0.f, 0.f, 0.8f);
-			Box(World, FVector(S * (FieldHalfLength + 700.f + Tier * 650.f), 0, Zc), FVector(500, FieldHalfWidth * 2 + 1200, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f);
+				Box(World, FVector(X, YPos, Top + 20.f), FVector(90, 90, 40), NextDot(), 0.f, 0.f, 0.f, 0.8f);
+			Box(World, FVector(XPos, 0, Zc), FVector(500, FieldHalfWidth * 2 + 1200, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+			SegIdx = 0;
+			for (float Cy = -FieldHalfWidth - 400.f + 550.f; Cy <= FieldHalfWidth + 400.f; Cy += 1200.f, ++SegIdx)
+			{
+				const FLinearColor BlockCol = (SegIdx + Tier) % 3 == 0 ? BlueCol : ((SegIdx + Tier) % 3 == 1 ? OrangeCol : FLinearColor(0.70f, 0.72f, 0.75f));
+				Box(World, FVector(XPos, Cy, Top + 18.f), FVector(260, 1100, 36), BlockCol, 0.f, 0.f, 0.f, 0.85f);
+			}
 			for (float Y = -FieldHalfWidth - 400.f; Y <= FieldHalfWidth + 400.f; Y += 340.f)
-				Box(World, FVector(S * (FieldHalfLength + 700.f + Tier * 650.f), Y, Top + 20.f), FVector(90, 90, 40), NextDot(), 0.f, 0.f, 0.f, 0.8f);
+				Box(World, FVector(XPos, Y, Top + 20.f), FVector(90, 90, 40), NextDot(), 0.f, 0.f, 0.f, 0.8f);
 		}
 	}
 
@@ -254,7 +532,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		C->SetLightColor(FLinearColor(0.85f, 0.95f, 1.0f));
 	}
 	// Unter der Decke (Z=2044), sonst beleuchten sie nur das Dach.
-	for (auto& P : {FVector(-4500, -3500, 1700), FVector(4500, -3500, 1700), FVector(-4500, 3500, 1700), FVector(4500, 3500, 1700)})
+	// P11-6: Punktlichter mit der Arena horizontal skaliert (5175 / 4025).
+	for (auto& P : {FVector(-4500.f * ArenaHorizontalScale, -3500.f * ArenaHorizontalScale, 1700), FVector(4500.f * ArenaHorizontalScale, -3500.f * ArenaHorizontalScale, 1700), FVector(-4500.f * ArenaHorizontalScale, 3500.f * ArenaHorizontalScale, 1700), FVector(4500.f * ArenaHorizontalScale, 3500.f * ArenaHorizontalScale, 1700)})
 	{
 		APointLight* L = World->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(FRotator(0, 0, 0), P, FVector::OneVector));
 		if (L) if (auto* C = L->GetComponentByClass<UPointLightComponent>())
@@ -282,47 +561,96 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		PPV->Settings.AutoExposureBias = 0.0f;
 	}
 
-	// --- Wandfuss-Rampen (45 Grad, wie RL-Uebergang; nur Optik) ---
+	// --- Wandfuss-/Decken-Rampen (P3/P9): exakt FloorWallRamps und
+	// WallCeilingRamps aus BFArenaGeometry::Build() als Prozedural-Mesh
+	// (gleiche Quelle wie fuer die spaetere Kollision). Nur Optik: die
+	// Simulation ist FBFSim, daher NoCollision. Vorherige Rampen-Aktoren
+	// (falls Build() mehrfach laeuft) werden vorher entfernt.
 	{
-		const FLinearColor RampCol(0.64f, 0.74f, 0.86f);
-		const float RD = 90.f;
-		for (float S : {-1.f, 1.f})
+		TArray<AActor*> OldRamps;
+		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			// Seitenwaende Y
-			Box(World, FVector(0, S * (FieldHalfWidth - RD), RD), FVector(FieldHalfLength * 2, 255, 24), RampCol, 0.f, 0.f, S * 45.f, 0.55f);
-			// Stirnwaende X ausserhalb der Toroeffnung
-			float SegLen = FieldHalfWidth - (GoalHalfWidth + 40.f);
-			float SegY = GoalHalfWidth + 40.f + SegLen * 0.5f;
-			for (float SY : {-1.f, 1.f})
-				Box(World, FVector(S * (FieldHalfLength - RD), SY * SegY, RD), FVector(255, SegLen, 24), RampCol, 0.f, S * 45.f, 0.f, 0.55f);
+			if (It->GetName().StartsWith(TEXT("BFArenaRampMesh")) || It->GetName().StartsWith(TEXT("BFArenaCeilRampMesh"))
+				|| It->GetName().StartsWith(TEXT("BFArenaGoalCapMesh"))) OldRamps.Add(*It);
 		}
+		for (AActor* Old : OldRamps) Old->Destroy();
+
+		const BFArenaGeometry::FBFMeshSet Geom = BFArenaGeometry::Build();
+		// P9: beide Rampen sichtbar, mit Farbe bewusst abgesetzt von Wand
+		// (0.72,0.80,0.88), Rasen und Dachtraegern: Boden-Wand warmgrau-
+		// orange, Wand-Decke dunkles Blaugrau. Die Wandkuben reichen
+		// zwar bis Z=0, ihre Innenflaeche liegt aber exakt auf der
+		// Wandebene (Y=+-FieldHalfWidth / X=+-FieldHalfLength) - die Rampe liegt innen davon
+		// (256 uu davor am Boden, 256 uu an der Wand hoch) und wird
+		// nicht verdeckt; die Deckenrampe lag bisher gar nicht vor.
+		// Physik unveraendert (nur Optik, NoCollision).
+		// Rampen-UV sind Welt/100 uu: UVTiling 100/275 ergibt ~275 uu pro Wandkachel.
+		CreateArenaRampMesh(World, Geom.FloorWallRamps, TEXT("BFArenaRampMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
+		CreateArenaRampMesh(World, Geom.WallCeilingRamps, TEXT("BFArenaCeilRampMesh"), FLinearColor(0.38f, 0.48f, 0.62f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
+		// P9-Feedback 11: Rampen-Endkappen an der Toroeffnung sichtbar machen.
+		// Die Kollision enthaelt sie im Goals-Mesh (Viertelkreis-Spandrel in
+		// den Ebenen Y = +-GoalHalfWidth, X zwischen XFront - FloorWallRampRadius
+		// und XFront), die Sicht bisher nicht -> ein Auto auf der
+		// Stirnwand-Rampe stiess am Torrand gegen eine unsichtbare Kante.
+		// Aus Geom.Goals herausfiltern (alle 3 Punkte |Y| = GoalHalfWidth und
+		// |X| <= FieldHalfLength; Torrueckwand/Torseiten liegen bei |X| bis
+		// FieldHalfLength + GoalDepth) und mit der Rampenfarbe rendern.
+		{
+			BFArenaGeometry::FBFMesh GoalCaps;
+			GoalCaps.Vertices = Geom.Goals.Vertices;
+			for (int32 i = 0; i + 2 < Geom.Goals.Indices.Num(); i += 3)
+			{
+				const FVector& V0 = Geom.Goals.Vertices[Geom.Goals.Indices[i]];
+				const FVector& V1 = Geom.Goals.Vertices[Geom.Goals.Indices[i + 1]];
+				const FVector& V2 = Geom.Goals.Vertices[Geom.Goals.Indices[i + 2]];
+				const bool bAtGoalSide = FMath::Abs(FMath::Abs(V0.Y) - GoalHalfWidth) < 0.01f
+					&& FMath::Abs(FMath::Abs(V1.Y) - GoalHalfWidth) < 0.01f
+					&& FMath::Abs(FMath::Abs(V2.Y) - GoalHalfWidth) < 0.01f;
+				const bool bBeforeGoalLine = FMath::Abs(V0.X) <= FieldHalfLength + 0.01f
+					&& FMath::Abs(V1.X) <= FieldHalfLength + 0.01f
+					&& FMath::Abs(V2.X) <= FieldHalfLength + 0.01f;
+				if (bAtGoalSide && bBeforeGoalLine)
+				{
+					GoalCaps.Indices.Add(Geom.Goals.Indices[i]);
+					GoalCaps.Indices.Add(Geom.Goals.Indices[i + 1]);
+					GoalCaps.Indices.Add(Geom.Goals.Indices[i + 2]);
+				}
+			}
+			CreateArenaRampMesh(World, GoalCaps, TEXT("BFArenaGoalCapMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
+			UE_LOG(LogTemp, Log, TEXT("P9-Feedback 11: Tor-Rampenkappen %d Dreiecke sichtbar"), GoalCaps.TriangleCount());
+		}
+		UE_LOG(LogTemp, Log, TEXT("P9-Rampen: FloorWallRamps %d Dreiecke, WallCeilingRamps %d Dreiecke (Radius %g)"),
+			Geom.FloorWallRamps.TriangleCount(), Geom.WallCeilingRamps.TriangleCount(), BFArenaGeometry::FloorWallRampRadius);
 	}
 	// --- Boost-Pads (Positionen identisch zur Simulation): Ring + leuchtende Scheibe ---
-	TArray<FVector> BigPads = {FVector(-4096,-3072,0), FVector(-4096,3072,0), FVector(0,-3584,0), FVector(0,3584,0), FVector(4096,-3072,0), FVector(4096,3072,0)};
-	for (auto& P : BigPads)
+	// P11-6: gemeinsame Quelle BFConfig::BoostPadDefs (gleiche Reihenfolge wie
+	// FBFSim::Setup / BFGameMode-Paarung per Index).
+	for (int32 i = 0; i < BoostPadCount; ++i)
 	{
-		FBFPadVisual V; V.Big = true; V.Phase = (float)(OutPadVisuals.Num() % 7) * 0.9f;
-		V.BaseColor = FLinearColor(1.6f, 1.2f, 0.15f);
-		V.RingColor = FLinearColor(2.2f, 1.7f, 0.3f);
-		V.RingActor = Cylinder(World, P + FVector(0, 0, 3), PadBigVisualRadius * 1.30f, 6, V.RingColor, 0.f, 0.3f, &V.RingMat);
-		V.Actor = Cylinder(World, P + FVector(0, 0, 15), PadBigVisualRadius, 26, V.BaseColor, 0.f, 0.25f, &V.PadMat);
-		OutPadVisuals.Add(V);
-	}
-	const float Small[][2] = {
-		{-4240,0},{-4184,-1792},{-4184,1792},{-3308,-940},{-3308,940},{-2816,0},
-		{-2484,-3584},{-2484,3584},{-2300,-1788},{-2300,1788},{-1036,-2048},{-1036,2048},
-		{-1024,0},{0,-1024},{0,1024},{1024,0},{1036,-2048},{1036,2048},
-		{2300,-1788},{2300,1788},{2484,-3584},{2484,3584},{2816,0},{3308,-940},{3308,940},
-		{4184,-1792},{4184,1792},{4240,0}
-	};
-	for (auto& S : Small)
-	{
-		FBFPadVisual V; V.Big = false; V.Phase = (float)(OutPadVisuals.Num() % 11) * 0.55f;
-		V.BaseColor = FLinearColor(0.3f, 1.6f, 1.9f);
-		V.RingColor = FLinearColor(0.3f, 2.0f, 2.4f);
-		V.RingActor = Cylinder(World, FVector(S[0], S[1], 2.5f), PadSmallVisualRadius * 1.35f, 5, V.RingColor, 0.f, 0.25f, &V.RingMat);
-		V.Actor = Cylinder(World, FVector(S[0], S[1], 11), PadSmallVisualRadius, 18, V.BaseColor, 0.f, 0.25f, &V.PadMat);
-		OutPadVisuals.Add(V);
+		const FVector P(BoostPadDefs[i].X, BoostPadDefs[i].Y, 0.f);
+		if (BoostPadDefs[i].Big)
+		{
+			// G1c: Metallgehaeuse + leuchtender Ring + leuchtende Scheibe.
+			FBFPadVisual V; V.Big = true; V.Phase = (float)(OutPadVisuals.Num() % 7) * 0.9f;
+			V.BaseColor = FLinearColor(1.15f, 0.80f, 0.08f);
+			V.RingColor = FLinearColor(1.70f, 1.20f, 0.18f);
+			const FLinearColor MetalDark(0.34f, 0.37f, 0.40f);
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 5), PadBigVisualRadius * 1.48f, 10, MetalDark, 0.f, 1.0f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 10.5f), PadBigVisualRadius * 1.27f, 4, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 14), PadBigVisualRadius * 0.95f, 16, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			OutPadVisuals.Add(V);
+		}
+		else
+		{
+			FBFPadVisual V; V.Big = false; V.Phase = (float)(OutPadVisuals.Num() % 11) * 0.55f;
+			V.BaseColor = FLinearColor(0.18f, 1.00f, 1.25f);
+			V.RingColor = FLinearColor(0.30f, 1.50f, 1.80f);
+			const FLinearColor MetalDark(0.34f, 0.37f, 0.40f);
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 3.5f), PadSmallVisualRadius * 1.55f, 7, MetalDark, 0.f, 1.0f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 7.5f), PadSmallVisualRadius * 1.28f, 3, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 10), PadSmallVisualRadius * 0.92f, 12, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			OutPadVisuals.Add(V);
+		}
 	}
 }
 
@@ -330,6 +658,7 @@ void BFArena::SetPadVisible(const FBFPadVisual& Pad, bool Visible)
 {
 	if (Pad.Actor) Pad.Actor->SetActorHiddenInGame(!Visible);
 	if (Pad.RingActor) Pad.RingActor->SetActorHiddenInGame(!Visible);
+	if (Pad.HousingActor) Pad.HousingActor->SetActorHiddenInGame(!Visible);
 }
 
 void BFArena::PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds)

@@ -44,7 +44,7 @@ public:
 	ABFPlayerState* PlayerStateFor(APlayerController* PC) const;
 
 	void InitListeningLobby(const FString& Session, int32 Format, const FString& Password, int32 Port);
-	void JoinLobby(APlayerController* PC, const FString& Name, const FString& Password);
+	void JoinLobby(APlayerController* PC, const FString& Name, const FString& Password, int32 ProtocolVersion = BFConfig::ProtocolVersion);
 	void SetReady(APlayerController* PC, bool Ready);
 	void SwitchTeam(APlayerController* PC);
 	void SetFormat(int32 Format);
@@ -79,10 +79,12 @@ private:
 	float LobbyEnsureTimer = 0.f;
 	TArray<FBFInput> ClientInputs;
 	TArray<bool> ClientInputValid;
+	TArray<bool> NetInputLogged; // P7b-NetTest: distinctive Input je Slot einmal melden
 	TArray<BFBotAI> Bots;
 
 	ABFGameState* GS() const;
 	void AddLobbyPlayerFor(ABFPlayerState* PS);
+	void RemoveLobbyPlayerFor(APlayerController* PC);
 	void BuildArenaOnce();
 	void SpawnMatchActors();
 	void SyncReplicatedState();

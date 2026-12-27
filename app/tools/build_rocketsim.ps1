@@ -1,0 +1,71 @@
+# Baut RocketSim als statische Bibliothek und kopiert Header + Lib +
+# Lizenz nach Source\ThirdParty\RocketSim. Quelle muss der Commit
+# c2baacb8f4b441dd8505e63c2aeb5a1679b60b02 sein (MIT, ZealanL) und den
+# lokalen P11-6-Patch enthalten (Arena 1,15x; Source\ThirdParty\RocketSim\patches).
+# Benoetigt: CMake + Visual Studio 2022 (x64, C++20, Release, /MD).
+# Die RocketSim-.cpp-Dateien werden NICHT kopiert - nur Header und die
+# vorkompilierte RocketSim.lib.
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$RocketSimDir,
+    [string]$OutputDir = ""
+)
+$ErrorActionPreference = "Stop"
+$ExpectedCommit = "c2baacb8f4b441dd8505e63c2aeb5a1679b60b02"
+
+if (-not (Test-Path (Join-Path $RocketSimDir "CMakeLists.txt"))) {
+    Write-Host "ROCKETSIM BUILD FAIL: Kein RocketSim-Checkout in $RocketSimDir"; exit 1
+}
+$Head = (git -C $RocketSimDir rev-parse HEAD).Trim()
+if ($Head -ne $ExpectedCommit) {
+    Write-Host "ROCKETSIM BUILD FAIL: Erwarteter Commit $ExpectedCommit, gefunden $Head"; exit 1
+}
+# P11-6: Lokaler Patch (Arena 15 %, Seitenwaende 4710,4 statt 4096) muss im
+# Checkout stehen; sonst wuerde ein Neubau stillschweigend wieder die alte
+# 4096-Lib liefern (unsichtbare Wand).
+$RlConst = Join-Path $RocketSimDir "src\RLConst.h"
+$RlText = if (Test-Path $RlConst) { Get-Content $RlConst -Raw } else { "" }
+if ($RlText -notmatch "ARENA_EXTENT_X\s*=\s*4096\.f\s*\*\s*1\.15f") {
+    Write-Host "ROCKETSIM BUILD FAIL: P11-6-Patch fehlt in src\RLConst.h (ARENA_EXTENT_X = 4096.f * 1.15f). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P11-6_RLConst_arenascale.patch`""
+    exit 1
+}
+if ($RlText -notmatch "ARENA_HEIGHT\s*=\s*2048\.f\s*\*\s*1\.15f") {
+    Write-Host "ROCKETSIM BUILD FAIL: P11-7-Patch fehlt in src\RLConst.h (ARENA_HEIGHT = 2048.f * 1.15f). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P11-6_RLConst_arenascale.patch`""
+    exit 1
+}
+if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+    Write-Host "ROCKETSIM BUILD FAIL: cmake fehlt"; exit 1
+}
+
+$App = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if (-not $OutputDir) { $OutputDir = Join-Path $App "Source\ThirdParty\RocketSim" }
+$BuildDir = Join-Path $RocketSimDir "build"
+
+# Explizit festschreiben: C++20, /EHsc und /MD (MultiThreadedDLL).
+# CMAKE_MSVC_RUNTIME_LIBRARY setzt /MD, CMAKE_CXX_FLAGS setzt /EHsc;
+# C++20 wird zusätzlich per Standard-Optionen erzwungen.
+& cmake -S $RocketSimDir -B $BuildDir -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release `
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+    -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_STANDARD_REQUIRED=ON -DCMAKE_CXX_EXTENSIONS=OFF `
+    -DCMAKE_CXX_FLAGS="/EHsc" -DCMAKE_C_FLAGS="/EHsc"
+if ($LASTEXITCODE -ne 0) { Write-Host "ROCKETSIM BUILD FAIL: Konfiguration fehlgeschlagen"; exit 1 }
+& cmake --build $BuildDir --config Release --target RocketSim
+if ($LASTEXITCODE -ne 0) { Write-Host "ROCKETSIM BUILD FAIL: Build fehlgeschlagen"; exit 1 }
+
+New-Item -ItemType Directory -Force -Path (Join-Path $OutputDir "lib\Win64\Release") | Out-Null
+Get-ChildItem -Recurse -File $RocketSimDir -Filter *.h | ForEach-Object {
+    $Rel = $_.FullName.Substring($RocketSimDir.Length + 1)
+    $Target = Join-Path $OutputDir $Rel
+    New-Item -ItemType Directory -Force -Path (Split-Path $Target -Parent) | Out-Null
+    Copy-Item $_.FullName $Target -Force
+}
+Copy-Item (Join-Path $RocketSimDir "LICENSE") (Join-Path $OutputDir "LICENSE") -Force
+# Bullet-Lizenz (zlib) aus dem Klon mitkopieren, falls vorhanden.
+$BulletLicense = Join-Path $RocketSimDir "libsrc\bullet3-3.24\LICENSE.txt"
+if (Test-Path $BulletLicense) {
+    Copy-Item $BulletLicense (Join-Path $OutputDir "Bullet-LICENSE.txt") -Force
+} else {
+    Write-Warning "Bullet-Lizenz fehlt im Klon ($BulletLicense) - Bullet-LICENSE.txt nicht kopiert."
+}
+Copy-Item (Join-Path $BuildDir "Release\RocketSim.lib") (Join-Path $OutputDir "lib\Win64\Release\RocketSim.lib") -Force
+Write-Host "ROCKETSIM BUILD PASS: $OutputDir (Commit $Head)"

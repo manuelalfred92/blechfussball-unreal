@@ -1,10 +1,14 @@
 #include "BFGameMode.h"
+#include "BFPhysics.h"
 #include "BFGameState.h"
 #include "BFPlayerState.h"
 #include "BFPlayerController.h"
 #include "BFCarActor.h"
 #include "BFBallActor.h"
 #include "BFConfig.h"
+#include "BFDebug.h"
+#include "BFProfile.h"
+#include "BFRocketSim.h"
 #include "BFAudio.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -33,6 +37,57 @@ ABFGameState* ABFGameMode::GS() const { return GetGameState<ABFGameState>(); }
 void ABFGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	// P12: Profil zuerst (vor allen anderen Schaltern), damit Hitbox-
+	// Standard und Sichtmassstab aus dem aktiven Profil kommen.
+	BFApplyPhysicsProfileFromCommandLine();
+	{
+		const FBFPhysicsProfileData& PD = GetBFPhysicsProfileData();
+		UE_LOG(LogTemp, Log, TEXT("bf.Profile=%s HitboxMode=%d CarVisualScale=%.2f Camera=%.1f/%.1f/%.1f"),
+			*BFPhysicsProfileName(GetBFPhysicsProfile()), PD.HitboxMode, PD.CarVisualScale, PD.CameraDistance, PD.CameraHeight, PD.CameraFov);
+	}
+	// Physik-Schalter zentral und vor erster Sim-Nutzung auslesen
+	// (token-genau; Standard RocketSim, Legacy nur mit -physics=legacy).
+	{
+		const EBFPhysBackend Backend = BFPhysicsBackendFromCommandLine(FCommandLine::Get());
+		SetBFPhysicsBackend(Backend);
+		UE_LOG(LogTemp, Log, TEXT("BFPhysics: Backend=%s (Standard: rocketsim)"),
+			Backend == EBFPhysBackend::RocketSim ? TEXT("rocketsim") : TEXT("legacy"));
+		if (ABFGameState* S = GS()) S->bUseRocketSim = Backend == EBFPhysBackend::RocketSim;
+		// P9-Testknopf Ballmasse: -bf.BallMassScale=<0.5..3.0>, Standard
+		// BFConfig::BallMassScale = 1.0 (RL-Referenz, Ballmasse 30).
+		// Nur RocketSim nutzt den Wert (Legacy
+		// bleibt unveraendert), geloggt wird er in jedem Fall.
+		SetBFBallMassScale(BFParseBallMassScaleFromCommandLine(FCommandLine::Get()));
+		UE_LOG(LogTemp, Log, TEXT("bf.BallMassScale=%f (Ballmasse=%f)"),
+			GetBFBallMassScale(), BFConfig::BallMass * GetBFBallMassScale());
+		// P9-Testknopf Lenkung: -bf.SteerScale=<0.5..2.0>, Standard
+		// BFConfig::SteerScale = 1.0 (RL-Referenz). Nur RocketSim-Adapter
+		// nutzt den Wert (Legacy bleibt unverändert), geloggt wird er
+		// in jedem Fall.
+		SetBFSteerScale(BFParseSteerScaleFromCommandLine(FCommandLine::Get()));
+		UE_LOG(LogTemp, Log, TEXT("bf.SteerScale=%f"), GetBFSteerScale());
+		// P11-5-Testknopf Schwerkraft: -bf.GravityScale=<0.8..1.5>,
+		// Standard BFConfig::GravityScale = 1.0 (RL-Referenz). Nur
+		// RocketSim nutzt den Wert (Legacy bleibt unverändert),
+		// geloggt wird er in jedem Fall.
+		SetBFGravityScale(BFParseGravityScaleFromCommandLine(FCommandLine::Get()));
+		UE_LOG(LogTemp, Log, TEXT("bf.GravityScale=%f"), GetBFGravityScale());
+		// P11-7-Testknopf Balltreffer: -bf.BallHitScale=<0.3..1.5>,
+		// Standard BFConfig::BallHitScale = 1.0 (RL-Referenz). Nur
+		// RocketSim nutzt den Wert (Legacy bleibt unverändert),
+		// geloggt wird er in jedem Fall.
+		SetBFBallHitScale(BFParseBallHitScaleFromCommandLine(FCommandLine::Get()));
+		UE_LOG(LogTemp, Log, TEXT("bf.BallHitScale=%f"), GetBFBallHitScale());
+		// P11-2: -bf.CarPivot=0|1 (Standard 1, reine Optik); einmal geloggt,
+		// vor dem ersten SpawnMatchActors gesetzt. Auf Clients setzt ihn
+		// zusaetzlich ABFCarActor::BeginPlay.
+		BFApplyCarPivotFromCommandLine();
+		// P11-3: -bf.HitboxMode=0|1 (Standard 1); einmal geloggt, an BFRS
+		// uebergeben, bevor das erste AddOctaneCar laeuft (Host entscheidet;
+		// FBFPhysicsRocketSim::Init reicht ihn ebenfalls durch).
+		BFApplyHitboxModeFromCommandLine();
+		BFRS::SetHitboxMode(GetBFHitboxMode());
+	}
 	BuildArenaOnce();
 	if (GetNetMode() != NM_Standalone)
 	{
@@ -72,6 +127,7 @@ void ABFGameMode::InitListeningLobby(const FString& Session, int32 Format, const
 	{
 		S->SessionName = Session;
 		S->Format = FMath::Clamp(Format, 1, 4);
+		S->bUseRocketSim = GetBFPhysicsBackend() == EBFPhysBackend::RocketSim;
 		S->bIsLobbyOpen = true;
 		S->bIsTraining = false;
 		S->bIsOfflineBots = false;
@@ -133,17 +189,46 @@ void ABFGameMode::Logout(AController* ExitingPlayer)
 	Super::Logout(ExitingPlayer);
 }
 
-void ABFGameMode::JoinLobby(APlayerController* PC, const FString& Name, const FString& Password)
+void ABFGameMode::RemoveLobbyPlayerFor(APlayerController* PC)
+{
+	if (!PC || !bOnline) return;
+	if (ABFPlayerState* PS = PlayerStateFor(PC))
+	{
+		if (ABFGameState* S = GS())
+		{
+			for (int32 i = S->LobbyPlayers.Num() - 1; i >= 0; --i)
+				if (S->LobbyPlayers[i].PeerId == PS->PeerId) S->LobbyPlayers.RemoveAtSwap(i);
+			UE_LOG(LogTemp, Log, TEXT("HostTest: Lobby=%d"), S->LobbyPlayers.Num());
+		}
+	}
+}
+
+void ABFGameMode::JoinLobby(APlayerController* PC, const FString& Name, const FString& Password, int32 ProtocolVersion)
 {
 	if (!bOnline || !PC) return;
+	if (ProtocolVersion != BFConfig::ProtocolVersion)
+	{
+		UE_LOG(LogTemp, Log, TEXT("HostTest: Reject Name='%s' Reason=ProtocolVersion Got=%d Expected=%d"), *Name, ProtocolVersion, BFConfig::ProtocolVersion);
+		const FString Reason = FString::Printf(TEXT("Beitritt abgelehnt: Protokollversion %d nicht kompatibel (Host erwartet %d)!"), ProtocolVersion, BFConfig::ProtocolVersion);
+		if (auto* BFPC = Cast<ABFPlayerController>(PC))
+		{
+			BFPC->Client_ShowMessage(Reason);
+			BFPC->Client_JoinRejected(Reason);
+		}
+		RemoveLobbyPlayerFor(PC); // sofort entfernen, nicht erst beim Logout
+		PC->ClientTravel(FString(), ETravelType::TRAVEL_Absolute);
+		return;
+	}
 	if (!PendingPassword.IsEmpty() && Password != PendingPassword)
 	{
 		UE_LOG(LogTemp, Log, TEXT("HostTest: Reject Name='%s' Reason=Password"), *Name);
+		const FString Reason = TEXT("Beitritt abgelehnt: falsches Passwort!");
 		if (auto* BFPC = Cast<ABFPlayerController>(PC))
 		{
-			BFPC->Client_ShowMessage(TEXT("Falsches Passwort!"));
-			BFPC->Client_JoinRejected();
+			BFPC->Client_ShowMessage(Reason);
+			BFPC->Client_JoinRejected(Reason);
 		}
+		RemoveLobbyPlayerFor(PC);
 		PC->ClientTravel(FString(), ETravelType::TRAVEL_Absolute);
 		return;
 	}
@@ -375,11 +460,9 @@ void ABFGameMode::SetupBots(int32 Format)
 void ABFGameMode::ResetTrainingBall()
 {
 	if (!bTraining) return;
-	Sim.Ball.Pos = FVector(0, 0, BFConfig::BallRadius + 2.f);
-	Sim.Ball.Vel = FVector::ZeroVector;
-	Sim.Ball.AngVel = FVector::ZeroVector;
+	Sim.DebugSetBall(FVector(0, 0, BFConfig::BallRadius + 2.f), FVector::ZeroVector);
 	if (Sim.TrainingMode != 0) Sim.SpawnTrainingBallPublic();
-	if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel);
+	if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel, Sim.Ball.Rot, Sim.Ball.AngVel);
 	SyncReplicatedState();
 }
 
@@ -388,11 +471,9 @@ void ABFGameMode::ResetTrainingCar()
 	if (!bTraining || Sim.Cars.IsEmpty()) return;
 	FVector P; float Y;
 	FBFSim::KickoffPosition(1, 0, P, Y);
-	auto& C = Sim.Cars[0];
-	C.Pos = P; C.Vel = FVector::ZeroVector; C.YawDeg = Y;
-	C.Boost = BFConfig::BoostStart; C.Grounded = true; C.Active = true;
+	Sim.DebugSetCar(0, P, Y, BFConfig::BoostStart);
 	if (ABFCarActor* A = FindCarActor(0))
-		A->SetSimState(C.Pos, C.Vel, C.YawDeg, 0, 0, C.Boost, true, true, false, false, 0);
+		A->SetSimState(Sim.Cars[0].Pos, Sim.Cars[0].Vel, Sim.Cars[0].Rot, Sim.Cars[0].AngVel, Sim.Cars[0].Boost, true, true, false, false, 0);
 }
 
 void ABFGameMode::CleanupActors()
@@ -411,17 +492,19 @@ void ABFGameMode::SpawnMatchActors()
 	{
 		if (bTraining && i != 0) continue;
 		const FSimCar& C = Sim.Cars[i];
-		ABFCarActor* A = GetWorld()->SpawnActor<ABFCarActor>(ABFCarActor::StaticClass(), FTransform(FRotator(0, C.YawDeg, 0), C.Pos));
+		// P11-2: Actor-Ursprung = angezeigte SimPos (Modus 1) bzw. Sichtmitte
+		// in Welt-Hochachse (Modus 0); Kinder tragen den Versatz.
+		ABFCarActor* A = GetWorld()->SpawnActor<ABFCarActor>(ABFCarActor::StaticClass(), FTransform(C.Rot, BFConfig::BFCarActorOrigin(C.Pos, GetBFCarPivot() != 0)));
 		if (!A) continue;
 		A->Slot = C.Slot; A->Team = C.Team;
 		A->PlayerNameText = (i < Sim.Names.Num()) ? Sim.Names[i] : TEXT("Spieler");
 		if (A->NameTag) A->NameTag->SetText(FText::FromString(A->PlayerNameText));
 		A->SetTeamVisual(C.Team);
-		A->SetSimState(C.Pos, C.Vel, C.YawDeg, 0, 0, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
+		A->SetSimState(C.Pos, C.Vel, C.Rot, C.AngVel, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
 		CarActors.Add(A);
 	}
-	BallActor = GetWorld()->SpawnActor<ABFBallActor>(ABFBallActor::StaticClass(), FTransform(FRotator(), Sim.Ball.Pos));
-	if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel);
+	BallActor = GetWorld()->SpawnActor<ABFBallActor>(ABFBallActor::StaticClass(), FTransform(Sim.Ball.Rot, Sim.Ball.Pos));
+	if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel, Sim.Ball.Rot, Sim.Ball.AngVel);
 }
 
 void ABFGameMode::SyncReplicatedState()
@@ -429,6 +512,7 @@ void ABFGameMode::SyncReplicatedState()
 	ABFGameState* S = GS();
 	if (!S) return;
 	S->MatchState = (int32)Sim.State;
+	S->bUseRocketSim = Sim.bUseRocketSim;
 	S->TimeLeft = Sim.TimeLeft;
 	S->Countdown = Sim.Countdown;
 	S->GoalPause = Sim.GoalPause;
@@ -488,6 +572,11 @@ void ABFGameMode::HandleEvents(const TArray<FMatchEvent>& Events)
 		else if (E.Type == TEXT("hit"))
 		{
 			// Nur laute Treffer spielen, um Audio-Spam zu vermeiden.
+			// E.Strength ist fuer beide Backends ein Impuls in Masse*uu/s:
+			// Legacy direkt aus CarBallCollisions, RocketSim ueber
+			// Peak-|Delta v| * BallMass in FBFSim::HandlePhysicsEvents.
+			// Schwelle 20000 entspricht damit |Delta v| = 20000 / 30 = 667 uu/s;
+			// harte Treffer/Supersonic liegen deutlich darueber.
 			if (E.Strength > 20000.f) PlayFXAll((int32)EBFfXKind::Hit, FMath::Clamp(E.Strength / 120000.f, 0.3f, 1.f), E.Pos);
 		}
 		else if (E.Type == TEXT("pickup"))
@@ -556,15 +645,23 @@ void ABFGameMode::Tick(float DeltaSeconds)
 			if (Sim.Cars.IsValidIndex(Slot))
 			{
 				const FSimCar& C = Sim.Cars[Slot];
-				CarActors[i]->SetSimState(C.Pos, C.Vel, C.YawDeg, C.PitchVis, C.RollVis, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
+				CarActors[i]->SetSimState(C.Pos, C.Vel, C.Rot, C.AngVel, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
 			}
 		}
-		if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel);
+		if (BallActor) BallActor->SetSimState(Sim.Ball.Pos, Sim.Ball.Vel, Sim.Ball.Rot, Sim.Ball.AngVel);
 		for (int32 i = 0; i < PadVisuals.Num() && i < Sim.Pads.Num(); ++i)
 			BFArena::SetPadVisible(PadVisuals[i], Sim.Pads[i].Active);
 		HandleEvents(Events);
 		SyncReplicatedState();
 		if (Sim.State == EBFMatchState::Ended) { bMatchRunning = false; }
+	}
+	// Anzeige je Bild zwischen den letzten zwei Sim-Schritten; nach Matchende
+	// auf dem letzten Stand stehen bleiben.
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const float Alpha = bMatchRunning ? Accumulator / Dt : 1.f;
+		for (ABFCarActor* A : CarActors) if (IsValid(A)) A->ApplyRenderAlpha(Alpha);
+		if (IsValid(BallActor)) BallActor->ApplyRenderAlpha(Alpha);
 	}
 }
 
@@ -595,6 +692,14 @@ void ABFGameMode::SetClientInput(APlayerController* PC, const FBFInput& In)
 	if (!ClientInputs.IsValidIndex(Slot)) { ClientInputs.SetNum(Slot + 1); ClientInputValid.SetNum(Slot + 1); for (int32 k = 0; k < ClientInputValid.Num(); ++k) ClientInputValid[k] = false; }
 	ClientInputs[Slot] = In;
 	ClientInputValid[Slot] = true;
+	// P7b-NetTest: distinctive Test-Input (Pitch=0.10 Yaw=0.50 Roll=0.90) einmal
+	// je Slot beweisen - so ist der Empfang hostseitig nachweisbar.
+	if (!NetInputLogged.IsValidIndex(Slot)) { NetInputLogged.SetNum(Slot + 1); for (int32 k = 0; k < NetInputLogged.Num(); ++k) NetInputLogged[k] = false; }
+	if (!NetInputLogged[Slot] && FMath::Abs(In.Pitch - 0.10f) < 0.02f && FMath::Abs(In.Yaw - 0.50f) < 0.02f && FMath::Abs(In.Roll - 0.90f) < 0.02f)
+	{
+		NetInputLogged[Slot] = true;
+		UE_LOG(LogTemp, Log, TEXT("NetInputTest: Pitch=%.2f Yaw=%.2f Roll=%.2f Slot=%d"), In.Pitch, In.Yaw, In.Roll, Slot);
+	}
 }
 void ABFGameMode::SetLocalInput(int32 Slot, const FBFInput& In)
 {

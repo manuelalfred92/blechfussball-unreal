@@ -1,6 +1,12 @@
 #include "BFSim.h"
+#include "BFPhysics.h"
+#include "BFPhysicsRocketSim.h"
 
 using namespace BFConfig;
+
+FBFSim::~FBFSim() = default;
+
+int32 FBFSim::PhysicsCarCount() const { return Physics.IsValid() ? Physics->CarCount() : 0; }
 
 static float MoveToward(float Current, float Target, float MaxDelta)
 {
@@ -26,23 +32,15 @@ void FBFSim::Setup(int32 InTeamSize, const TArray<FString>& InNames, bool InTrai
 		Cars.Add(Car);
 	}
 	Pads.Reset();
-	auto AddPad = [this](float X, float Y, bool Big)
+	// P11-6: gemeinsame Quelle BFConfig::BoostPadDefs (6 grosse + 28 kleine,
+	// Reihenfolge wie bisher) - Legacy, RocketSim-Custom-Pads und Visuals
+	// zeigen dieselben Positionen.
+	for (int32 i = 0; i < BoostPadCount; ++i)
 	{
-		FSimPad P; P.Pos = FVector(X, Y, 0.f); P.Big = Big; P.Active = true; Pads.Add(P);
-	};
-	// 6 grosse Pads (boost_pads.gd)
-	AddPad(-4096.f, -3072.f, true); AddPad(-4096.f, 3072.f, true);
-	AddPad(0.f, -3584.f, true); AddPad(0.f, 3584.f, true);
-	AddPad(4096.f, -3072.f, true); AddPad(4096.f, 3072.f, true);
-	// 28 kleine Pads
-	const float Small[][2] = {
-		{-4240.f,0.f},{-4184.f,-1792.f},{-4184.f,1792.f},{-3308.f,-940.f},{-3308.f,940.f},{-2816.f,0.f},
-		{-2484.f,-3584.f},{-2484.f,3584.f},{-2300.f,-1788.f},{-2300.f,1788.f},{-1036.f,-2048.f},{-1036.f,2048.f},
-		{-1024.f,0.f},{0.f,-1024.f},{0.f,1024.f},{1024.f,0.f},{1036.f,-2048.f},{1036.f,2048.f},
-		{2300.f,-1788.f},{2300.f,1788.f},{2484.f,-3584.f},{2484.f,3584.f},{2816.f,0.f},{3308.f,-940.f},{3308.f,940.f},
-		{4184.f,-1792.f},{4184.f,1792.f},{4240.f,0.f}
-	};
-	for (auto& S : Small) AddPad(S[0], S[1], false);
+		FSimPad P; P.Pos = FVector(BoostPadDefs[i].X, BoostPadDefs[i].Y, 0.f);
+		P.Big = BoostPadDefs[i].Big; P.Active = true; Pads.Add(P);
+	}
+	EnsurePhysicsBackend();
 	ResetKickoff();
 	State = EBFMatchState::Countdown;
 	Countdown = CountdownTime;
@@ -65,23 +63,8 @@ void FBFSim::Start()
 
 void FBFSim::KickoffPosition(int32 TS, int32 Slot, FVector& OutPos, float& OutYawDeg)
 {
-	// Aus game_sim.gd kickoff_table, in UE-Koordinaten (X = Laenge, Y = Breite).
-	static const float Table[5][4][2] = {
-		{{0.f,0.f},{0.f,0.f},{0.f,0.f},{0.f,0.f}},
-		{{0.f,-4608.f},{0.f,0.f},{0.f,0.f},{0.f,0.f}},
-		{{-2048.f,-2560.f},{256.f,-3840.f},{0.f,0.f},{0.f,0.f}},
-		{{-2048.f,-2560.f},{-256.f,-3840.f},{256.f,-3840.f},{0.f,0.f}},
-		{{-2048.f,-2560.f},{-256.f,-3840.f},{256.f,-3840.f},{0.f,-4608.f}}
-	};
-	int32 Idx = Slot < TS ? Slot : Slot - TS;
-	float Lateral = Table[TS][Idx][0]; // Godot Z
-	float Length = Table[TS][Idx][1];  // Godot X
-	float X = Length, Y = Lateral;
-	if (Slot >= TS) { X = -X; Y = -Y; }
-	OutPos = FVector(X, Y, CarRestOffset);
-	FVector Dir = -OutPos; Dir.Z = 0;
-	if (Dir.SizeSquared() < 1.f) Dir = (Slot < TS) ? FVector(1,0,0) : FVector(-1,0,0);
-	OutYawDeg = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+	// P11-6: gemeinsame Quelle BFConfig::KickoffPosition (Basis mal 1,15).
+	BFConfig::KickoffPosition(TS, Slot, OutPos, OutYawDeg);
 }
 
 void FBFSim::ResetKickoff()
@@ -94,7 +77,7 @@ void FBFSim::ResetKickoff()
 		FVector P; float Y;
 		KickoffPosition(TeamSize, C.Slot, P, Y);
 		C.Pos = P; C.Vel = FVector::ZeroVector; C.YawDeg = Y;
-		C.PitchVis = 0; C.RollVis = 0; C.Boost = BoostStart;
+		C.PitchVis = 0; C.RollVis = 0; C.Rot = FQuat(FRotator(0.f, Y, 0.f)); C.AngVel = FVector::ZeroVector; C.Boost = BoostStart;
 		C.Grounded = true; C.Supersonic = false; C.Boosting = false;
 		C.Active = true; C.RespawnTimer = 0; C.PrevJump = false; C.CanDoubleJump = true;
 		C.SinceFirstJump = 0; C.FlipTimer = 0; C.JumpHoldTimer = 0; C.AirborneLock = 0; C.ShotCooldown = 0;
@@ -103,6 +86,26 @@ void FBFSim::ResetKickoff()
 	Ball.Pos = FVector(0, 0, BallRadius + 2.f);
 	Ball.Vel = FVector::ZeroVector;
 	Ball.AngVel = FVector::ZeroVector;
+	Ball.Rot = FQuat::Identity;
+	if (bUseRocketSim && Physics.IsValid())
+	{
+		TArray<FBFPhysCarState> CarStates;
+		for (const FSimCar& C : Cars)
+		{
+			FVector P; float Y;
+			KickoffPosition(TeamSize, C.Slot, P, Y);
+			FBFPhysCarState S;
+			S.Slot = C.Slot; S.Team = C.Team; S.Pos = P;
+			S.Rot = FQuat(FRotator(0.f, Y, 0.f));
+			S.Vel = FVector::ZeroVector; S.AngVel = FVector::ZeroVector;
+			S.Boost = BoostStart;
+			CarStates.Add(S);
+		}
+		FBFPhysBallState B;
+		B.Pos = Ball.Pos; B.Rot = FQuat::Identity; B.Vel = FVector::ZeroVector; B.AngVel = FVector::ZeroVector;
+		Physics->ResetKickoff(CarStates, B); // leert auch die Ereignis-Warteschlange
+		SyncFromPhysics(); // Pads per Koordinaten + Zustands-Rueckschreibung
+	}
 }
 
 float FBFSim::EngineAccel(float Vf)
@@ -117,6 +120,19 @@ TArray<FMatchEvent> FBFSim::Step(float Dt, const TArray<FBFInput>& Inputs)
 {
 	TArray<FMatchEvent> Events;
 	Tick++;
+	if (bUseRocketSim && Physics.IsValid())
+	{
+		for (FSimCar& C : Cars) if (C.ShotCooldown > 0.f) C.ShotCooldown = FMath::Max(0.f, C.ShotCooldown - Dt);
+		if (bTraining) StepTrainingRocketSim(Dt, Inputs, Events);
+		else if (State == EBFMatchState::Countdown)
+		{
+			Countdown -= Dt;
+			if (Countdown <= 0.f) { Countdown = 0.f; State = EBFMatchState::Playing; Events.Add(MakeEvent(TEXT("go"))); }
+		}
+		else if (State == EBFMatchState::Playing) StepPlayingRocketSim(Dt, Inputs, Events);
+		else if (State == EBFMatchState::GoalPause) StepGoalPauseRocketSim(Dt, Events);
+		return Events;
+	}
 	if (bTraining)
 	{
 		// Nur das erste Fahrzeug ist menschlich/bot-gesteuert, die uebrigen bleiben geparkt.
@@ -194,6 +210,279 @@ TArray<FMatchEvent> FBFSim::Step(float Dt, const TArray<FBFInput>& Inputs)
 		}
 	}
 	return Events;
+}
+
+void FBFSim::EnsurePhysicsBackend()
+{
+	if (GetBFPhysicsBackend() != EBFPhysBackend::RocketSim)
+	{
+		Physics.Reset();
+		bUseRocketSim = false;
+		return;
+	}
+	if (!Physics.IsValid())
+	{
+		Physics = MakeShared<FBFPhysicsRocketSim>();
+		FString Err;
+		if (!Physics->Init(Err))
+		{
+			UE_LOG(LogTemp, Error, TEXT("FBFSim: RocketSim-Init fehlgeschlagen (%s) - Legacy-Fallback"), *Err);
+			Physics.Reset();
+			bUseRocketSim = false;
+			return;
+		}
+	}
+	// Alle vorhandenen Autos entfernen (Formatwechsel: Autos aus einem
+	// groesseren vorherigen Format duerfen nicht ueberleben).
+	Physics->RemoveAllCars();
+	bUseRocketSim = true;
+	for (const FSimCar& C : Cars)
+	{
+		if (!Physics->AddCar(C.Team, C.Slot))
+		{
+			UE_LOG(LogTemp, Error, TEXT("FBFSim: AddCar Slot %d fehlgeschlagen - Legacy-Fallback"), C.Slot);
+			Physics.Reset();
+			bUseRocketSim = false;
+			return;
+		}
+	}
+}
+
+void FBFSim::SyncFromPhysics()
+{
+	if (!Physics.IsValid()) return;
+	for (FSimCar& C : Cars)
+	{
+		if (!C.Active) continue; // Demoed: FBFSim-Timer steuert, keine Rueckschreibung
+		FBFPhysCarState S;
+		if (!Physics->GetCarState(C.Slot, S)) continue;
+		C.Pos = S.Pos; C.Vel = S.Vel; C.Boost = S.Boost;
+		C.Grounded = S.bGrounded; C.Supersonic = S.bSupersonic; C.Boosting = S.bBoosting;
+		C.Rot = S.Rot; C.AngVel = S.AngVel;
+		C.SyncDerivedFromRot(); // YawDeg/PitchVis/RollVis aus Rot (Legacy-Zeichen)
+	}
+	FBFPhysBallState B;
+	if (Physics->GetBallState(B)) { Ball.Pos = B.Pos; Ball.Vel = B.Vel; Ball.AngVel = B.AngVel; Ball.Rot = B.Rot; }
+	SyncPadsFromPhysics();
+}
+
+void FBFSim::SyncPadsFromPhysics()
+{
+	if (!Physics.IsValid()) return;
+	TArray<FBFPhysPadState> AdapterPads;
+	if (!Physics->GetPads(AdapterPads)) return;
+	// Pads werden per Koordinaten zugeordnet (Toleranz 5 uu), nicht per
+	// Index: RocketSim liefert 6 gross + 28 klein, FBFSim ebenfalls
+	// 6 gross + 28 klein (Reihenfolge darf nicht vorausgesetzt werden).
+	for (FSimPad& P : Pads)
+	{
+		for (const FBFPhysPadState& AP : AdapterPads)
+		{
+			if (FVector(AP.Pos.X - P.Pos.X, AP.Pos.Y - P.Pos.Y, 0.f).Size() <= 5.f)
+			{
+				P.Active = AP.bActive;
+				P.Timer = AP.Cooldown;
+				break;
+			}
+		}
+	}
+}
+
+void FBFSim::PushCarStateToPhysics(const FSimCar& Car)
+{
+	if (!Physics.IsValid()) return;
+	FBFPhysCarState S;
+	S.Slot = Car.Slot; S.Team = Car.Team; S.Pos = Car.Pos;
+	S.Rot = Car.Rot; S.Vel = Car.Vel; S.AngVel = Car.AngVel; S.Boost = Car.Boost;
+	Physics->SetCarState(Car.Slot, S);
+}
+
+void FBFSim::PushBallStateToPhysics()
+{
+	if (!Physics.IsValid()) return;
+	FBFPhysBallState B;
+	B.Pos = Ball.Pos; B.Rot = Ball.Rot; B.Vel = Ball.Vel; B.AngVel = Ball.AngVel;
+	Physics->SetBallState(B);
+}
+
+void FBFSim::HandlePhysicsEvents(TArray<FMatchEvent>& Events, bool bTrainingMode)
+{
+	if (!Physics.IsValid()) return;
+	for (const FBFPhysEvent& Ev : Physics->ConsumeEvents())
+	{
+		switch (Ev.Type)
+		{
+		case EBFPhysEventType::BallHit:
+			if (Cars.IsValidIndex(Ev.Slot))
+			{
+				LastTouchSlot = Ev.Slot;
+				LastTouchTeam = Cars[Ev.Slot].Team;
+				// Einheit angleichen: Der Adapter liefert Ev.Strength als Peak
+				// von |Delta Ballgeschwindigkeit| in uu/s (FBPhysicsRocketSim::Step),
+				// Legacy (CarBallCollisions) dagegen den Impuls
+				// J = -(1 + 0.65) * Vn / (1/BallMass + 1/CarMass) in Masse*uu/s.
+				// Hier wird der Adapter-Wert mit der Ballmasse in dieselbe
+				// Impuls-Einheit ueberfuehrt, damit ABFGameMode::HandleEvents
+				// fuer beide Backends eine einzige Schwelle/Skala nutzen kann.
+				const float HitImpulse = Ev.Strength * BFConfig::BallMass;
+				Events.Add(MakeEvent(TEXT("hit"), Ev.Slot, -1, -1, -1, HitImpulse, FString(), false, Ev.Pos));
+				FSimCar& C = Cars[Ev.Slot];
+				// P7a-6: Waerend der Torpause keine Shots zaehlen (nur Treffer-Ereignis).
+				if (State != EBFMatchState::Playing && !bTrainingMode) { /* nur Hit-Ereignis */ }
+				else if (C.ShotCooldown <= 0.f && C.Speed() > 600.f)
+				{
+					const bool Toward = (C.Team == 0 && Ball.Vel.X > 1200.f) || (C.Team == 1 && Ball.Vel.X < -1200.f);
+					if (Toward) { C.Shots++; C.ShotCooldown = 0.6f; }
+				}
+			}
+			break;
+		case EBFPhysEventType::Goal:
+		{
+			if (bTrainingMode || GoalScored || (Ev.Team != 0 && Ev.Team != 1)) break;
+			GoalScored = true;
+			Score[Ev.Team]++;
+			bool OwnGoal = false;
+			if (LastTouchSlot >= 0 && LastTouchSlot < Cars.Num())
+			{
+				if (Cars[LastTouchSlot].Team == Ev.Team) Cars[LastTouchSlot].Goals++;
+				else { OwnGoal = true; Cars[LastTouchSlot].OwnGoals++; }
+			}
+			LastGoalTeam = Ev.Team; LastGoalOwnGoal = OwnGoal;
+			LastGoalName = (LastTouchSlot >= 0 && LastTouchSlot < Names.Num() && !Names[LastTouchSlot].IsEmpty()) ? Names[LastTouchSlot] : TEXT("Unbekannt");
+			Events.Add(MakeEvent(TEXT("goal"), LastTouchSlot, -1, -1, Ev.Team, 0.f, LastGoalName, OwnGoal, Ev.Pos));
+			State = EBFMatchState::GoalPause;
+			GoalPause = GoalPauseTime;
+			GoalPendingEnd = Overtime || TimeExpired || TimeLeft <= 0.f;
+			break;
+		}
+		case EBFPhysEventType::Demolition:
+			if (Cars.IsValidIndex(Ev.OtherSlot) && Cars[Ev.OtherSlot].Active)
+			{
+				FSimCar& Victim = Cars[Ev.OtherSlot];
+				Victim.RespawnTimer = RespawnTime; Victim.Active = false; Victim.Vel = FVector::ZeroVector;
+				Events.Add(MakeEvent(TEXT("demolition"), -1, Ev.Slot, Ev.OtherSlot, -1, 0.f, FString(), false, Ev.Pos.SizeSquared() > 0.01f ? Ev.Pos : Victim.Pos));
+			}
+			break;
+		case EBFPhysEventType::Bump:
+			Events.Add(MakeEvent(TEXT("bump"), Ev.Slot, Ev.Slot, Ev.OtherSlot, -1, Ev.Strength, FString(), false, Ev.Pos));
+			break;
+		case EBFPhysEventType::PadPickup:
+		{
+			FVector Pos = Ev.Pos;
+			if (Physics.IsValid() && Ev.PadIndex >= 0)
+			{
+				TArray<FBFPhysPadState> AdapterPads;
+				if (Physics->GetPads(AdapterPads) && AdapterPads.IsValidIndex(Ev.PadIndex)) Pos = AdapterPads[Ev.PadIndex].Pos;
+			}
+			Events.Add(MakeEvent(TEXT("pickup"), Ev.Slot, -1, -1, -1, 0.f, FString(), false, Pos));
+			break;
+		}
+		}
+	}
+}
+
+void FBFSim::StepPlayingRocketSim(float Dt, const TArray<FBFInput>& Inputs, TArray<FMatchEvent>& Events)
+{
+	if (!Overtime)
+	{
+		TimeLeft -= Dt;
+		if (TimeLeft <= 0.f)
+		{
+			TimeLeft = 0.f;
+			if (BallGrounded()) FinishRegular(Events);
+			else TimeExpired = true;
+		}
+	}
+	if (State == EBFMatchState::Playing && TimeExpired && BallGrounded()) FinishRegular(Events);
+	if (State != EBFMatchState::Playing) return;
+	for (int32 i = 0; i < Cars.Num(); ++i)
+		Physics->SetCarInput(Cars[i].Slot, Cars[i].Active ? (Inputs.IsValidIndex(i) ? Inputs[i] : NeutralInput()) : NeutralInput());
+	Physics->Step(Dt);
+	SyncFromPhysics();
+	HandlePhysicsEvents(Events, false);
+	StepRespawns(Dt, Events);
+}
+
+void FBFSim::StepTrainingRocketSim(float Dt, const TArray<FBFInput>& Inputs, TArray<FMatchEvent>& Events)
+{
+	// Nur Slot 0 ist gesteuert; die zweite Karosserie bleibt neutral geparkt.
+	for (int32 i = 0; i < Cars.Num(); ++i)
+		Physics->SetCarInput(Cars[i].Slot, i == 0 ? (Inputs.IsValidIndex(0) ? Inputs[0] : NeutralInput()) : NeutralInput());
+	Physics->Step(Dt);
+	SyncFromPhysics();
+	HandlePhysicsEvents(Events, true);
+	if (TrainingBallTimer > 0.f)
+	{
+		TrainingBallTimer -= Dt;
+		if (TrainingBallTimer <= 0.f)
+		{
+			if (TrainingMode == 0) { Ball.Pos = FVector(0, 0, BallRadius + 2.f); Ball.Vel = FVector::ZeroVector; Ball.AngVel = FVector::ZeroVector; PushBallStateToPhysics(); TrainingShotDone = false; }
+			else SpawnTrainingBall();
+		}
+	}
+	if (TrainingMode != 0 && !TrainingShotDone)
+	{
+		TrainingShotTimer += Dt;
+		bool Missed = false;
+		if (TrainingMode == 1 && (TrainingShotTimer > 12.f || (TrainingShotTimer > 2.5f && Ball.Pos.Z <= BallRadius + 10.f && Ball.Vel.Size() < 120.f))) Missed = true;
+		if (TrainingMode == 2 && (TrainingShotTimer > 14.f || (TrainingShotTimer > 3.f && Ball.Pos.Z <= BallRadius + 10.f && Ball.Vel.Size() < 120.f))) Missed = true;
+		if (Missed)
+		{
+			TrainingShotDone = true; TrainingAttempts++; TrainingStreak = 0; TrainingBallTimer = 0.7f;
+			Events.Add(MakeEvent(TEXT("miss"), 0));
+		}
+	}
+	CheckTrainingGoal(Events);
+}
+
+void FBFSim::DebugSetBall(const FVector& Pos, const FVector& Vel, const FQuat& Rot, const FVector& AngVel)
+{
+	Ball.Pos = Pos; Ball.Vel = Vel; Ball.Rot = Rot; Ball.AngVel = AngVel;
+	if (bUseRocketSim) PushBallStateToPhysics();
+}
+
+void FBFSim::DebugSetCar(int32 Slot, const FVector& Pos, float YawDeg, float Boost, const FQuat& Rot, const FVector& AngVel, bool bHasRot)
+{
+	if (!Cars.IsValidIndex(Slot)) return;
+	Cars[Slot].Pos = Pos; Cars[Slot].Vel = FVector::ZeroVector;
+	if (bHasRot)
+	{
+		Cars[Slot].Rot = Rot; Cars[Slot].AngVel = AngVel;
+		Cars[Slot].SyncDerivedFromRot(); // YawDeg aus Rot
+	}
+	else
+	{
+		Cars[Slot].YawDeg = YawDeg; Cars[Slot].PitchVis = 0; Cars[Slot].RollVis = 0;
+		Cars[Slot].SyncRotFromLegacy(); Cars[Slot].AngVel = AngVel;
+	}
+	Cars[Slot].Boost = Boost; Cars[Slot].Active = true; Cars[Slot].RespawnTimer = 0.f;
+	if (bUseRocketSim) PushCarStateToPhysics(Cars[Slot]);
+}
+
+bool FBFSim::QueryAdapterPads(TArray<FVector>& OutPositions, TArray<bool>& OutBig)
+{
+	if (!Physics.IsValid()) return false;
+	TArray<FBFPhysPadState> AdapterPads;
+	if (!Physics->GetPads(AdapterPads)) return false;
+	OutPositions.Reset(); OutBig.Reset();
+	for (const FBFPhysPadState& P : AdapterPads) { OutPositions.Add(P.Pos); OutBig.Add(P.bBig); }
+	return true;
+}
+
+void FBFSim::StepGoalPauseRocketSim(float Dt, TArray<FMatchEvent>& Events)
+{
+	GoalPause -= Dt;
+	for (const FSimCar& C : Cars) Physics->SetCarInput(C.Slot, NeutralInput());
+	Physics->Step(Dt);
+	SyncFromPhysics();
+	HandlePhysicsEvents(Events, false); // Demolitions waehrend der Torpause werten (Tor doppelt via GoalScored/bGoalLocked ausgeschlossen)
+	StepRespawns(Dt, Events);
+	if (GoalPause <= 0.f)
+	{
+		GoalPause = 0.f;
+		if (GoalPendingEnd) { GoalPendingEnd = false; EndByScore(Events); }
+		else { ResetKickoff(); State = EBFMatchState::Countdown; Countdown = CountdownTime; }
+	}
 }
 
 void FBFSim::StepCar(FSimCar& C, const FBFInput& In, float Dt, TArray<FMatchEvent>& Events)
@@ -343,6 +632,11 @@ void FBFSim::StepCar(FSimCar& C, const FBFInput& In, float Dt, TArray<FMatchEven
 	if (Sp > BoostMaxSpeed) C.Vel = C.Vel.GetSafeNormal() * BoostMaxSpeed;
 	C.Supersonic = Sp >= SupersonicSpeed;
 	(void)PrevZ;
+	// P7b: Legacy-Orientierung aus Yaw/PitchVis/RollVis ableiten (identisch zur
+	// bisherigen Actor-Darstellung); AngVel in Karosserieachsen (lokal
+	// X=Vorne, Y=Rechts, Z=Hoch): Roll um X, Pitch um Y, Yaw um Z.
+	C.AngVel = C.Grounded ? FVector::ZeroVector : FVector(AirRoll * 4.f, -Throttle * 2.2f, Steer * 3.2f);
+	C.SyncRotFromLegacy();
 }
 
 void FBFSim::StepBall(float Dt, TArray<FMatchEvent>& Events)
@@ -425,6 +719,9 @@ void FBFSim::StepBall(float Dt, TArray<FMatchEvent>& Events)
 		}
 		Ball.AngVel = FVector::CrossProduct(FVector::UpVector, Ball.Vel) / FMath::Max(BallRadius, 1.f);
 	}
+	// P7b: Ball-Orientierung aus AngVel integrieren (Legacy).
+	if (Ball.AngVel.SizeSquared() > 0.0001f)
+		Ball.Rot = FQuat(Ball.AngVel.GetSafeNormal(), Ball.AngVel.Size() * Dt) * Ball.Rot;
 }
 
 void FBFSim::CarBallCollisions(TArray<FMatchEvent>& Events)
@@ -576,12 +873,14 @@ void FBFSim::StepRespawns(float Dt, TArray<FMatchEvent>& Events)
 
 void FBFSim::RespawnCar(FSimCar& C)
 {
-	C.Pos = FVector(C.Team == 0 ? -3000.f : 3000.f, 0.f, CarRestOffset);
+	C.Pos = FVector(C.Team == 0 ? -3000.f * ArenaHorizontalScale : 3000.f * ArenaHorizontalScale, 0.f, CarRestOffset); // P11-6: -3450/+3450
 	C.Vel = FVector::ZeroVector;
 	C.YawDeg = C.Team == 0 ? 0.f : 180.f;
 	C.Boost = BoostStart; C.Boosting = false; C.Supersonic = false;
 	C.Active = true; C.RespawnTimer = 0; C.Grounded = true; C.CanDoubleJump = true;
 	C.PitchVis = 0; C.RollVis = 0; C.PrevJump = false; C.FlipTimer = 0;
+	C.AngVel = FVector::ZeroVector; C.SyncRotFromLegacy();
+	if (bUseRocketSim) PushCarStateToPhysics(C);
 }
 
 void FBFSim::CheckGoal(TArray<FMatchEvent>& Events)
@@ -637,17 +936,19 @@ void FBFSim::SpawnTrainingBallPublic() { SpawnTrainingBall(); }
 void FBFSim::SpawnTrainingBall()
 {
 	(void)FMath::FRandRange(0.f, 1.f); // Zufall wird ueber FRandRange bereitgestellt
+	// P11-6: horizontale Spawnranges mit ArenaHorizontalScale skaliert, Z unveraendert.
 	if (TrainingMode == 1)
 	{
-		Ball.Pos = FVector(FMath::RandRange(600.f, 3600.f), FMath::RandRange(-1800.f, 1800.f), BallRadius);
+		Ball.Pos = FVector(FMath::RandRange(600.f * ArenaHorizontalScale, 3600.f * ArenaHorizontalScale), FMath::RandRange(-1800.f * ArenaHorizontalScale, 1800.f * ArenaHorizontalScale), BallRadius);
 	}
 	else
 	{
-		Ball.Pos = FVector(FMath::RandRange(800.f, 3400.f), FMath::RandRange(-1300.f, 1300.f), FMath::RandRange(600.f, 1050.f));
+		Ball.Pos = FVector(FMath::RandRange(800.f * ArenaHorizontalScale, 3400.f * ArenaHorizontalScale), FMath::RandRange(-1300.f * ArenaHorizontalScale, 1300.f * ArenaHorizontalScale), FMath::RandRange(600.f, 1050.f));
 	}
 	Ball.Vel = FVector::ZeroVector;
 	Ball.AngVel = FVector::ZeroVector;
 	TrainingShotDone = false; TrainingShotTimer = 0.f; TrainingBallTimer = 0.f;
+	if (bUseRocketSim) PushBallStateToPhysics();
 }
 
 void FBFSim::FinishRegular(TArray<FMatchEvent>& Events)

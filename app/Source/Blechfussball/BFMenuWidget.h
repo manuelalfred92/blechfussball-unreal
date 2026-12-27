@@ -77,6 +77,7 @@ public:
 	UPROPERTY() USlider* CamDistSlider = nullptr;
 	UPROPERTY() USlider* CamHeightSlider = nullptr;
 	UPROPERTY() USlider* FovSlider = nullptr;
+	UPROPERTY() USlider* CamAngleSlider = nullptr;
 	int32 SelectedFormat = 2;
 	int32 SelectedDifficulty = 1;
 	int32 SelectedTraining = 0;

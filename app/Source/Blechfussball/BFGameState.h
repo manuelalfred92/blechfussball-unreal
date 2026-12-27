@@ -41,6 +41,7 @@ public:
 	UPROPERTY(Replicated) int32 TrainingStreak = 0;
 	UPROPERTY(Replicated) int32 TrainingBestStreak = 0;
 	UPROPERTY(Replicated) int32 TrainingMode = 0;
+	UPROPERTY(Replicated) bool bUseRocketSim = false; // aktives Physik-Backend des Hosts (P7a)
 	UPROPERTY(Replicated) bool bIsLobbyOpen = false;
 	UPROPERTY(Replicated) bool bIsTraining = false;
 	UPROPERTY(Replicated) bool bIsOfflineBots = false;

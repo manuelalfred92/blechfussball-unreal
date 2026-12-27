@@ -2,6 +2,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "BFSim.h"
+#include "BFInputCadence.h"
+#include "BFScreenshotProbe.h"
 #include "Components/BFAudioComponent.h"
 #include "BFPlayerController.generated.h"
 
@@ -49,15 +51,25 @@ public:
 	FString SelfTestPath;
 	bool bSelfTest = false;
 	bool bScreenshot = false;
+	bool bAutoShot = false; // -autoshot: BFScreenshotProbe (G0), ohne Flag inaktiv
+	BFScreenshotProbe AutoShotProbe;
 	bool bAutoBot = false;
 	bool bAutoTrain = false;
 	bool bAutoHost = false;
 	bool bAutoJoin = false;
+	bool bNetMatch = false; // -netmatch: Ready -> Match-Start -> Input/SimRot-Nachweis
+	bool bNetMatchReadySent = false;
+	bool bNetMatchStarted = false;
+	float NetMatchTimer = -1.f;
+	bool bNetMatchRotSeen = false;
+	FQuat NetMatchFirstRot = FQuat::Identity;
+	bool bNetMatchRotLogged = false;
 	int32 AutoHostPort = 7777;
 	FString AutoHostPassword;
 	FString AutoJoinAddress = TEXT("127.0.0.1");
 	int32 AutoJoinPort = 7777;
 	FString AutoJoinPassword;
+	int32 AutoJoinProtocolVersion = BFConfig::ProtocolVersion; // -AutoJoinProtocolVersion= (Test mit Alt-Version)
 	int32 AutoFormat = 1;
 	int32 AutoDifficulty = 1;
 	int32 AutoTrainMode = 0;
@@ -69,13 +81,17 @@ public:
 	float CamDistance = 650.f;
 	float CamHeight = 260.f;
 	float CamFov = 75.f;
+	float CamAngle = 0.f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Audio")
 	UBFAudioComponent* AudioComponent;
 
 	void PlayProceduralSound(EBFfXKind FxKind, float Strength = 1.0f, FVector Location = FVector::ZeroVector);
 private:
-	float InputSendTimer = 0.f;
+	// P10c: Poll jeden Tick, Senden mit 1/BFConfig::TickRate (60 Hz),
+	// Jump-Flanken-Latch zwischen Sends (siehe BFInputCadence.h).
+	FBFInputCadence InputCadence;
+	FBFInput CachedInput; // neuester abgetasteter Zustand, je Tick aktualisiert
 	float PingTimer = 0.f;
 	float PingSentTime = 0.f;
 	float JoinElapsed = 0.f;
@@ -110,7 +126,7 @@ private:
 	bool bPrevCamKey = false;
 	bool bPrevResetBallKey = false;
 	bool bPrevResetCarKey = false;
-	void SendInput();
+	void SendInput(const FBFInput& In); // nutzt den gecachten, je Tick gepollten Zustand
 	void ParseScreenshotCommandLine();
 	void ParseSelfTestCommandLine();
 	void ApplyScreenshotWindowMode();
@@ -120,7 +136,7 @@ private:
 	void FinishSelfTest();
 	void RunSelfTest();
 public:
-	UFUNCTION(Server, Reliable) void Server_JoinLobby(const FString& InName, const FString& InPassword);
+	UFUNCTION(Server, Reliable) void Server_JoinLobby(const FString& InName, const FString& InPassword, int32 ProtocolVersion);
 	UFUNCTION(Server, Reliable) void Server_SetReady(bool bReady);
 	UFUNCTION(Server, Reliable) void Server_SwitchTeam();
 	UFUNCTION(Server, Reliable) void Server_SetFormat(int32 Format);
@@ -128,11 +144,11 @@ public:
 	UFUNCTION(Server, Reliable) void Server_KickSlot(int32 Slot);
 	UFUNCTION(Server, Reliable) void Server_Rematch();
 	UFUNCTION(Server, Reliable) void Server_ReturnToLobby();
-	UFUNCTION(Server, Reliable) void Server_SendInput(float Throttle, float Steer, bool Jump, bool Boost, bool Drift, float AirRoll);
+	UFUNCTION(Server, Reliable) void Server_SendInput(float Throttle, float Steer, bool Jump, bool Boost, bool Drift, float AirRoll, float Pitch, float Yaw, float Roll);
 	UFUNCTION(Server, Reliable) void Server_Ping(double SentTime);
 	UFUNCTION(Client, Reliable) void Client_Pong(double SentTime);
 	UFUNCTION(Client, Reliable) void Client_PlayFX(int32 Kind, float Strength, FVector Pos);
 	UFUNCTION(Client, Reliable) void Client_ShowMessage(const FString& Text);
-	UFUNCTION(Client, Reliable) void Client_JoinRejected();
+	UFUNCTION(Client, Reliable) void Client_JoinRejected(const FString& Reason);
 	UFUNCTION(Client, Reliable) void Client_ShowResults();
 };

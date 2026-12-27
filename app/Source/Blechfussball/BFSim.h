@@ -2,20 +2,61 @@
 #include "CoreMinimal.h"
 #include "BFConfig.h"
 
+class IBFPhysics;
+
 struct FBFInput
 {
 	float Throttle = 0.f;
 	float Steer = 0.f;
 	float AirRoll = 0.f;
+	// Flugsteuerung (P4, nur gefuellt; Legacy-Physik liest sie noch nicht).
+	// Jeweils -1..1. Pitch = Nicken, Yaw = Gieren, Roll = Rollen.
+	float Pitch = 0.f;
+	float Yaw = 0.f;
+	float Roll = 0.f;
 	bool Jump = false;
 	bool Boost = false;
-	bool Drift = false;
+	bool Drift = false; // zugleich Handbremse/Powerslide
 	FBFInput() = default;
+	// Kompatibler Alt-Konstruktor: neue Felder spiegeln die Legacy-Felder.
 	FBFInput(float T, float S, bool J, bool B, bool D, float AR = 0.f)
-		: Throttle(T), Steer(S), AirRoll(AR), Jump(J), Boost(B), Drift(D) {}
+		: Throttle(T), Steer(S), AirRoll(AR), Pitch(T), Yaw(S), Roll(AR), Jump(J), Boost(B), Drift(D) {}
+	// Neuer Konstruktor mit expliziten Flugsteuerungs-Feldern.
+	FBFInput(float T, float S, bool J, bool B, bool D, float AR, float P, float Y, float R)
+		: Throttle(T), Steer(S), AirRoll(AR), Pitch(P), Yaw(Y), Roll(R), Jump(J), Boost(B), Drift(D) {}
 };
 
+// Eingabe-Achse sanieren (P5b, P4-Auflage): NaN -> 0, sonst auf -1..1 klemmen.
+// Wird in Server_SendInput angewandt, damit ein fehlerhafter Client keine
+// ungueltigen Werte in die Simulation bringt.
+inline float BFClampInputAxis(float Value)
+{
+	return FMath::IsNaN(Value) ? 0.f : FMath::Clamp(Value, -1.f, 1.f);
+}
+
 enum class EBFMatchState : uint8 { Idle = 0, Countdown = 1, Playing = 2, GoalPause = 3, Ended = 4 };
+
+// P7b-Fund 1: Heading (Yaw) aus der Orientierung, stabil bei Flips.
+// Die horizontale Vorwaertsprojektion liefert den Yaw exakt fuer
+// |Pitch| < 90 Grad (unabhaengig vom Roll). Jenseits der Senkrechten
+// (Pitch > 90 Grad) zeigt sie dagegen genau entgegen, und bei
+// Pitch ~ +-90 Grad fehlt sie ganz - in beiden Faellen wird
+// LastYawDeg gehalten statt um 180 Grad zu springen. Die
+// Rechtsachse duerfte nicht als Ersatz dienen: ihre horizontale
+// Richtung ist bei Pitch+Roll gekoppelt und liefert falsche Yaws.
+inline float BFHeadingYawDeg(const FQuat& Rot, float LastYawDeg)
+{
+	const FVector Fwd = Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+	if (Fwd.X * Fwd.X + Fwd.Y * Fwd.Y > 0.0001f)
+	{
+		const float Candidate = FMath::RadiansToDegrees(FMath::Atan2(Fwd.Y, Fwd.X));
+		const FVector CandDir(FMath::Cos(FMath::DegreesToRadians(Candidate)), FMath::Sin(FMath::DegreesToRadians(Candidate)), 0.f);
+		const FVector LastDir(FMath::Cos(FMath::DegreesToRadians(LastYawDeg)), FMath::Sin(FMath::DegreesToRadians(LastYawDeg)), 0.f);
+		if (CandDir.Dot(LastDir) < 0.f) return LastYawDeg; // Flip: entgegen -> halten
+		return Candidate;
+	}
+	return LastYawDeg; // Vorne vertikal -> halten
+}
 
 struct FSimCar
 {
@@ -26,6 +67,38 @@ struct FSimCar
 	float YawDeg = 0.f;
 	float PitchVis = 0.f;
 	float RollVis = 0.f;
+	// P7b: volle 3D-Orientierung (lokale X = Vorne, Y = Rechts, Z = Hoch)
+	// und Winkelgeschwindigkeit in BF-Koordinaten (rad/s). YawDeg/PitchVis/
+	// RollVis werden daraus abgeleitet (RocketSim) bzw. daraus abgeleitet
+	// (Legacy: Rot aus Yaw/Pitch/Roll), damit beide Darstellungen konsistent sind.
+	FQuat Rot = FQuat::Identity;
+	FVector AngVel = FVector::ZeroVector;
+	void SyncDerivedFromRot()
+	{
+		const FVector Fwd = Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+		const FVector Right = Rot.RotateVector(FVector(0.f, 1.f, 0.f));
+		// P7b-Fund 3/5: Euler-Yaw aus der Vorwaertsprojektion. Bei
+		// |Pitch| > 90 Grad ist cos(Pitch) < 0, die Projektion zeigt
+		// dann entgegen dem Yaw - Vorzeichen-Korrektur ueber
+		// R[2][2] = cos(Pitch)*cos(Roll) (Voraussetzung |Roll| < 90 Grad).
+		// Bei Pitch ~ +-90 Grad (Gimbal-Lock) ist der Yaw aus der
+		// Orientierung allein nicht bestimmbar -> bisherigen Yaw halten.
+		if (Fwd.X * Fwd.X + Fwd.Y * Fwd.Y > 0.0001f)
+		{
+			float Candidate = FMath::RadiansToDegrees(FMath::Atan2(Fwd.Y, Fwd.X));
+			if (Rot.RotateVector(FVector(0.f, 0.f, 1.f)).Z < 0.f)
+			{
+				Candidate += Candidate > 0.f ? -180.f : 180.f;
+			}
+			YawDeg = Candidate;
+		}
+		PitchVis = FMath::Clamp(Fwd.Z, -0.9f, 0.9f);
+		RollVis = FMath::Clamp(-Right.Z, -1.2f, 1.2f);
+	}
+	void SyncRotFromLegacy()
+	{
+		Rot = FQuat(FRotator(PitchVis * 57.2958f, YawDeg, RollVis * 57.2958f));
+	}
 	float Boost = BFConfig::BoostStart;
 	bool Grounded = true;
 	bool Supersonic = false;
@@ -61,6 +134,7 @@ struct FSimBall
 	FVector Pos = FVector(0, 0, BFConfig::BallRadius + 2.f);
 	FVector Vel = FVector::ZeroVector;
 	FVector AngVel = FVector::ZeroVector;
+	FQuat Rot = FQuat::Identity; // P7b: Ball-Orientierung (BF-Achsen)
 };
 
 struct FMatchEvent
@@ -82,9 +156,15 @@ inline FMatchEvent MakeEvent(const FString& Type, int32 Slot = -1, int32 Attacke
 }
 
 // Autoritative, reine Simulationslogik. Laeuft nur auf dem Host (oder lokal offline).
+// P6: Bei -physics=rocketsim uebernimmt IBFPhysics (RocketSim-Adapter) Auto,
+// Ball, Boost, Pads und Demolition; FBFSim behaelt Uhr, Stand, Ablauf,
+// Tor-/Respawn-Logik und Training. Legacy bleibt unveraendert, aber nur
+// noch explizit mit -physics=legacy waehlbar (Standard: RocketSim, P10a).
 class FBFSim
 {
 public:
+	~FBFSim();
+	bool bUseRocketSim = false; // nur lesend fuer Diagnose/GameMode
 	int32 TeamSize = 1;
 	EBFMatchState State = EBFMatchState::Idle;
 	float TimeLeft = BFConfig::MatchTime;
@@ -120,14 +200,34 @@ public:
 
 	void Setup(int32 InTeamSize, const TArray<FString>& InNames, bool InTraining = false, int32 InTrainingMode = 0);
 	void Start();
+	// Anzahl der Autos im aktiven Physik-Backend (0 ohne RocketSim-Backend).
+	// Nur fuer Tests / Diagnose (Formatwechsel-Regression).
+	int32 PhysicsCarCount() const;
 	int32 TeamOf(int32 Slot) const { return Slot < TeamSize ? 0 : 1; }
 	int32 PlayerCount() const { return TeamSize * 2; }
 	void ResetKickoff();
+	// Nur fuer Tests: Zustand setzen und (im RocketSim-Modus) uebergeben.
+	void DebugSetBall(const FVector& Pos, const FVector& Vel, const FQuat& Rot = FQuat::Identity, const FVector& AngVel = FVector::ZeroVector);
+	// bHasRot: explizit, ob Rot/AngVel übernommen werden (keine Heuristik
+	// über Rot/AngVel-Werte mehr). Ohne bHasRot gilt nur YawDeg.
+	void DebugSetCar(int32 Slot, const FVector& Pos, float YawDeg, float Boost = 33.f, const FQuat& Rot = FQuat::Identity, const FVector& AngVel = FVector::ZeroVector, bool bHasRot = false);
+	// Adapter-Pads (RocketSim) fuer Tests: Positionen + Big-Flag, 34 Eintraege.
+	bool QueryAdapterPads(TArray<FVector>& OutPositions, TArray<bool>& OutBig);
 	void SpawnTrainingBallPublic();
 	static void KickoffPosition(int32 TeamSize, int32 Slot, FVector& OutPos, float& OutYawDeg);
 	TArray<FMatchEvent> Step(float Dt, const TArray<FBFInput>& Inputs);
 
 private:
+	TSharedPtr<IBFPhysics> Physics;
+	void EnsurePhysicsBackend();
+	void SyncFromPhysics();
+	void SyncPadsFromPhysics();
+	void PushCarStateToPhysics(const FSimCar& Car);
+	void PushBallStateToPhysics();
+	void HandlePhysicsEvents(TArray<FMatchEvent>& Events, bool bTrainingMode);
+	void StepPlayingRocketSim(float Dt, const TArray<FBFInput>& Inputs, TArray<FMatchEvent>& Events);
+	void StepTrainingRocketSim(float Dt, const TArray<FBFInput>& Inputs, TArray<FMatchEvent>& Events);
+	void StepGoalPauseRocketSim(float Dt, TArray<FMatchEvent>& Events);
 	void StepCar(FSimCar& Car, const FBFInput& In, float Dt, TArray<FMatchEvent>& Events);
 	void StepBall(float Dt, TArray<FMatchEvent>& Events);
 	void CarBallCollisions(TArray<FMatchEvent>& Events);

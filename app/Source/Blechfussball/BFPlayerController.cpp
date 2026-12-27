@@ -8,11 +8,16 @@
 #include "BFCarActor.h"
 #include "BFBallActor.h"
 #include "BFCameraPawn.h"
+#include "GameFramework/DefaultPawn.h"
 #include "BFMenuWidget.h"
 #include "BFBFHudWidget.h"
 #include "BFAudio.h"
 #include "BFSettings.h"
 #include "BFConfig.h"
+#include "BFInputMapping.h"
+#include "BFDebug.h"
+#include "BFProfile.h"
+#include "GameFramework/PlayerInput.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "UnrealClient.h"
@@ -210,12 +215,19 @@ bool ABFPlayerController::ScreenshotFileReady() const
 void ABFPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	// P12: Profil vor Settings laden (auch auf Clients, idempotent), damit
+	// die Migration in Load() das aktive Profil kennt.
+	BFApplyPhysicsProfileFromCommandLine();
 	G_BFSettings.Load();
 	CamDistance = G_BFSettings.CameraDistance;
 	CamHeight = G_BFSettings.CameraHeight;
 	CamFov = G_BFSettings.CameraFov;
+	CamAngle = G_BFSettings.CameraAngle;
 
 	// Kommandozeilen-Flags (auch nach ServerTravel erneut ausgewertet).
+	// P8: -bf.ShowHitbox=1 explizit setzen (CVAR selbst auch per Exec).
+	BFParseShowHitboxFromCommandLine();
+	if (IsLocalController()) BFApplyDevFrameLimit();
 	ParseScreenshotCommandLine();
 	if (bScreenshotExit) ApplyScreenshotWindowMode();
 	ParseSelfTestCommandLine();
@@ -231,6 +243,9 @@ void ABFPlayerController::BeginPlay()
 		bAutoTrain = true;
 		FParse::Value(FCommandLine::Get(), TEXT("AutoTrainMode="), AutoTrainMode);
 	}
+	if (BFScreenshotProbe::IsRequested()) bAutoShot = true;
+	// Physik-Schalter wird zentral in ABFGameMode::BeginPlay ausgewertet.
+	if (FParse::Param(FCommandLine::Get(), TEXT("netmatch"))) bNetMatch = true;
 	if (FParse::Param(FCommandLine::Get(), TEXT("autohost")))
 	{
 		bAutoHost = true;
@@ -244,9 +259,18 @@ void ABFPlayerController::BeginPlay()
 		FParse::Value(FCommandLine::Get(), TEXT("AutoJoinAddress="), AutoJoinAddress);
 		FParse::Value(FCommandLine::Get(), TEXT("AutoJoinPort="), AutoJoinPort);
 		FParse::Value(FCommandLine::Get(), TEXT("AutoJoinPassword="), AutoJoinPassword);
+		FParse::Value(FCommandLine::Get(), TEXT("AutoJoinProtocolVersion="), AutoJoinProtocolVersion);
 	}
 
 	BuildUI();
+
+	// P11-6-Nachtrag: Das Engine-DefaultPawn (dunkle Kugel) bleibt nach dem Start
+	// unbenutzt in der Welt und liegt sonst im Kamerabild (Fallback-Sphere-Quelle).
+	// Auf dem Host/Server entfernen; die Zerstoerung wird an Clients repliziert.
+	if (GetNetMode() != NM_Client)
+	{
+		if (APawn* LeftoverDefaultPawn = GetPawn(); LeftoverDefaultPawn && LeftoverDefaultPawn->IsA(ADefaultPawn::StaticClass())) LeftoverDefaultPawn->Destroy();
+	}
 
 	// Kamera-Pawn spawnen und als Ansicht setzen.
 	if (IsLocalController() && GetWorld())
@@ -297,7 +321,12 @@ void ABFPlayerController::BeginPlay()
 	if (GetNetMode() != NM_Standalone) return;
 
 	// Standalone: Auto-Tests sofort starten.
-	if (bSelfTest)
+	if (bAutoShot)
+	{
+		AutoShotProbe.Begin(this);
+		AppendProbeLine(TEXT("START autoshot"));
+	}
+	else if (bSelfTest)
 	{
 		// Wie ein Spieler: Bot-Match starten, dann in Tick scriptgesteuert fahren.
 		AutoFormat = 1;
@@ -369,6 +398,13 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 		}
 	}
 
+	// -autoshot (G0): Kickoff-/Fahrt-Screenshots + FPSAVG, dann RequestExit.
+	if (bAutoShot)
+	{
+		AutoShotProbe.Tick(this, DeltaSeconds);
+		if (AutoShotProbe.IsDone()) return;
+	}
+
 	AutoElapsed += DeltaSeconds;
 
 	// AutoJoin: einmal Server_JoinLobby senden, sobald die Verbindung steht.
@@ -378,13 +414,73 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 		if (JoinElapsed > 1.0f)
 		{
 			JoinElapsed = -1.f;
-			Server_JoinLobby(G_BFSettings.PlayerName, AutoJoinPassword);
+			Server_JoinLobby(G_BFSettings.PlayerName, AutoJoinPassword, AutoJoinProtocolVersion);
+		}
+	}
+
+	// NetMatch (P7b): Lobby fuellen, Ready setzen, Match starten und
+	// Input-/SimRot-Nachweis sammeln, dann mit NetMatch-Zeile beenden.
+	// Host (ListenServer) hat kein JoinElapsed=-1 (nur Clients nach JoinLobby),
+	// daher Gate nur fuer Clients auf JoinElapsed < 0.
+	if (bNetMatch && (GetNetMode() != NM_Client || JoinElapsed < 0.f))
+	{
+		ABFGameState* NMGS = GetWorld() ? GetWorld()->GetGameState<ABFGameState>() : nullptr;
+		if (NMGS && GetNetMode() == NM_Client)
+		{
+			if (NMGS->bIsLobbyOpen && NMGS->LobbyPlayers.Num() >= 2 && !bNetMatchReadySent)
+			{
+				RequestReady();
+				bNetMatchReadySent = true;
+			}
+			// Erst ab Playing (State>=2): waehrend Countdown (State=1) wird die
+			// Sim noch nicht gesteppt, SimRot bleibt Kickoff-Orientierung.
+			if (NMGS->MatchState >= 2)
+			{
+				// SimRot-Replikation beobachten: erste Probe merken, Aenderung melden.
+				if (ABFCarActor* Car = LocalCar())
+				{
+					if (!bNetMatchRotSeen) { bNetMatchRotSeen = true; NetMatchFirstRot = Car->SimRot; }
+					else if (!bNetMatchRotLogged)
+					{
+						const float QuatDot = Car->SimRot.X * NetMatchFirstRot.X + Car->SimRot.Y * NetMatchFirstRot.Y
+							+ Car->SimRot.Z * NetMatchFirstRot.Z + Car->SimRot.W * NetMatchFirstRot.W;
+						if (FMath::Abs(QuatDot) < 0.999f)
+						{
+							bNetMatchRotLogged = true;
+							UE_LOG(LogTemp, Log, TEXT("NetMatch: SimRotChanged=1 Dot=%.4f"), QuatDot);
+						}
+					}
+				}
+				if (NetMatchTimer < 0.f) NetMatchTimer = 6.0f;
+				NetMatchTimer -= DeltaSeconds;
+				if (NetMatchTimer < 0.f)
+				{
+					UE_LOG(LogTemp, Log, TEXT("NetMatch Ende: Online=1 Lobby=%d State=%d Rocketsim=%d SimRotChanged=%d"),
+						NMGS->LobbyPlayers.Num(), NMGS->MatchState, NMGS->bUseRocketSim ? 1 : 0, bNetMatchRotLogged ? 1 : 0);
+					FPlatformMisc::RequestExit(false);
+				}
+				// Kein return: unten muss SendInput() den distinctive Input absetzen.
+			}
+		}
+		else if (NMGS && NMGS->bIsLobbyOpen && NMGS->LobbyPlayers.Num() >= 2)
+		{
+			if (!bNetMatchReadySent) { RequestReady(); bNetMatchReadySent = true; }
+			bool bAllReady = true;
+			for (const FBFLobbyPlayer& P : NMGS->LobbyPlayers) if (!P.bReady) bAllReady = false;
+			// Start wiederholen, falls CanStartMatch noch nicht erfuellt ist
+			// (z. B. Client-Ready noch nicht repliziert).
+			if (bAllReady && NMGS->MatchState < 1)
+			{
+				if (NetMatchTimer < 0.f) NetMatchTimer = 1.0f;
+				NetMatchTimer -= DeltaSeconds;
+				if (NetMatchTimer < 0.f) { NetMatchTimer = 1.0f; bNetMatchStarted = true; RequestStartMatch(); }
+			}
 		}
 	}
 
 	// AutoJoin-Erfolg: sobald die Lobby (Host + Client) repliziert ist, kurz
 	// halten und dann mit AutoTest-Zeile beenden (nettest/pwdtest erwarten sie).
-	if (bAutoJoin && !bAutoJoinFinished && GetNetMode() == NM_Client && JoinElapsed < 0.f)
+	if (!bNetMatch && bAutoJoin && !bAutoJoinFinished && GetNetMode() == NM_Client && JoinElapsed < 0.f)
 	{
 		if (ABFGameState* JoinGS = GetWorld() ? GetWorld()->GetGameState<ABFGameState>() : nullptr)
 		{
@@ -449,14 +545,17 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 		if (bSelfTestFinished) return;
 	}
 
-	// Eingaben an den Server bzw. lokal einspeisen.
+	// Eingaben an den Server bzw. lokal einspeisen: jeden Tick genau
+	// einmal abtasten und cachen (P10c). Senden mit 1/BFConfig::TickRate
+	// (60 Hz) mit dem neuesten Zustand, Jump-Flanken-Latch zwischen Sends;
+	// bei !bInMatch setzt die Cadence Latch/Flanke zurueck.
 	ABFGameState* GS = GetWorld() ? GetWorld()->GetGameState<ABFGameState>() : nullptr;
 	const bool bInMatch = GS && GS->MatchState >= 1;
-	InputSendTimer -= DeltaSeconds;
-	if (bInMatch && InputSendTimer <= 0.f)
+	CachedInput = PollInput();
+	FBFInput SendInputState;
+	if (InputCadence.Tick(DeltaSeconds, CachedInput, bInMatch, SendInputState))
 	{
-		InputSendTimer = 0.05f;
-		SendInput();
+		SendInput(SendInputState);
 	}
 
 	// Ping-Messung (nur Clients).
@@ -493,6 +592,10 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 void ABFPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	// Bewusst keine BindAxis/BindAction: PollInput tastet Tastatur und
+	// Gamepad direkt ab (IsInputKeyDown / PlayerInput->GetRawKeyValue,
+	// Zuordnung in BFInputMapping.h). Bindings wuerden hier nie
+	// ausgewertet und die Gamepad-Achsen blieben unlesbar.
 }
 
 ABFGameMode* ABFPlayerController::BFGameMode() const
@@ -509,9 +612,12 @@ ABFCarActor* ABFPlayerController::LocalCar() const
 		const int32 Slot = GM->SlotForController(const_cast<ABFPlayerController*>(this));
 		if (Slot >= 0) return GM->FindCarActor(Slot);
 	}
-	// Offline (Bots/Training): menschliches Fahrzeug ist Slot 0.
+	// Ohne Auth-GameMode (Client/Offline): eigenes Auto ueber den replizierten
+	// PlayerState-Slot suchen; Offline (Bots/Training) ist es Slot 0.
+	int32 OwnSlot = 0;
+	if (auto* PS = Cast<ABFPlayerState>(PlayerState)) if (PS->Slot >= 0) OwnSlot = PS->Slot;
 	for (TActorIterator<ABFCarActor> It(GetWorld()); It; ++It)
-		if ((*It)->Slot == 0) return *It;
+		if ((*It)->Slot == OwnSlot) return *It;
 	return nullptr;
 }
 
@@ -733,6 +839,13 @@ FBFInput ABFPlayerController::PollInput()
 {
 	FBFInput In;
 	if (!IsLocalController()) return In;
+	// -autoshot: waehrend der Fahrtphase Geradeaus (wie SelfTest-Phase 0).
+	if (bAutoShot && AutoShotProbe.IsDriving())
+	{
+		In.Throttle = 1.f;
+		In.Pitch = 1.f;
+		return In;
+	}
 	// SelfTest: scriptgesteuerte Eingabe durch das normale Input-Pfad
 	// (Tick -> SendInput -> SetLocalInput -> Sim.Step), keine Tastatur noetig.
 	if (bSelfTest && bSelfTestRecording)
@@ -745,30 +858,63 @@ FBFInput ABFPlayerController::PollInput()
 		case 3: In.Throttle = 1.f; In.Jump = SelfTestPhaseTime < 0.35f; break;      // springen
 		default: break;
 		}
+		// Flugsteuerung spiegeln (wie Bot): Pitch=Throttle, Yaw=Steer, Roll=AirRoll.
+		In.Pitch = In.Throttle;
+		In.Yaw = In.Steer;
+		In.Roll = In.AirRoll;
 		return In;
 	}
-	float Throttle = GetInputAxisValue(TEXT("MoveForward"));
-	if (FMath::Abs(Throttle) < 0.01f)
-		Throttle = (IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
-	float Steer = GetInputAxisValue(TEXT("MoveRight"));
-	if (FMath::Abs(Steer) < 0.01f)
-		Steer = (IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
-	In.Throttle = Throttle;
-	In.Steer = Steer;
-	In.Jump = IsInputKeyDown(EKeys::SpaceBar) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
-	In.Boost = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Right);
-	In.Drift = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Left);
-	In.AirRoll = (IsInputKeyDown(EKeys::E) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Q) ? 1.f : 0.f);
-	return In;
+	// NetMatch (P7b): distinctive Input, den der Host eindeutig erkennt.
+	if (bNetMatch && GetNetMode() == NM_Client)
+	{
+		In.Throttle = 0.f; In.Steer = 0.f; In.AirRoll = 0.90f;
+		In.Pitch = 0.10f; In.Yaw = 0.50f; In.Roll = 0.90f;
+		// Jump als Puls: nur Flanken loesen Sprung aus (PrevJump-Edge), sonst
+		// bleibt das Auto nach dem ersten Sprung am Boden und SimRot aendert sich nicht.
+		In.Jump = FMath::Fmod(FPlatformTime::Seconds(), 1.0f) < 0.25f;
+		return In;
+	}
+	// Tastatur und Gamepad direkt abfragen (P10e): Es gibt keine
+	// BindAxis-/Enhanced-Input-Bindings, daher liefern
+	// GetInputAxisValue("Move*") immer 0. Die reine Zuordnung
+	// (Deadzone, Vorrang, Vorzeichen) liegt in BFInputMapping.h.
+	// Gamepad-Achsen werden als Rohwerte gelesen
+	// (PlayerInput->GetRawKeyValue), damit die Deadzone in
+	// BFBuildInput genau einmal angewendet wird; GetInputAnalogKeyState
+	// bzw. GetKeyValue wuerden die AxisConfig-Deadzone schon vorher
+	// rescalen und eine zweite Anwendung falsch machen.
+	auto RawGamepadKey = [this](FKey Key) -> float
+	{
+		return PlayerInput ? PlayerInput->GetRawKeyValue(Key) : 0.f;
+	};
+	FBFKeyboardAxes Keyboard;
+	Keyboard.Throttle = (IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
+	Keyboard.Steer = (IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
+	Keyboard.Pitch = Keyboard.Throttle;
+	Keyboard.Yaw = Keyboard.Steer;
+	Keyboard.Roll = (IsInputKeyDown(EKeys::E) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Q) ? 1.f : 0.f);
+	Keyboard.AirRoll = Keyboard.Roll;
+	Keyboard.bJump = IsInputKeyDown(EKeys::SpaceBar);
+	Keyboard.bBoost = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+	Keyboard.bDrift = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+	FBFGamepadAxes Gamepad;
+	Gamepad.LeftX = RawGamepadKey(EKeys::Gamepad_LeftX);
+	Gamepad.LeftY = RawGamepadKey(EKeys::Gamepad_LeftY);
+	Gamepad.RightX = RawGamepadKey(EKeys::Gamepad_RightX);
+	Gamepad.RightTrigger = RawGamepadKey(EKeys::Gamepad_RightTrigger);
+	Gamepad.LeftTrigger = RawGamepadKey(EKeys::Gamepad_LeftTrigger);
+	Gamepad.bJump = IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+	Gamepad.bBoost = IsInputKeyDown(EKeys::Gamepad_FaceButton_Right);
+	Gamepad.bDrift = IsInputKeyDown(EKeys::Gamepad_FaceButton_Left);
+	return BFBuildInput(Keyboard, Gamepad);
 }
 
-void ABFPlayerController::SendInput()
+void ABFPlayerController::SendInput(const FBFInput& In)
 {
 	if (!IsLocalController()) return;
-	const FBFInput In = PollInput();
 	if (GetNetMode() == NM_Client)
 	{
-		Server_SendInput(In.Throttle, In.Steer, In.Jump, In.Boost, In.Drift, In.AirRoll);
+		Server_SendInput(In.Throttle, In.Steer, In.Jump, In.Boost, In.Drift, In.AirRoll, In.Pitch, In.Yaw, In.Roll);
 		return;
 	}
 	if (ABFGameMode* GM = BFGameMode())
@@ -899,9 +1045,9 @@ void ABFPlayerController::PlayProceduralSound(EBFfXKind FxKind, float Strength, 
 }
 
 // --- Server-RPCs ---
-void ABFPlayerController::Server_JoinLobby_Implementation(const FString& InName, const FString& InPassword)
+void ABFPlayerController::Server_JoinLobby_Implementation(const FString& InName, const FString& InPassword, int32 ProtocolVersion)
 {
-	if (ABFGameMode* GM = BFGameMode()) GM->JoinLobby(this, InName, InPassword);
+	if (ABFGameMode* GM = BFGameMode()) GM->JoinLobby(this, InName, InPassword, ProtocolVersion);
 }
 
 void ABFPlayerController::Server_SetReady_Implementation(bool bReady)
@@ -939,10 +1085,12 @@ void ABFPlayerController::Server_ReturnToLobby_Implementation()
 	if (ABFGameMode* GM = BFGameMode()) GM->ReturnToLobby();
 }
 
-void ABFPlayerController::Server_SendInput_Implementation(float Throttle, float Steer, bool Jump, bool Boost, bool Drift, float AirRoll)
+void ABFPlayerController::Server_SendInput_Implementation(float Throttle, float Steer, bool Jump, bool Boost, bool Drift, float AirRoll, float Pitch, float Yaw, float Roll)
 {
+	// P5b (P4-Auflage): alle Achsen auf -1..1 klemmen, NaN -> 0.
 	if (ABFGameMode* GM = BFGameMode())
-		GM->SetClientInput(this, FBFInput(Throttle, Steer, Jump, Boost, Drift, AirRoll));
+		GM->SetClientInput(this, FBFInput(BFClampInputAxis(Throttle), BFClampInputAxis(Steer), Jump, Boost, Drift,
+			BFClampInputAxis(AirRoll), BFClampInputAxis(Pitch), BFClampInputAxis(Yaw), BFClampInputAxis(Roll)));
 }
 
 void ABFPlayerController::Server_Ping_Implementation(double SentTime)
@@ -969,11 +1117,11 @@ void ABFPlayerController::Client_ShowMessage_Implementation(const FString& Text)
 		HudWidget->InfoText->SetText(FText::FromString(Text));
 }
 
-void ABFPlayerController::Client_JoinRejected_Implementation()
+void ABFPlayerController::Client_JoinRejected_Implementation(const FString& Reason)
 {
 	G_BFJoinRejected = true;
 	if (bAutoJoin) bAutoJoinFinished = true; // AutoJoin-Test: nach Hold beenden statt Menu-Loop
-	if (MenuWidget) MenuWidget->SetStatus(TEXT("Beitritt abgelehnt: falsches Passwort!"));
+	if (MenuWidget) MenuWidget->SetStatus(Reason.IsEmpty() ? TEXT("Beitritt abgelehnt!") : Reason);
 	RejectHoldTimer = 1.5f;
 }
 

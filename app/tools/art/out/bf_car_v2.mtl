@@ -1,0 +1,30 @@
+newmtl body
+Kd 0.2 0.45 0.8
+Ks 0.30 0.30 0.30
+illum 2
+
+newmtl glass
+Kd 0.1 0.15 0.22
+Ks 0.30 0.30 0.30
+illum 2
+
+newmtl wheel_FL
+Kd 0.05 0.05 0.05
+Ks 0.30 0.30 0.30
+illum 2
+
+newmtl wheel_FR
+Kd 0.05 0.05 0.05
+Ks 0.30 0.30 0.30
+illum 2
+
+newmtl wheel_RL
+Kd 0.05 0.05 0.05
+Ks 0.30 0.30 0.30
+illum 2
+
+newmtl wheel_RR
+Kd 0.05 0.05 0.05
+Ks 0.30 0.30 0.30
+illum 2
+

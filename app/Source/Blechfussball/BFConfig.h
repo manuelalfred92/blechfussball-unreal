@@ -1,23 +1,60 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "BFProfile.h"
 
 // Zentrale Spielwerte (Unreal: 1 Einheit = 1 cm, Z = Hoch).
 // Portiert aus dem Startmaterial (src/config.gd und src/physics/*), die dort
 // dokumentierten Rocket-League-Werte in cm/s^2. 1 uu = 1 cm.
 namespace BFConfig
 {
-	// Arena (X = Laenge mit Toren bei +-5120, Y = Breite, Z = Hoehe)
-	constexpr float FieldHalfLength = 5120.f;   // 102,4 m
-	constexpr float FieldHalfWidth  = 4096.f;   // 81,92 m
-	constexpr float FieldHeight     = 2044.f;   // 20,44 m
-	constexpr float GoalHalfWidth   = 892.755f; // 17,8551 m
-	constexpr float GoalHeight      = 642.775f; // 6,42775 m
-	constexpr float GoalDepth       = 880.f;    // 8,8 m
-	constexpr float CornerSum      = 8064.f;    // 45-Grad-Ecken |X|+|Y| = 80,64 m
+	// Arena (X = Laenge mit Toren bei +-FieldHalfLength, Y = Breite, Z = Hoehe)
+	// P11-6: 15 % groesser, alles horizontal. Eine Quelle: Basismaesse
+	// (REFERENZWERTE.md) mal ArenaHorizontalScale. P11-7: nur die Hoehe
+	// zusaetzlich 15 % (ArenaVerticalScale); Torhoehe bleibt unveraendert.
+	constexpr float ArenaHorizontalScale = 1.15f;
+	constexpr float ArenaVerticalScale   = 1.15f;
+	constexpr float FieldHalfLengthBase = 5120.f;  // 102,4 m
+	constexpr float FieldHalfWidthBase  = 4096.f;  // 81,92 m
+	constexpr float GoalHalfWidthBase   = 892.755f; // 17,8551 m
+	constexpr float GoalDepthBase       = 880.f;   // 8,8 m
+	constexpr float CornerRadiusBase    = 1152.f;  // 11,52 m
+	constexpr float CornerSumBase       = 8064.f;  // 45-Grad-Ecken |X|+|Y| = 80,64 m
+	constexpr float FieldHalfLength = FieldHalfLengthBase * ArenaHorizontalScale; // 5888
+	constexpr float FieldHalfWidth  = FieldHalfWidthBase * ArenaHorizontalScale;  // 4710,4
+	constexpr float FieldHeight     = 2048.f * ArenaVerticalScale; // 2355,2 uu (P11-7: Decke +15 %)
+	constexpr float GoalHalfWidth   = GoalHalfWidthBase * ArenaHorizontalScale;   // 1026,66825
+	constexpr float GoalHeight      = 642.775f; // 6,42775 m - unveraendert
+	constexpr float GoalDepth       = GoalDepthBase * ArenaHorizontalScale;        // 1012
+	constexpr float CornerRadius    = CornerRadiusBase * ArenaHorizontalScale;    // 1324,8
+	constexpr float CornerSum       = CornerSumBase * ArenaHorizontalScale;       // 9273,6
+	// RocketSim-Mutator: Tor-Erkennung an der neuen Torlinie (FieldHalfLength + 4,25).
+	constexpr float GoalBaseThresholdY = FieldHalfLength + 4.25f; // 5892,25
 
 	// Ball
 	constexpr float BallRadius      = 91.25f;   // 0,9125 m
 	constexpr float BallMass        = 30.f;
+	// Testknopf Ballmasse (P9): Skalierung der RocketSim-Ballmasse
+	// (ballMass = RLConst::BALL_MASS_BT * Scale = 30 * Scale). Standard
+	// 1.0 = RL-Referenz (Ballmasse 30). Per -bf.BallMassScale=<0.5..3.0>
+	// ueberschreibbar (reine Physik-Einstellung, keine Sicht-Skalierung).
+	constexpr float BallMassScale   = 1.0f;
+	// Testknopf Lenkung (P9-Fahrtest-Feedback 7): Skalierung des Steer-
+	// Eingabewerts in FBFPhysicsRocketSim::SetCarInput (geklemmt 0.5..2.0,
+	// auf -1..1 nach der Skalierung). Standard 1.0 = RL-Referenz.
+	// Per -bf.SteerScale=<0.5..2.0> ueberschreibbar; Legacy unveraendert.
+	constexpr float SteerScale      = 1.0f;
+	// Testknopf Schwerkraft (P11-5): Skalierung von
+	// MutatorConfig.gravity (RLConst::GRAVITY_Z * Scale, geklemmt
+	// 0.8..1.5). Standard 1.0 = RL-Referenz. Per
+	// -bf.GravityScale=<0.8..1.5> ueberschreibbar; wirkt auf Auto
+	// und Ball, nicht auf Beschleunigung/Bremsen/Boost/carMass.
+	constexpr float GravityScale    = 1.0f;
+	// Testknopf Balltreffer (P11-7): Skalierung von
+	// MutatorConfig.ballHitExtraForceScale (geklemmt 0.3..1.5).
+	// Standard 1.0 = RL-Referenz. Per -bf.BallHitScale=<0.3..1.5>
+	// ueberschreibbar; wirkt nur auf die Zusatzkraft bei Auto-Ball-
+	// Treffern, nicht auf Masse/Schwerkraft/Rueckprall.
+	constexpr float BallHitScale    = 1.0f;
 	constexpr float BallGravity     = 650.f;     // RL-Gravitation 650 uu/s^2 (RLBot/RocketSim)
 	constexpr float BallRestitution = 0.60f;    // RL-Ball-Restitution
 	constexpr float BallAirDrag     = 0.0305f;  // lineare Luftdaempfung (RL-Richtwert)
@@ -60,6 +97,170 @@ namespace BFConfig
 	constexpr float BoostStart = 33.3f;
 	constexpr float CarRestOffset = 18.f; // halbe Fahrzeughoehe (CarHeight/2): Raeder stehen auf dem Boden
 
+	// Octane-Sichtmodell / RocketSim-Hitbox (REFERENZWERTE.md, Quelle S):
+	// Lokale Achsen: X = vorwaerts, Y = rechts, Z = hoch. Ursprung = Sim-Pos.
+	// Die Physik bleibt unveraendert: Legacy nutzt oben CarLength/CarWidth/
+	// CarHeight um Pos (CarRestOffset 18); diese Konstanten dienen nur dem
+	// Sichtmodell (BFCarActor) und der bf.ShowHitbox-Debug-Zeichnung.
+	constexpr float OctaneHitboxLength = 120.507f;
+	constexpr float OctaneHitboxWidth = 86.699f;
+	constexpr float OctaneHitboxHeight = 38.659f;
+	constexpr float OctaneHitboxOffsetX = 13.876f; // Hitbox-Mittel vorwaerts
+	constexpr float OctaneHitboxOffsetZ = 20.755f; // Hitbox-Mittel hoch
+	// Kamera-Orbitzentrum: siehe BFCameraOrbitCenter unten (nach CarVisualScale).
+	constexpr float OctaneHitboxMinX = OctaneHitboxOffsetX - OctaneHitboxLength * 0.5f; // -46.378
+	constexpr float OctaneHitboxMaxX = OctaneHitboxOffsetX + OctaneHitboxLength * 0.5f; // +74.130
+	constexpr float OctaneHitboxHalfWidth = OctaneHitboxWidth * 0.5f; // +/-43.350
+	constexpr float OctaneHitboxMinZ = OctaneHitboxOffsetZ - OctaneHitboxHeight * 0.5f; // +1.425
+	constexpr float OctaneHitboxMaxZ = OctaneHitboxOffsetZ + OctaneHitboxHeight * 0.5f; // +40.085
+	constexpr float OctaneFloorZ = -17.01f; // Boden relativ zum Sim-Ursprung
+	// Raeder (Achse entlang Y): Mitte lokal Z = Radius + OctaneFloorZ.
+	constexpr float OctaneWheelFrontRadius = 12.5f;
+	constexpr float OctaneWheelFrontX = 51.25f;
+	constexpr float OctaneWheelFrontY = 25.9f;
+	constexpr float OctaneWheelRearRadius = 15.f;
+	constexpr float OctaneWheelRearX = -33.75f;
+	constexpr float OctaneWheelRearY = 29.5f;
+	constexpr float OctaneWheelWidth = 14.f; // 2 * HALF_WIDE aus tools/art/gen_car_v2.py
+	// P11-3: Hitbox Modus 1 (-bf.HitboxMode=1, Standard) - passend zum
+	// x1,10-Sichtmodell: 209 x 116,6 x 57,1 uu, Versatz (13,876/0/43,95).
+	// Unterkante 15,4 uu ueber SimPos (14 uu ueber Octane-Unterkante gegen
+	// Rampen-Schleifen), Oberkante 72,5 uu ueber SimPos (= 89,5 ueber dem
+	// Boden = Skalierungsdach). Raeder bleiben Octane. Modus 0 = Octane
+	// (oben). Nur RocketSim; Legacy nutzt eigene Konstanten.
+	constexpr int32 HitboxModeDefault = 1;
+	constexpr float VisualHitboxLength = 209.f;
+	constexpr float VisualHitboxWidth = 116.6f;
+	constexpr float VisualHitboxHeight = 57.1f;
+	constexpr float VisualHitboxOffsetX = 13.876f;
+	constexpr float VisualHitboxOffsetY = 0.0f;
+	constexpr float VisualHitboxOffsetZ = 43.95f;
+	constexpr float VisualHitboxMinX = VisualHitboxOffsetX - VisualHitboxLength * 0.5f; // -90.624
+	constexpr float VisualHitboxMaxX = VisualHitboxOffsetX + VisualHitboxLength * 0.5f; // +118.376
+	constexpr float VisualHitboxHalfWidth = VisualHitboxWidth * 0.5f; // +/-58.3
+	constexpr float VisualHitboxMinZ = VisualHitboxOffsetZ - VisualHitboxHeight * 0.5f; // +15.4
+	constexpr float VisualHitboxMaxZ = VisualHitboxOffsetZ + VisualHitboxHeight * 0.5f; // +72.5
+
+	// P9-Fahrtest-Feedback 9: Sichtmodell = Nutzer-Auto (Mint, CC0 1.0,
+	// tools/art/convert_car_user.py aus mint-drivable-low-poly-blue-car.glb,
+	// bf_car_user.obj). Der 0,5x-Massstab ist in die OBJ-Geometrie
+	// eingebacken (190 x 105,94 x 81,4 cm ueber dem Boden, BBox-Mitte bei
+	// (0,0,0)). P12: Laufzeitmassstab BFCarVisualScaleRuntime() aus dem
+	// Profil (rl_nah 0,7; custom 1,1 = 209 x 116,6 x 89,5 cm), Unterkante
+	// bleibt auf dem Boden, CarVisualHeightScale 1.0.
+	// Die Modellmitte liegt bei BFCarVisualCenterZRuntime() cm ueber dem
+	// Sim-Ursprung (custom: 27,76; rl_nah: 11,48). P9-Fahrtest-Feedback 11: Der Actor-Ursprung liegt auf der
+	// Sichtmitte (BFCarVisualOrigin = SimPos + (0,0,27,76) in der
+	// Welt-Hochachse, NICHT mit SimRot gedreht), das Sichtmodell ist um
+	// seinen Modellursprung (BBox-Mitte) zentriert. Damit rotieren
+	// Sichtmodell und Kamera-Orbit in allen 3 Achsen um dieselbe sichtbare
+	// Mitte (vorher starr um SimPos, 23,69 uu unter der Modellmitte; ein
+	// Actor am Punkt SimPos + Rot*Center liefert dieselben Modellpunkte wie
+	// vorher und aendert die Rotation nicht). Hitbox/Debug-Overlays werden
+	// gegen die Actor-Rotation auf SimPos zurueckversetzt und bleiben in
+	// echten Maessen. BallVisualScale bleibt 1.0. Reine Optik - keine
+	// Physikwerte geaendert.
+	constexpr float CarVisualScale = 1.1f; // P11-3: Sichtmodell x1,10
+	constexpr float BallVisualScale = 1.0f;
+	constexpr float CarVisualHeightScale = 1.0f;
+	// Sichtbare Fahrzeugmitte des Nutzer-Modells in Modell-Lokal-Koordinaten
+	// (cm, BBox-Mitte (0,0,0)); als Versatz relativ zum Sim-Ursprung:
+	// CarVisualCenterX = 0, CarVisualCenterY = 0; Laufzeit-Z via
+	// BFCarVisualCenterZRuntime() (custom: 27,76 = 40,7 * 1,1 - 17,01;
+	// rl_nah: 11,48; Unterkante auf dem Boden).
+	constexpr float CarVisualCenterX = 0.0f;
+	constexpr float CarVisualCenterY = 0.0f;
+	constexpr float CarVisualCenterZ = 27.76f;
+	// Nutzer-Modell-Dach relativ zur Modellmitte (Z +40,68 cm unskaliert,
+	// mit CarVisualScale = 1,1 also +44,75 cm = 72,51 cm ueber dem
+	// Sim-Ursprung = 89,52 cm ueber dem Boden) fuer NameTag/
+	// DebugBackendText in BFCarActor::CarVisualRoofZ().
+	// P12d: Sichtmodell "Stylized Car" (Split Studios, Sketchfab Free Standard),
+	// gebacken auf 180 x 118 x 81,4 cm bei CarVisualScale 1,0 -> bei rl_nah
+	// (x0,7) 126 x 82,6 x 57,0 cm und damit passend zur Octane-Hitbox
+	// (120,507 x 86,699 x 38,659; Oberkante 57,1 ueber Boden).
+	constexpr float CarUserRoofZ = 40.7f;
+	// Sicht-Raeder (Achse entlang Y): Mitten in Modell-Lokal-Koordinaten
+	// (cm, aus dem GLB, rund mit Massstab sx skaliert; nominal symmetrisch).
+	// Nur Sichtmodell/Raddrehung - die Physik-/Debug-Raeder bleiben Octane.
+	constexpr float CarUserWheelRadius = 15.52f;
+	constexpr float CarUserWheelFrontX = 55.18f;
+	constexpr float CarUserWheelFrontY = 45.05f;
+	constexpr float CarUserWheelRearX = -48.8f;
+	constexpr float CarUserWheelRearY = 45.05f;
+	constexpr float CarUserWheelCenterZ = -25.18f;
+	constexpr float CarUserWheelWidth = 18.69f;
+
+	// P12: Sichtmassstab/Sichtmitte aus dem aktiven Profil (rl_nah: 0,7 ->
+	// CenterZ 11,48; custom: 1,1 -> CenterZ 27,76). Die compile-time
+	// Konstanten CarVisualScale/CarVisualCenterZ bleiben als custom-Referenz.
+	// Modell-Unterkante relativ zur Modellmitte (81,4 cm ueber dem Boden:
+	// -40,7 .. +40,68, s. CarUserRoofZ).
+	constexpr float CarVisualBottomZ = -40.7f;
+	inline float BFCarVisualScaleRuntime()
+	{
+		return GetBFPhysicsProfileData().CarVisualScale;
+	}
+	inline float BFCarVisualCenterZRuntime()
+	{
+		return -CarVisualBottomZ * BFCarVisualScaleRuntime() + OctaneFloorZ;
+	}
+
+	// Kamera-Orbitzentrum (P9-Fahrtest-Feedback 9/11): Die Verfolgerkamera
+	// orbitiert um die Sichtmitte des Autos = SimPos + (0,0,CenterZRuntime)
+	// (dieselbe Mitte, um die das Sichtmodell rotiert; fest in der
+	// Welt-Hochachse, nicht mit SimRot gedreht). Reine Kamera-Geometrie
+	// (keine Physik-, Hitbox- oder Actor-Aenderung).
+	inline FVector BFCameraOrbitCenter(const FVector& CarPos)
+	{
+		return CarPos + FVector(CarVisualCenterX, CarVisualCenterY, BFCarVisualCenterZRuntime());
+	}
+
+	// P9-Fahrtest-Feedback 11: Actor-Ursprung des Sicht-Autos = Sichtmitte
+	// (dieselbe Formel wie das Kamera-Orbitzentrum, Laufzeit-CenterZ).
+	// SimPos bleibt der
+	// Physik-Ursprung; das Sichtmodell dreht sich um seine BBox-Mitte.
+	// Modus 0 von -bf.CarPivot (P11-2): unveraendert dieses Verhalten.
+	inline FVector BFCarVisualOrigin(const FVector& SimPos)
+	{
+		return BFCameraOrbitCenter(SimPos);
+	}
+
+	// P11-2: lokaler Versatz der Modellmitte (BBox-Mitte) relativ zum
+	// Sim-Ursprung: Hitbox-Mitte X (13,876) und Modellmitte Z (27,76).
+	// Modus 1 von -bf.CarPivot (Standard): Actor-Ursprung = angezeigte
+	// SimPos, Actor-Drehung = angezeigte SimRot; Modell, Raeder, Naben,
+	// Flamme, NameTag und Debug-Text tragen diesen Versatz als lokalen
+	// Kinder-Versatz (Welt = SimPos + Rot*(CarVisualOffset + V), V =
+	// Modell-Lokal relativ zur Modellmitte). Debug-Hitbox/-Raeder stehen
+	// ohne Ausgleich direkt an ihren echten Sim-Lokal-Werten.
+	constexpr float CarVisualOffsetX = 13.876f;
+	constexpr float CarVisualOffsetY = 0.0f;
+	constexpr float CarVisualOffsetZ = 27.76f; // custom-Referenz; Laufzeit: BFCarVisualCenterZRuntime()
+	inline FVector BFCarVisualOffset()
+	{
+		return FVector(CarVisualOffsetX, CarVisualOffsetY, BFCarVisualCenterZRuntime());
+	}
+	// Actor-Ursprung fuer die Anzeige: Modus 1 -> SimPos, Modus 0 ->
+	// Sichtmitte in Welt-Hochachse (BFCarVisualOrigin).
+	inline FVector BFCarActorOrigin(const FVector& SimPos, bool bNewPivot)
+	{
+		return bNewPivot ? SimPos : BFCarVisualOrigin(SimPos);
+	}
+	// Weltpunkt eines Modell-Lokal-Punkts V (relativ zur Modellmitte).
+	inline FVector BFCarVisualWorldPoint(const FVector& SimPos, const FQuat& Rot, const FVector& ModelLocal, bool bNewPivot)
+	{
+		return bNewPivot
+			? SimPos + Rot.RotateVector(BFCarVisualOffset() + ModelLocal)
+			: BFCarVisualOrigin(SimPos) + Rot.RotateVector(ModelLocal);
+	}
+	// Weltpunkt eines Sim-Lokal-Punkts S (z. B. Hitbox-Ecken, Debug-Raeder):
+	// in beiden Modi SimPos + Rot*S, ohne Ausgleich.
+	inline FVector BFCarSimWorldPoint(const FVector& SimPos, const FQuat& Rot, const FVector& SimLocal)
+	{
+		return SimPos + Rot.RotateVector(SimLocal);
+	}
+
 	// Boost-Pads (boost_pads.gd)
 	constexpr float PadSmallAmount = 12.f;
 	constexpr float PadBigAmount = 100.f;
@@ -73,6 +274,82 @@ namespace BFConfig
 	// Pickup-Radien oben bleiben unveraendert (RLBot-Werte).
 	constexpr float PadSmallVisualRadius = 62.f;
 	constexpr float PadBigVisualRadius = 110.f;
+	// Gemeinsame Quelle fuer alle 34 Boost-Pads (P11-6, Reihenfolge:
+	// 6 grosse zuerst, dann 28 kleine - wie BFSim::Setup bisher).
+	// Positionen = Basiswerte (boost_pads.gd) mal ArenaHorizontalScale,
+	// in BF-Koordinaten (X = Laenge, Y = Breite, Z = 0). Die
+	// RocketSim-Custom-Pads in BFRocketSim.cpp spiegeln dieselben
+	// Basiswerte (anderes Modul, kein BFConfig-Zugriff) und werden in
+	// Match.PadsAssignment gegen diese Quelle abgeglichen.
+	struct FBoostPadDef
+	{
+		float X;
+		float Y;
+		bool Big;
+	};
+	constexpr int32 BoostPadCount = 34;
+	constexpr FBoostPadDef BoostPadDefs[BoostPadCount] = {
+		{-4096.f * ArenaHorizontalScale, -3072.f * ArenaHorizontalScale, true},
+		{-4096.f * ArenaHorizontalScale, 3072.f * ArenaHorizontalScale, true},
+		{0.f, -3584.f * ArenaHorizontalScale, true},
+		{0.f, 3584.f * ArenaHorizontalScale, true},
+		{4096.f * ArenaHorizontalScale, -3072.f * ArenaHorizontalScale, true},
+		{4096.f * ArenaHorizontalScale, 3072.f * ArenaHorizontalScale, true},
+		{-4240.f * ArenaHorizontalScale, 0.f, false},
+		{-4184.f * ArenaHorizontalScale, -1792.f * ArenaHorizontalScale, false},
+		{-4184.f * ArenaHorizontalScale, 1792.f * ArenaHorizontalScale, false},
+		{-3308.f * ArenaHorizontalScale, -940.f * ArenaHorizontalScale, false},
+		{-3308.f * ArenaHorizontalScale, 940.f * ArenaHorizontalScale, false},
+		{-2816.f * ArenaHorizontalScale, 0.f, false},
+		{-2484.f * ArenaHorizontalScale, -3584.f * ArenaHorizontalScale, false},
+		{-2484.f * ArenaHorizontalScale, 3584.f * ArenaHorizontalScale, false},
+		{-2300.f * ArenaHorizontalScale, -1788.f * ArenaHorizontalScale, false},
+		{-2300.f * ArenaHorizontalScale, 1788.f * ArenaHorizontalScale, false},
+		{-1036.f * ArenaHorizontalScale, -2048.f * ArenaHorizontalScale, false},
+		{-1036.f * ArenaHorizontalScale, 2048.f * ArenaHorizontalScale, false},
+		{-1024.f * ArenaHorizontalScale, 0.f, false},
+		{0.f, -1024.f * ArenaHorizontalScale, false},
+		{0.f, 1024.f * ArenaHorizontalScale, false},
+		{1024.f * ArenaHorizontalScale, 0.f, false},
+		{1036.f * ArenaHorizontalScale, -2048.f * ArenaHorizontalScale, false},
+		{1036.f * ArenaHorizontalScale, 2048.f * ArenaHorizontalScale, false},
+		{2300.f * ArenaHorizontalScale, -1788.f * ArenaHorizontalScale, false},
+		{2300.f * ArenaHorizontalScale, 1788.f * ArenaHorizontalScale, false},
+		{2484.f * ArenaHorizontalScale, -3584.f * ArenaHorizontalScale, false},
+		{2484.f * ArenaHorizontalScale, 3584.f * ArenaHorizontalScale, false},
+		{2816.f * ArenaHorizontalScale, 0.f, false},
+		{3308.f * ArenaHorizontalScale, -940.f * ArenaHorizontalScale, false},
+		{3308.f * ArenaHorizontalScale, 940.f * ArenaHorizontalScale, false},
+		{4184.f * ArenaHorizontalScale, -1792.f * ArenaHorizontalScale, false},
+		{4184.f * ArenaHorizontalScale, 1792.f * ArenaHorizontalScale, false},
+		{4240.f * ArenaHorizontalScale, 0.f, false}
+	};
+
+	// Kickoff-Tabelle (P11-6, gemeinsame Quelle fuer FBFSim::KickoffPosition):
+	// Basiswerte aus game_sim.gd kickoff_table, alle horizontal mit
+	// ArenaHorizontalScale skaliert. Table[TeamSize][SlotInTeam][2]:
+	// [0] = Godot Z (BF Y, Laengsversatz), [1] = Godot X (BF X, Breitenausdehnung).
+	// Die zweite Haelfte (Slot >= TeamSize) spiegelt beide Koordinaten.
+	inline void KickoffPosition(int32 TeamSize, int32 Slot, FVector& OutPos, float& OutYawDeg)
+	{
+		static const float Table[5][4][2] = {
+			{{0.f,0.f},{0.f,0.f},{0.f,0.f},{0.f,0.f}},
+			{{0.f,-4608.f},{0.f,0.f},{0.f,0.f},{0.f,0.f}},
+			{{-2048.f,-2560.f},{256.f,-3840.f},{0.f,0.f},{0.f,0.f}},
+			{{-2048.f,-2560.f},{-256.f,-3840.f},{256.f,-3840.f},{0.f,0.f}},
+			{{-2048.f,-2560.f},{-256.f,-3840.f},{256.f,-3840.f},{0.f,-4608.f}}
+		};
+		const int32 Clamped = FMath::Clamp(TeamSize, 1, 4);
+		const int32 Idx = Slot < Clamped ? Slot : Slot - Clamped;
+		const float Lateral = Table[Clamped][Idx][0] * ArenaHorizontalScale;
+		const float Length = Table[Clamped][Idx][1] * ArenaHorizontalScale;
+		float X = Length, Y = Lateral;
+		if (Slot >= Clamped) { X = -X; Y = -Y; }
+		OutPos = FVector(X, Y, CarRestOffset);
+		FVector Dir = -OutPos; Dir.Z = 0.f;
+		if (Dir.SizeSquared() < 1.f) Dir = (Slot < Clamped) ? FVector(1.f,0.f,0.f) : FVector(-1.f,0.f,0.f);
+		OutYawDeg = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+	}
 
 	// Match
 	constexpr float MatchTime = 300.f;
@@ -83,5 +360,9 @@ namespace BFConfig
 	constexpr float ReconnectGrace = 30.f;
 	constexpr int32 DefaultPort = 7777;
 	constexpr float TickRate = 60.f;
-	constexpr int32 ProtocolVersion = 1;
+	// Anzeige-Interpolation: Spruenge ueber dem Doppelten des schnellsten
+	// Sim-Schritts gelten als Teleport (Reset/Kickoff/Respawn).
+	constexpr float CarRenderSnapDistance = 2.f * BoostMaxSpeed / TickRate;  // 76,7 uu
+	constexpr float BallRenderSnapDistance = 2.f * BallMaxSpeed / TickRate;  // 200 uu
+	constexpr int32 ProtocolVersion = 3;
 }

@@ -5,10 +5,12 @@ class UWorld;
 class UMaterialInstanceDynamic;
 struct FBFPadVisual
 {
-	class AActor* Actor = nullptr;      // Haupt-Pad (Scheibe)
-	class AActor* RingActor = nullptr;  // Leucht-Ring darunter
+	class AActor* Actor = nullptr;      // Haupt-Pad (leuchtende Scheibe)
+	class AActor* RingActor = nullptr;  // Leucht-Ring
+	class AActor* HousingActor = nullptr; // G1c: Metallgehaeuse darunter
 	UMaterialInstanceDynamic* PadMat = nullptr;
 	UMaterialInstanceDynamic* RingMat = nullptr;
+	UMaterialInstanceDynamic* HousingMat = nullptr;
 	FLinearColor BaseColor = FLinearColor::White;
 	FLinearColor RingColor = FLinearColor::White;
 	float Phase = 0.f;

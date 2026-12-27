@@ -1,4 +1,5 @@
 #include "BFCameraPawn.h"
+#include "BFConfig.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Camera/CameraComponent.h"
 #include "BFPlayerController.h"
@@ -7,6 +8,7 @@
 #include "BFGameMode.h"
 #include "BFGameState.h"
 #include "BFSettings.h"
+#include "BFSim.h"
 
 static void LookAtTarget(ABFCameraPawn* Pawn, const FVector& Target)
 {
@@ -19,9 +21,29 @@ static void LookAtTarget(ABFCameraPawn* Pawn, const FVector& Target)
 	if (Pawn->Boom) Pawn->Boom->SetRelativeRotation(FRotator(Pitch, Yaw, 0.f));
 }
 
+static void SetCameraRotation(ABFCameraPawn* Pawn, float PitchDeg, float YawDeg)
+{
+	if (Pawn->Boom) Pawn->Boom->SetRelativeRotation(FRotator(PitchDeg, YawDeg, 0.f));
+}
+
+static void SetCameraRotationFromLook(ABFCameraPawn* Pawn, const FVector& LookDir, const FVector& UpHint)
+{
+	if (Pawn->Boom) Pawn->Boom->SetRelativeRotation(BFCameraRig::CameraRotationFromLook(LookDir, UpHint));
+}
+
+static float ViewportAspect(ABFPlayerController* PC)
+{
+	int32 SizeX = 0, SizeY = 0;
+	PC->GetViewportSize(SizeX, SizeY);
+	return (SizeX > 0 && SizeY > 0) ? (float)SizeX / (float)SizeY : 16.f / 9.f;
+}
+
 ABFCameraPawn::ABFCameraPawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// Nach GameMode/Auto/Ball (TG_PrePhysics) ticken, damit die Kamera die
+	// Anzeigeposition desselben Bildes verfolgt.
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
 	Boom = CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
 	SetRootComponent(Boom);
 	Boom->bUsePawnControlRotation = false;
@@ -55,32 +77,73 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 		FVector Desired = Center + FVector(FMath::Cos(MenuOrbitAngle) * 3400.f, FMath::Sin(MenuOrbitAngle) * 3400.f, 700.f);
 		SetActorLocation(FMath::Lerp(GetActorLocation(), Desired, 1.f - FMath::Exp(-3.f * DeltaSeconds)));
 		LookAtTarget(this, Center);
+		BallCamState.bValid = false;
+		bLastBallCam = false;
 		return;
 	}
 	// Verfolgungskamera: Position = Auto minus Blickrichtung * Abstand, auf
 	// die Arena geklemmt (sonst landet sie hinter der Torwand beim Kickoff).
-	FVector CarPos = Car->GetActorLocation();
-	FVector Fwd(FMath::Cos(FMath::DegreesToRadians(Car->SimYaw)), FMath::Sin(FMath::DegreesToRadians(Car->SimYaw)), 0.f);
-	FVector LookTarget = CarPos + Fwd * 1000.f + FVector(0, 0, 120);
-	if (PC->bBallCam && PC->LocalBall())
+	// P11-2: Orbitzentrum ist der ruhige Punkt angezeigte SimPos +
+	// (0,0,23,69) in Welt-Hochachse (GetOrbitCenter), modusabhaengig aus
+	// der angezeigten (interpolierten) Actor-Lage zurueckgerechnet - nicht
+	// die Modellmitte, sonst wackelt die Kamera bei Flips.
+	const FVector Center = Car->GetOrbitCenter();
+	// P7b-Fund 1: Heading (BFHeadingYawDeg) - kein 180°-Sprung bei
+	// Pitch > 90° / vertikalem Vorne; letzte Yaw halten.
+	LastCarYawDeg = BFHeadingYawDeg(Car->GetActorQuat(), LastCarYawDeg); // angezeigte Lage, nicht der 60-Hz-Schritt
+	FVector Fwd(FMath::Cos(FMath::DegreesToRadians(LastCarYawDeg)), FMath::Sin(FMath::DegreesToRadians(LastCarYawDeg)), 0.f);
+	// Fwd bleibt nur die Blick-/Anfahrrichtung.
+	const bool bBallCamActive = PC->bBallCam && PC->LocalBall() != nullptr;
+	if (bBallCamActive != bLastBallCam)
 	{
-		FVector ToBall = PC->LocalBall()->GetActorLocation() - CarPos;
-		ToBall.Z = 0;
-		if (ToBall.SizeSquared() > 1.f) { Fwd = ToBall.GetSafeNormal(); LookTarget = PC->LocalBall()->GetActorLocation(); }
+		BallCamState.bValid = false; // Moduswechsel: ohne Schleppe neu ansetzen
+		bLastBallCam = bBallCamActive;
 	}
-	// Abstand so weit verkürzen, bis die Kamera im Spielfeld steht (45°-Ecken
-	// und Torräume sonst schlucken sie bei Kickoff/Training).
-	auto InsideField = [](const FVector& P) {
-		return FMath::Abs(P.X) < 5080.f && FMath::Abs(P.Y) < 4046.f && (FMath::Abs(P.X) + FMath::Abs(P.Y)) < 8010.f && P.Z > 120.f && P.Z < 2000.f;
-	};
-	FVector Desired = CarPos;
-	for (float Frac : {1.f, 0.75f, 0.55f, 0.35f, 0.18f, 0.f})
+	if (bBallCamActive)
 	{
-		FVector Try = CarPos - Fwd * (G_BFSettings.CameraDistance * Frac) + FVector(0, 0, G_BFSettings.CameraHeight);
-		if (InsideField(Try)) { Desired = Try; break; }
-		Desired = Try;
+		// P11-1 Ballkamera (BFCameraRig): Ziel aus Orbitzentrum und
+		// (interpolierter) Ballposition, dann Gier, Hoehenwinkel und
+		// Abstand einzeln glaetten und Position UND Blick daraus bilden.
+		// Bei horizontalem Ballabstand < 150 uu den letzten Gierwinkel halten.
+		const FVector BallPos = PC->LocalBall()->GetActorLocation();
+		const float Aspect = ViewportAspect(PC);
+		// Wandfix: Fahrzeug-Hochachse aus der angezeigten Rotation
+		// und Bodenkontakt; die Rig bildet daraus die weiche Hochachse U.
+		const FVector CarUp = Car->GetActorQuat().GetUpVector();
+		const BFCameraRig::FBallCameraResult Desired = BFCameraRig::ComputeBallCamera(
+			Center, BallPos, G_BFSettings.CameraDistance, G_BFSettings.CameraHeight,
+			G_BFSettings.CameraFov, Aspect, CarUp, Car->bSimGrounded, G_BFSettings.CameraAngle);
+		// Gier im lokalen Rahmen halten, wenn der Ball in der Ebene
+		// senkrecht zu U weniger als 150 uu entfernt ist.
+		BFCameraRig::SmoothBallCamera(BallCamState, Desired, DeltaSeconds, Desired.HorizontalDist < 150.f);
+		const FVector Position = BFCameraRig::SmoothedCameraPosition(Desired.Focus, BallCamState);
+		const FVector LookDir = BFCameraRig::ComputeClampedLookDirection(Position, Center, BallPos,
+			G_BFSettings.CameraFov, Aspect);
+		SetActorLocation(Position);
+		// Position folgt der Wand (lokale Hochachse), die Sicht bleibt aber
+		// aufrecht in Welt-oben: die Wand darf nicht wie der Boden wirken.
+		SetCameraRotationFromLook(this, LookDir, FVector::UpVector);
+		if (Cam) Cam->FieldOfView = G_BFSettings.CameraFov;
+		return;
 	}
-	SetActorLocation(FMath::Lerp(GetActorLocation(), Desired, 1.f - FMath::Exp(-10.f * DeltaSeconds)));
-	LookAtTarget(this, LookTarget);
+	// Blickziel knapp vor dem Auto (statt 1000 uu +120 hoch): Bei
+	// Abstand 650, Hoehe 260 und FOV 75 liegt die Blickachse ~15,4 deg
+	// unter der Horizontalen, das Auto selbst ~21,8 deg darunter -
+	// also nur ~6,5 deg unter der Achse, d. h. im unteren Bildbereich
+	// (ca. 64 % Bildhoehe bei 16:9), oberes Drittel bleibt Spielfeld.
+	// Mit dem alten Ziel (1000 uu) lag das Auto ~14-28 deg unter der
+	// Achse, also am/unter dem unteren Bildrand.
+	// Wandfix: Autokamera in der Ebene senkrecht zur weichen
+	// Hochachse U (Fahrzeug-Up, nur im Bodenkontakt), Blickziel
+	// Center + FwdPlane*150 + U*40 und Rotation aus U - kein
+	// Abstand 0, keine Position ausserhalb der Arena.
+	const FVector CarUp = Car->GetActorQuat().GetUpVector();
+	const BFCameraRig::FCarCameraResult Desired = BFCameraRig::ComputeCarCamera(
+		Center, Fwd, G_BFSettings.CameraDistance, G_BFSettings.CameraHeight, CarUp, Car->bSimGrounded, G_BFSettings.CameraAngle);
+	SetActorLocation(FMath::Lerp(GetActorLocation(), Desired.Position, 1.f - FMath::Exp(-10.f * DeltaSeconds)));
+	FVector LookDir = Desired.LookTarget - GetActorLocation();
+	if (LookDir.SizeSquared() < 1.f) LookDir = Desired.ForwardPlane;
+	// Auch hier: Position lokal an der Wand, Sicht aufrecht in Welt-oben.
+	SetCameraRotationFromLook(this, LookDir, FVector::UpVector);
 	if (Cam) Cam->FieldOfView = G_BFSettings.CameraFov;
 }

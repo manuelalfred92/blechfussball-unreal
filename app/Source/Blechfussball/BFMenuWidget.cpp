@@ -127,7 +127,7 @@ void UBFMenuWidget::BuildTree()
 	MakeText(ControlsPanel, TEXT("Esc: Spielmenü"), 18.f);
 	MakeText(ControlsPanel, TEXT("Gamepad: LT/RT Gas/Bremse, linker Stick lenken,"), 18.f);
 	MakeText(ControlsPanel, TEXT("A Sprung, B Boost, X Powerslide, Y Ballkamera,"), 18.f);
-	MakeText(ControlsPanel, TEXT("LB/RB Air Roll, Start Menü"), 18.f);
+	MakeText(ControlsPanel, TEXT("Rechter Stick Air Roll, Start Menü"), 18.f);
 	MakeText(ControlsPanel, TEXT("Training: R Ball, T Fahrzeug zurücksetzen"), 18.f);
 	MakeButton(ControlsPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
@@ -140,11 +140,13 @@ void UBFMenuWidget::BuildTree()
 	MakeText(SettingsPanel, TEXT("Musik"), 18.f);
 	MusicSlider = NewObject<USlider>(this); MusicSlider->SetValue(G_BFSettings.MusicVolume); SettingsPanel->AddChild(MusicSlider);
 	MakeText(SettingsPanel, TEXT("Kamera-Abstand"), 18.f);
-	CamDistSlider = NewObject<USlider>(this); CamDistSlider->SetMinValue(300.f); CamDistSlider->SetMaxValue(1000.f); CamDistSlider->SetValue(G_BFSettings.CameraDistance); SettingsPanel->AddChild(CamDistSlider);
+	CamDistSlider = NewObject<USlider>(this); CamDistSlider->SetMinValue(200.f); CamDistSlider->SetMaxValue(1000.f); CamDistSlider->SetValue(G_BFSettings.CameraDistance); SettingsPanel->AddChild(CamDistSlider);
 	MakeText(SettingsPanel, TEXT("Kamera-Höhe"), 18.f);
 	CamHeightSlider = NewObject<USlider>(this); CamHeightSlider->SetMinValue(100.f); CamHeightSlider->SetMaxValue(500.f); CamHeightSlider->SetValue(G_BFSettings.CameraHeight); SettingsPanel->AddChild(CamHeightSlider);
 	MakeText(SettingsPanel, TEXT("FOV"), 18.f);
-	FovSlider = NewObject<USlider>(this); FovSlider->SetMinValue(60.f); FovSlider->SetMaxValue(100.f); FovSlider->SetValue(G_BFSettings.CameraFov); SettingsPanel->AddChild(FovSlider);
+	FovSlider = NewObject<USlider>(this); FovSlider->SetMinValue(60.f); FovSlider->SetMaxValue(120.f); FovSlider->SetValue(G_BFSettings.CameraFov); SettingsPanel->AddChild(FovSlider);
+	MakeText(SettingsPanel, TEXT("Kamera-Winkel (+ = steiler, - = flacher)"), 18.f);
+	CamAngleSlider = NewObject<USlider>(this); CamAngleSlider->SetMinValue(-15.f); CamAngleSlider->SetMaxValue(15.f); CamAngleSlider->SetValue(G_BFSettings.CameraAngle); SettingsPanel->AddChild(CamAngleSlider);
 	MakeButton(SettingsPanel, TEXT("Stummschalten umschalten"), [this](){ G_BFSettings.bMuted = !G_BFSettings.bMuted; G_BFSettings.Save(); SetStatus(G_BFSettings.bMuted ? TEXT("Stumm") : TEXT("Ton an")); });
 	MakeButton(SettingsPanel, TEXT("Speichern und zurück"), [this]()
 	{
@@ -154,8 +156,9 @@ void UBFMenuWidget::BuildTree()
 		G_BFSettings.CameraDistance = CamDistSlider->GetValue();
 		G_BFSettings.CameraHeight = CamHeightSlider->GetValue();
 		G_BFSettings.CameraFov = FovSlider->GetValue();
+		G_BFSettings.CameraAngle = CamAngleSlider ? CamAngleSlider->GetValue() : 0.f;
 		G_BFSettings.Save();
-		if (auto* PC = PCOf(this)) { PC->CamDistance = G_BFSettings.CameraDistance; PC->CamHeight = G_BFSettings.CameraHeight; PC->CamFov = G_BFSettings.CameraFov; }
+		if (auto* PC = PCOf(this)) { PC->CamDistance = G_BFSettings.CameraDistance; PC->CamHeight = G_BFSettings.CameraHeight; PC->CamFov = G_BFSettings.CameraFov; PC->CamAngle = G_BFSettings.CameraAngle; }
 		ShowMain();
 	});
 

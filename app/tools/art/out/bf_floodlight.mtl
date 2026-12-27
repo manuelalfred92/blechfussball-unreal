@@ -1,0 +1,4 @@
+newmtl bf_floodlight
+Kd 0.45 0.48 0.52
+Ks 0.2 0.2 0.2
+illum 2

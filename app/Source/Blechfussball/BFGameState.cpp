@@ -26,6 +26,7 @@ void ABFGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABFGameState, TrainingStreak);
 	DOREPLIFETIME(ABFGameState, TrainingBestStreak);
 	DOREPLIFETIME(ABFGameState, TrainingMode);
+	DOREPLIFETIME(ABFGameState, bUseRocketSim);
 	DOREPLIFETIME(ABFGameState, bIsLobbyOpen);
 	DOREPLIFETIME(ABFGameState, bIsTraining);
 	DOREPLIFETIME(ABFGameState, bIsOfflineBots);

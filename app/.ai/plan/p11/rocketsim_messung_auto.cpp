@@ -1,0 +1,14 @@
+#include "RocketSim.h"
+#include <cstdio>
+#include <cmath>
+using namespace RocketSim;
+static Arena* Mk(float g,float mass=180,float ji=1){Arena*a=Arena::Create(GameMode::SOCCAR,ArenaConfig(),120);MutatorConfig m=a->GetMutatorConfig();m.gravity=Vec(0,0,-650*g);m.carMass=mass;m.jumpImmediateForce*=ji;m.jumpAccel*=ji;a->SetMutatorConfig(m);BallState b;b.pos=Vec(3500,-4500,93);a->ball->SetState(b);return a;}
+static Car* Put(Arena*a,float vx=0){Car*c=a->AddCar(Team::BLUE);CarState s;s.pos=Vec(-1500,0,17);s.rotMat=RotMat::GetIdentity();s.vel=Vec(vx,0,0);s.boost=100;c->SetState(s);return c;}
+static void Jump(const char*n,float g,float mass,float ji){printf("%-22s",n);
+ for(int hold:{3,24}){Arena*a=Mk(g,mass,ji);Car*c=Put(a);a->Step(60);float z0=c->GetState().pos.z,mz=0;int air=0;c->controls.jump=true;for(int i=0;i<360;i++){if(i==hold)c->controls.jump=false;a->Step(1);auto s=c->GetState();mz=fmax(mz,s.pos.z-z0);if(i>20&&s.isOnGround){air=i;break;}}printf(" %s %.0f uu/%.2f s",hold==3?"kurz":"lang",mz,air/120.f);delete a;}
+ {Arena*a=Mk(g,mass,ji);Car*c=Put(a,1000);a->Step(30);float v0=c->GetState().vel.x;c->controls.jump=true;a->Step(12);c->controls.jump=false;a->Step(6);c->controls.jump=true;c->controls.pitch=-1;float mz=0,vm=0;int land=0;for(int i=0;i<300;i++){a->Step(1);if(i==2){c->controls.jump=false;}if(i==60)c->controls.pitch=0;auto s=c->GetState();mz=fmax(mz,s.pos.z);vm=fmax(vm,s.vel.x);if(i>30&&s.isOnGround){land=i;break;}}printf(" | Flip +%.0f uu/s Hoehe %.0f Landung %.2f s",vm-v0,mz-17,land/120.f);delete a;}
+ {Arena*a=Mk(g,mass,ji);BallState b;b.pos=Vec(0,0,1000);a->ball->SetState(b);int hit=0;float up=0;for(int i=0;i<480;i++){a->Step(1);auto s=a->ball->GetState();if(!hit&&s.vel.z>0)hit=i;if(hit)up=fmax(up,s.pos.z);if(hit&&s.vel.z<0&&i>hit+20)break;}printf(" | Ball faellt aus 1000: %.2f s, springt auf %.0f\n",hit/120.f,up);delete a;}}
+int main(){Init("meshes",true);
+ Jump("RL (g 1.0)",1,180,1);Jump("Automasse 270",1,270,1);Jump("Schwerkraft 1.15",1.15f,180,1);Jump("Schwerkraft 1.3",1.3f,180,1);Jump("Sprungkraft 0.85",1,180,.85f);
+ for(float mass:{180.f,270.f})for(float g:{1.f,1.15f,1.3f})for(float st:{1.f,.85f,.7f}){if(mass>180&&(g>1||st<1))continue;for(float v:{800.f,1400.f}){Arena*a=Mk(g,mass);Car*c=Put(a,v);c->controls.throttle=v>1000?1.f:.5f;a->Step(40);c->controls.steer=st;float t90=0,w[120];for(int i=0;i<120;i++){a->Step(1);w[i]=fabs(c->GetState().angVel.z);}for(int i=0;i<120;i++)if(w[i]>=.9f*w[60]){t90=i/120.f;break;}auto s=c->GetState();float vv=s.vel.Length();printf("Masse %.0f g %.2f Lenk %.2f v0=%.0f: Drehrate(0.5s) %.2f rad/s, 90%% nach %.2f s, Radius %.0f\n",mass,g,st,v,w[60],t90,vv/w[119]);delete a;}}
+}

@@ -69,5 +69,10 @@ FBFInput BFBotAI::Think(float Dt, const FBFSim& Sim, const FSimCar& Car)
 	if (JumpCd <= 0.f && Car.Grounded && BDist < 280.f && Bd.Z > 160.f && Bd.Z < 650.f) { In.Jump = true; JumpCd = Difficulty == 0 ? 0.9f : Difficulty == 1 ? 0.6f : 0.4f; }
 	else if (JumpCd <= 0.f && !Car.Grounded && Car.CanDoubleJump && BDist < 240.f && Bd.Z > 200.f) { In.Jump = true; JumpCd = Difficulty == 0 ? 0.9f : Difficulty == 1 ? 0.6f : 0.4f; }
 	if (Difficulty == 0 && FMath::FRand() < 0.03f) In.Steer = FMath::Clamp(In.Steer + FMath::RandRange(-0.5f, 0.5f), -1.f, 1.f);
+	// Flugsteuerung spiegeln (P4): Pitch=Throttle, Yaw=Steer, Roll=AirRoll.
+	// AirRoll wird vom Bot nicht gesetzt (0), also Roll=0.
+	In.Pitch = In.Throttle;
+	In.Yaw = In.Steer;
+	In.Roll = In.AirRoll;
 	return In;
 }

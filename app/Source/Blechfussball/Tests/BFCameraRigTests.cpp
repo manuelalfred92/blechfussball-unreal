@@ -1,0 +1,653 @@
+// P11-1: Ballkamera (BFCameraRig.h) - Raster wie in der Referenz
+// .ai/plan/p11/kamera_regel.js (Funktion neu): 16:9, D=650, H=303.6, FOV=80.5,
+// Auto ueber das Feld inkl. Waende/Decke/runde Ecken, Ball ueber Boden..Decke.
+// Abnahme: Auto >= 99 %, beide >= 90 %, Abstand nie < 200. Sichtbarkeit mit
+// Toleranz 0.95 fuer das Auto wie in der Referenz, 1.0 fuer den Ball.
+// Dazu Zeitverlauf "Ball fliegt mit 1000 uu/s ueber das Auto" bei 60 und
+// 144 FPS (Gierrate <= 400 deg/s, Glaettung wie im Pawn: 1-exp(-10*dt),
+// einzeln fuer Gier/Hoehenwinkel/Abstand) sowie Randfaelle: Ball senkrecht
+// ueber dem Auto (Auto-Vorrang, Gier halten), Winkel-Wrap ueber +-180 deg,
+// stufenlose Autokamera-Klemmung. Weltfrei, nur BFCameraRig.
+#include "../BFCameraRig.h"
+#include "../BFProfile.h"
+#include "Misc/AutomationTest.h"
+
+namespace
+{
+	constexpr float TestDistance = 650.f;
+	constexpr float TestHeight = 303.6f;
+	constexpr float TestFov = 80.5f;
+	constexpr float TestAspect = 16.f / 9.f;
+
+	bool IsVisible(const BFCameraRig::FBallCameraResult& Result, const FVector& Target, float Tol)
+	{
+		FVector2D UV;
+		if (!BFCameraRig::TryProject(Result.Position, Result.YawDeg, Result.PitchDeg,
+			TestFov, TestAspect, Target, UV))
+		{
+			return false;
+		}
+		return FMath::Abs(UV.X) <= Tol && FMath::Abs(UV.Y) <= Tol;
+	}
+
+	bool IsVisibleLook(const BFCameraRig::FBallCameraResult& Result, const FVector& Target, float Tol)
+	{
+		FVector2D UV;
+		// Laufzeit: Position lokal an der Wand, Blickorientierung aber
+		// aufrecht in Welt-oben (die Wand darf nicht wie der Boden wirken).
+		if (!BFCameraRig::TryProjectLook(Result.Position, Result.LookDir, FVector::UpVector,
+			TestFov, TestAspect, Target, UV))
+		{
+			return false;
+		}
+		return FMath::Abs(UV.X) <= Tol && FMath::Abs(UV.Y) <= Tol;
+	}
+
+	float CarAngleDeg(const BFCameraRig::FBallCameraResult& Result, const FVector& Car)
+	{
+		const FVector ToCar = (Car - Result.Position).GetSafeNormal();
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Result.LookDir, ToCar), -1.f, 1.f)));
+	}
+
+	bool CheckWallTrajectory(const FVector& BallPos, const FVector& CarUp, float Fps)
+	{
+		const float Dt = 1.f / Fps;
+		BFCameraRig::FBallCameraSmoothed State;
+		FVector PrevPosition;
+		bool bFirst = true;
+		float MaxYawRate = 0.f, MaxStep = 0.f, PrevYaw = 0.f;
+		for (float X = -2000.f; X <= 2000.f + 1e-4f; X += 1000.f * Dt)
+		{
+			const FVector Car(X, BFConfig::FieldHalfWidth - 17.f, 623.7f); // P11-6: Wand bei 4710.4
+			const auto Desired = BFCameraRig::ComputeBallCamera(Car, BallPos,
+				TestDistance, TestHeight, TestFov, TestAspect, CarUp, true);
+			const bool bHold = Desired.HorizontalDist < 150.f;
+			const bool bFirstState = !State.bValid;
+			BFCameraRig::SmoothBallCamera(State, Desired, Dt, bHold);
+			const FVector Position = BFCameraRig::SmoothedCameraPosition(Desired.Focus, State);
+			if (!BFCameraRig::InsideArena(Position)) return false;
+			if (!bFirst)
+			{
+				MaxStep = FMath::Max(MaxStep, (Position - PrevPosition).Size());
+				if (!bFirstState)
+				{
+					MaxYawRate = FMath::Max(MaxYawRate,
+						FMath::Abs(BFCameraRig::WrapAngleDeg(State.YawDeg - PrevYaw)) / Dt);
+				}
+			}
+			bFirst = false;
+			PrevPosition = Position;
+			PrevYaw = State.YawDeg;
+		}
+		return MaxYawRate <= 400.f + 1e-3f && MaxStep <= 60.f;
+	}
+
+	// Ball auf gerader Bahn (1000 uu/s, Y=250, Z=500) ueber ein Auto im
+	// Freien: Gierrate des geglaetteten Zustands muss <= 400 deg/s bleiben.
+	bool CheckYawRate(float Fps)
+	{
+		const float Dt = 1.f / Fps;
+		const FVector Car(0.f, 0.f, 40.7f);
+		BFCameraRig::FBallCameraSmoothed State;
+		float PrevYaw = 0.f;
+		float MaxRate = 0.f;
+		float PrevX = -2500.f;
+		for (float X = -2500.f; X <= 2500.f; X += 1000.f * Dt)
+		{
+			const FVector Ball(X, 250.f, 500.f);
+			const auto Desired = BFCameraRig::ComputeBallCamera(Car, Ball,
+				TestDistance, TestHeight, TestFov, TestAspect);
+			const bool bHoldYaw = BFCameraRig::Hypot(Ball.X - Car.X, Ball.Y - Car.Y) < 150.f;
+			const bool bFirst = !State.bValid;
+			BFCameraRig::SmoothBallCamera(State, Desired, Dt, bHoldYaw);
+			if (!bFirst)
+			{
+				MaxRate = FMath::Max(MaxRate,
+					FMath::Abs(BFCameraRig::WrapAngleDeg(State.YawDeg - PrevYaw)) / Dt);
+			}
+			PrevYaw = State.YawDeg;
+			(void)PrevX; PrevX = X;
+		}
+		return MaxRate <= 400.f + 1e-3f;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigBallCamFraming, TEXT("Blechfussball.Camera.BallCamFraming"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFCameraRigBallCamFraming::RunTest(const FString& Parameters)
+{
+	// --- Raster wie Referenz, P11-6 horizontal mal 1.15 (inkl. der
+	// InsideArena-Raender 30/60, damit die Eckfilterung dieselbe bleibt) ---
+	int64 Total = 0, CarVisible = 0, BothVisible = 0;
+	float MinLength = FLT_MAX;
+	for (float X = -5750.f; X <= 5750.f; X += 575.f)
+		for (float Y = -4542.5f; Y <= 4542.5f; Y += 568.1f)
+			for (const float Cz : { 40.7f, 400.f, 1000.f, 1700.f })
+				for (float Bx = -5750.f; Bx <= 5750.f; Bx += 1150.f)
+					for (float By = -4485.f; By <= 4485.f; By += 1121.25f)
+						for (const float Bz : { 93.f, 400.f, 900.f, 1500.f, 1900.f })
+						{
+							const FVector Car(X, Y, Cz);
+							const FVector Ball(Bx, By, Bz);
+							if (!BFCameraRig::InsideArena(Car, 30.f * BFConfig::ArenaHorizontalScale) || !BFCameraRig::InsideArena(Ball, 60.f * BFConfig::ArenaHorizontalScale)) continue;
+							if (BFCameraRig::Hypot(X - Bx, Y - By) < 150.f) continue;
+							const auto Result = BFCameraRig::ComputeBallCamera(Car, Ball,
+								TestDistance, TestHeight, TestFov, TestAspect);
+							++Total;
+							MinLength = FMath::Min(MinLength, Result.Length);
+							const bool bCar = IsVisible(Result, Car, 0.95f);
+							const bool bBall = IsVisible(Result, Ball, 1.0f);
+							if (bCar) ++CarVisible;
+							if (bCar && bBall) ++BothVisible;
+						}
+	TestTrue(FString::Printf(TEXT("Raster deckt die Referenz ab (621480 Stellungen, erhalten %lld)"), Total), Total == (int64)621480);
+	const float CarPct = Total > 0 ? 100.f * CarVisible / (float)Total : 0.f;
+	const float BothPct = Total > 0 ? 100.f * BothVisible / (float)Total : 0.f;
+	AddInfo(FString::Printf(TEXT("Raster: Stellungen %lld, Auto %.2f %% (%lld), beide %.2f %% (%lld), kleinster Abstand %.2f"), Total, CarPct, CarVisible, BothPct, BothVisible, MinLength));
+	TestTrue(FString::Printf(TEXT("Auto im Bild >= 99 %% (%.2f %%, %lld/%lld)"), CarPct, CarVisible, Total), CarPct >= 99.f);
+	TestTrue(FString::Printf(TEXT("Auto und Ball im Bild >= 90 %% (%.2f %%, %lld/%lld)"), BothPct, BothVisible, Total), BothPct >= 90.f);
+	TestTrue(FString::Printf(TEXT("Abstand nie < 200 (Minimum %.2f)"), MinLength), MinLength >= 199.9f);
+
+	// --- Zeitverlauf: Ball 1000 uu/s ueber das Auto ---
+	TestTrue(TEXT("Gierrate <= 400 deg/s bei 60 FPS"), CheckYawRate(60.f));
+	TestTrue(TEXT("Gierrate <= 400 deg/s bei 144 FPS"), CheckYawRate(144.f));
+
+	// --- Randfall: Ball fast senkrecht ueber dem Auto ---
+	{
+		const FVector Car(0.f, 0.f, 40.7f);
+		const FVector Ball(10.f, 0.f, 1500.f);
+		const auto Result = BFCameraRig::ComputeBallCamera(Car, Ball,
+			TestDistance, TestHeight, TestFov, TestAspect);
+		TestTrue(TEXT("Senkrecht ueber dem Auto: Abstand >= 200"), Result.Length >= 199.9f);
+		TestTrue(TEXT("Senkrecht ueber dem Auto: Kamera in der Arena"), BFCameraRig::InsideArena(Result.Position));
+		TestTrue(TEXT("Senkrecht ueber dem Auto: Auto-Vorrang (Auto im Bild)"), IsVisible(Result, Car, 0.95f));
+		{
+			const FVector ToCar = (Car - Result.Position).GetSafeNormal();
+			const float CarOff = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Result.LookDir, ToCar), -1.f, 1.f)));
+			TestTrue(FString::Printf(TEXT("Senkrecht ueber dem Auto: Blickklemmung um das Auto (Winkel %.2f <= K %.2f)"), CarOff, Result.PitchClampDeg),
+				CarOff <= Result.PitchClampDeg + 0.02f);
+		}
+	}
+
+	// --- Glaettung: kurzester Winkelweg ueber +-180 deg ---
+	{
+		BFCameraRig::FBallCameraSmoothed State;
+		BFCameraRig::FBallCameraResult Desired;
+		Desired.YawDeg = 170.f; Desired.ElevationDeg = 20.f; Desired.Length = 700.f;
+		BFCameraRig::SmoothBallCamera(State, Desired, 1.f / 60.f, false);
+		Desired.YawDeg = -170.f;
+		BFCameraRig::SmoothBallCamera(State, Desired, 1.f / 60.f, false);
+		TestTrue(TEXT("Gier geht ueber 180 statt durch 0"), State.YawDeg > 170.f || State.YawDeg < -170.f);
+		TestTrue(TEXT("Gier bleibt in (-180, 180]"), State.YawDeg > -180.f && State.YawDeg <= 180.f);
+	}
+
+	// --- Gier halten bei horizontalem Ballabstand < 150 ---
+	{
+		BFCameraRig::FBallCameraSmoothed State;
+		BFCameraRig::FBallCameraResult Desired;
+		Desired.YawDeg = 30.f; Desired.ElevationDeg = 20.f; Desired.Length = 700.f;
+		BFCameraRig::SmoothBallCamera(State, Desired, 1.f / 60.f, false);
+		Desired.YawDeg = -120.f;
+		BFCameraRig::SmoothBallCamera(State, Desired, 1.f / 60.f, true);
+		TestTrue(TEXT("Gier gehalten bei < 150 uu Ballabstand"), FMath::Abs(State.YawDeg - 30.f) < 1e-4f);
+	}
+
+	// --- Autokamera: stufenlose Klemmung, Position in der Arena ---
+	{
+		const FVector Center(5750.f, 0.f, 40.f); // P11-6: 138 uu vor der Wand (5888)
+		const FVector Fwd(1.f, 0.f, 0.f);
+		const FVector Pos = BFCameraRig::ComputeCarCameraPosition(Center, Fwd,
+			TestDistance, TestHeight);
+		TestTrue(TEXT("Autokamera an der Wand: Abstand > 0"), (Pos - Center).Size() > 1.f);
+		TestTrue(TEXT("Autokamera an der Wand: Position in der Arena"), BFCameraRig::InsideArena(Pos));
+		TestTrue(TEXT("Autokamera an der Wand: Abstand <= hypot(D,H)"), (Pos - Center).Size() <= BFCameraRig::Hypot(TestDistance, TestHeight) + 1e-3f);
+		// Freies Feld: voller Abstand, kein Stufenwert.
+		const FVector Free = BFCameraRig::ComputeCarCameraPosition(FVector(0.f, 0.f, 40.f), Fwd,
+			TestDistance, TestHeight);
+		TestTrue(TEXT("Autokamera im Freien: voller Abstand"), FMath::Abs((Free - FVector(0.f, 0.f, 40.f)).Size() - BFCameraRig::Hypot(TestDistance, TestHeight)) < 1e-3f);
+		// Stufenlosigkeit: 1-Grad-Schritte an der Wand (Zentrum 5635) aendern
+		// den Abstand nur stetig (bis ca. 40 uu/Grad an der Klemmgrenze,
+		// aber nie sprunghaft wie die alten Stufen {1, .75, .55, .35, .18, 0}).
+		float MaxStep = 0.f;
+		const FVector NearWall(5635.f, 0.f, 40.f);
+		for (float A = 0.f; A < 360.f; A += 1.f)
+		{
+			const FVector P0 = BFCameraRig::ComputeCarCameraPosition(NearWall,
+				FVector(FMath::Cos(FMath::DegreesToRadians(A)), FMath::Sin(FMath::DegreesToRadians(A)), 0.f), TestDistance, TestHeight);
+			const FVector P1 = BFCameraRig::ComputeCarCameraPosition(NearWall,
+				FVector(FMath::Cos(FMath::DegreesToRadians(A + 1.f)), FMath::Sin(FMath::DegreesToRadians(A + 1.f)), 0.f), TestDistance, TestHeight);
+			MaxStep = FMath::Max(MaxStep, FMath::Abs((P0 - NearWall).Size() - (P1 - NearWall).Size()));
+		}
+		TestTrue(FString::Printf(TEXT("Autokamera stufenlos (max. Abstandsprung pro Grad %.2f uu)"), MaxStep), MaxStep < 80.f);
+	}
+
+	// --- Runde Ecken / Innenraum ---
+	TestTrue(TEXT("Ecke (5865, 4600) ausserhalb (runder Bogen, P11-6)"), !BFCameraRig::InsideArena(FVector(5865.f, 4600.f, 100.f)));
+	TestTrue(TEXT("Innenpunkt (5520, 4025) innerhalb (P11-6)"), BFCameraRig::InsideArena(FVector(5520.f, 4025.f, 100.f)));
+	TestTrue(TEXT("Ueber der Decke ausserhalb (FieldHeight)"), !BFCameraRig::InsideArena(FVector(0.f, 0.f, BFConfig::FieldHeight)));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigWallCamera, TEXT("Blechfussball.Camera.WallCamera"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFCameraRigWallCamera::RunTest(const FString& Parameters)
+{
+	const float VerticalHalfDeg = FMath::RadiansToDegrees(BFCameraRig::VerticalHalfFovRad(TestFov, TestAspect));
+	const float HalfTol = VerticalHalfDeg + 2.f; // kleine Toleranz ueber dem Halbwinkel
+	struct FCase { const char* Name; FVector Car; FVector CarUp; };
+	const FCase Cases[] = {
+		{ "Wand Y=4693.4 Z=623.7", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f), FVector(0.f, -1.f, 0.f) },
+		{ "Wand Y=4693.4 Z=1500", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 1500.f), FVector(0.f, -1.f, 0.f) },
+		{ "Decke (FieldHeight-41)", FVector(0.f, 0.f, BFConfig::FieldHeight - 41.f), FVector(0.f, 0.f, -1.f) },
+	};
+	const FVector Balls[] = {
+		FVector(0.f, 0.f, 93.f), FVector(1500.f, 0.f, 1500.f), FVector(0.f, 4025.f, 93.f)
+	};
+	for (const auto& Case : Cases)
+	{
+		for (const FVector& Ball : Balls)
+		{
+			const auto Result = BFCameraRig::ComputeBallCamera(Case.Car, Ball,
+				TestDistance, TestHeight, TestFov, TestAspect, Case.CarUp, true);
+			const float Angle = CarAngleDeg(Result, Case.Car);
+			const bool bBehind = FVector::DotProduct(Case.Car - Result.Position, Result.LookDir) <= 0.f;
+			AddInfo(FString::Printf(TEXT("Ball=(%.0f,%.0f,%.0f): Abstand=%.1f Winkel=%.1f (Halbwinkel %.2f) hinter=%d"),
+				Ball.X, Ball.Y, Ball.Z, Result.Length, Angle, VerticalHalfDeg, bBehind ? 1 : 0));
+			const FString Label = FString(Case.Name);
+			TestTrue(Label + TEXT(": Position in der Arena"), BFCameraRig::InsideArena(Result.Position));
+			TestTrue(Label + TEXT(": Abstand >= 200"), Result.Length >= 199.9f);
+			TestTrue(Label + TEXT(": Auto im Bild (Winkel <= Halbwinkel+Toleranz)"), Angle <= HalfTol);
+			TestTrue(Label + TEXT(": Auto sichtbar (TryProjectLook)"), IsVisibleLook(Result, Case.Car, 1.02f));
+			TestTrue(Label + TEXT(": Auto nicht hinter der Kamera"), !bBehind);
+			// Invariante der vektorellen Klemmung: Winkel Blick->Auto <= K.
+			const FVector ToCar = (Case.Car - Result.Position).GetSafeNormal();
+			TestTrue(Label + TEXT(": Blick geklemmt (Winkel zum Auto <= K)"),
+				FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Result.LookDir, ToCar), -1.f, 1.f))) <= Result.PitchClampDeg + 0.02f);
+		}
+	}
+
+	// --- Weiche Hochachse ---
+	TestTrue(TEXT("EffectiveUp: flach == Welt-Hochachse"), BFCameraRig::EffectiveUp(FVector::UpVector, true).Equals(FVector::UpVector, 1e-5f));
+	TestTrue(TEXT("EffectiveUp: Wand im Bodenkontakt == Fahrzeug-Up"), BFCameraRig::EffectiveUp(FVector(0.f, -1.f, 0.f), true).Equals(FVector(0.f, -1.f, 0.f), 1e-5f));
+	TestTrue(TEXT("EffectiveUp: Decke im Bodenkontakt == Fahrzeug-Up"), BFCameraRig::EffectiveUp(FVector(0.f, 0.f, -1.f), true).Equals(FVector(0.f, 0.f, -1.f), 1e-5f));
+	TestTrue(TEXT("EffectiveUp: in der Luft Welt-Hochachse (kein Mitkippen)"), BFCameraRig::EffectiveUp(FVector(0.f, -1.f, 0.f), false).Equals(FVector::UpVector, 1e-5f));
+
+	// --- Autokamera an Wand und Decke: kein Abstand 0, Position innen ---
+	{
+		const FVector WallPos = BFCameraRig::ComputeCarCameraPosition(FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f),
+			FVector(1.f, 0.f, 0.f), TestDistance, TestHeight, FVector(0.f, -1.f, 0.f), true);
+		TestTrue(TEXT("Autokamera Wand: Position in der Arena"), BFCameraRig::InsideArena(WallPos));
+		TestTrue(TEXT("Autokamera Wand: Abstand > 1 (kein Abstand 0)"), (WallPos - FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f)).Size() > 1.f);
+		// Abstand vom geklemmten Zentrum (Auto liegt 3 uu ueber dem Rand M).
+		TestTrue(TEXT("Autokamera Wand: Abstand <= hypot(D,H)"), (WallPos - BFCameraRig::ClampToInterior(FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f))).Size() <= BFCameraRig::Hypot(TestDistance, TestHeight) + 1e-3f);
+		const FVector WallParallel = BFCameraRig::ComputeCarCameraPosition(FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f),
+			FVector(0.f, -1.f, 0.f), TestDistance, TestHeight, FVector(0.f, -1.f, 0.f), true);
+		TestTrue(TEXT("Autokamera Wand (Fahrt parallel zu U): Position in der Arena"), BFCameraRig::InsideArena(WallParallel));
+		TestTrue(TEXT("Autokamera Wand (Fahrt parallel zu U): Abstand > 1"), (WallParallel - FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f)).Size() > 1.f);
+		const auto Ceiling = BFCameraRig::ComputeCarCamera(FVector(0.f, 0.f, BFConfig::FieldHeight - 41.f),
+			FVector(1.f, 0.f, 0.f), TestDistance, TestHeight, FVector(0.f, 0.f, -1.f), true);
+		TestTrue(TEXT("Autokamera Decke: Position in der Arena"), BFCameraRig::InsideArena(Ceiling.Position));
+		TestTrue(TEXT("Autokamera Decke: Abstand > 1"), Ceiling.Length > 1.f);
+		TestTrue(TEXT("Autokamera Decke: Blickziel entlang U unter dem Auto"), Ceiling.LookTarget.Z < BFConfig::FieldHeight - 41.f);
+	}
+
+	// --- Verlauf entlang der Wand: keine Sprünge, alle Positionen innen ---
+	TestTrue(TEXT("Wand-Verlauf Ball Mitte: Gierrate <= 400 deg/s, Schritte <= 60 uu, innen"),
+		CheckWallTrajectory(FVector(0.f, 0.f, 93.f), FVector(0.f, -1.f, 0.f), 60.f));
+	TestTrue(TEXT("Wand-Verlauf Ball hoch: Gierrate <= 400 deg/s, Schritte <= 60 uu, innen"),
+		CheckWallTrajectory(FVector(1500.f, 0.f, 1500.f), FVector(0.f, -1.f, 0.f), 60.f));
+
+	// --- Fokus ausserhalb (Auto ueber der Decke): geklemmt, innen, Abstand > 0 ---
+	{
+		const auto Result = BFCameraRig::ComputeBallCamera(FVector(0.f, 0.f, 2100.f), FVector(0.f, 0.f, 93.f),
+			TestDistance, TestHeight, TestFov, TestAspect, FVector(0.f, 0.f, -1.f), true);
+		TestTrue(TEXT("Fokus ausserhalb: Position in der Arena"), BFCameraRig::InsideArena(Result.Position));
+		TestTrue(TEXT("Fokus ausserhalb: Abstand > 0"), Result.Length > 1.f);
+		TestTrue(TEXT("Fokus ausserhalb: Fokus in der Arena"), BFCameraRig::InsideArena(Result.Focus));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigGoalCamera, TEXT("Blechfussball.Camera.GoalCamera"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFCameraRigGoalCamera::RunTest(const FString& Parameters)
+{
+	const float VerticalHalfDeg = FMath::RadiansToDegrees(BFCameraRig::VerticalHalfFovRad(TestFov, TestAspect));
+	const float HalfTol = VerticalHalfDeg + 2.f;
+	const float FL = BFConfig::FieldHalfLength, GW = BFConfig::GoalHalfWidth, GD = BFConfig::GoalDepth, GH = BFConfig::GoalHeight;
+
+	// --- Torraum zaehlt zum erlaubten Kamerabereich, Grenzen bleiben ---
+	TestTrue(TEXT("Torraum innen (X=FL+300)"), BFCameraRig::InsideArena(FVector(FL + 300.f, 0.f, 100.f)));
+	TestTrue(TEXT("Torraum negativ (X=-(FL+300))"), BFCameraRig::InsideArena(FVector(-(FL + 300.f), 0.f, 100.f)));
+	TestTrue(TEXT("Hinter der Torrueckwand aussen"), !BFCameraRig::InsideArena(FVector(FL + GD, 0.f, 100.f)));
+	TestTrue(TEXT("Neben der Toroeffnung aussen"), !BFCameraRig::InsideArena(FVector(FL + 100.f, GW + 100.f, 100.f)));
+	TestTrue(TEXT("Ueber dem Tor aussen"), !BFCameraRig::InsideArena(FVector(FL + 100.f, 0.f, GH + 100.f)));
+	TestTrue(TEXT("Torraum Rand: 20 uu vor der Rueckwand innen"), BFCameraRig::InsideArena(FVector(FL + GD - 20.f, 0.f, 100.f)));
+	TestTrue(TEXT("Torraum Rand: 20 uu unter dem Querbalken innen"), BFCameraRig::InsideArena(FVector(FL + 100.f, 0.f, GH - 20.f)));
+	TestTrue(TEXT("ClampToInterior: Auto im Tor bleibt im Tor"),
+		BFCameraRig::ClampToInterior(FVector(FL + 500.f, 100.f, 60.f)).Equals(FVector(FL + 500.f, 100.f, 60.f), 1e-3f));
+
+	// --- Auto im Tor, Ball auf dem Feld / hoch / im Tor ---
+	const float GoalXOffsets[] = { 50.f, 100.f, 250.f, 400.f, 600.f, 800.f };
+	const float GoalYs[] = { 0.f, 345.f, -345.f, 690.f, -920.f }; // P11-6: Basis mal 1.15, innerhalb +-GoalHalfWidth (1026.66825)
+	const float GoalZs[] = { 40.7f, 250.f, 500.f };
+	int32 Cases = 0;
+	float MinLength = FLT_MAX;
+	float MaxCarAngle = 0.f;
+	FString FirstBad;
+	for (const float Side : { 1.f, -1.f })
+	{
+		for (const float OffX : GoalXOffsets)
+		{
+			for (const float Y : GoalYs)
+			{
+				for (const float Z : GoalZs)
+				{
+					const FVector Car(Side * (FL + OffX), Y, Z);
+					const FVector Balls[] = {
+						FVector(0.f, 0.f, 93.f),
+						FVector(Side * (FL - 1200.f), 0.f, 93.f),
+						FVector(0.f, 0.f, 1500.f),
+						FVector(Side * (FL + 200.f), 0.f, 93.f),
+					};
+					for (const FVector& Ball : Balls)
+					{
+						const auto Result = BFCameraRig::ComputeBallCamera(Car, Ball,
+							TestDistance, TestHeight, TestFov, TestAspect, FVector::UpVector, true);
+						const float Angle = CarAngleDeg(Result, Car);
+						const bool bBehind = FVector::DotProduct(Car - Result.Position, Result.LookDir) <= 0.f;
+						++Cases;
+						MinLength = FMath::Min(MinLength, Result.Length);
+						MaxCarAngle = FMath::Max(MaxCarAngle, Angle);
+						const bool bOk = BFCameraRig::InsideArena(Result.Position) && Result.Length >= 199.9f
+							&& Angle <= HalfTol && !bBehind && IsVisibleLook(Result, Car, 1.02f);
+						if (!bOk && FirstBad.IsEmpty())
+						{
+							FirstBad = FString::Printf(TEXT("Auto=(%.0f,%.0f,%.0f) Ball=(%.0f,%.0f,%.0f): Pos=(%.0f,%.0f,%.0f) innen=%d Abstand=%.1f Winkel=%.1f hinter=%d"),
+								Car.X, Car.Y, Car.Z, Ball.X, Ball.Y, Ball.Z, Result.Position.X, Result.Position.Y, Result.Position.Z,
+								BFCameraRig::InsideArena(Result.Position) ? 1 : 0, Result.Length, Angle, bBehind ? 1 : 0);
+						}
+					}
+				}
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Torfaelle: %d, kleinster Abstand %.1f, groesster Auto-Winkel %.1f (Halbwinkel %.2f)"), Cases, MinLength, MaxCarAngle, VerticalHalfDeg));
+	TestEqual(TEXT("Torfaelle Anzahl (2 Seiten x 6 X x 5 Y x 3 Z x 4 Baelle)"), Cases, 720);
+	TestTrue(TEXT("Alle Torfaelle: Position in der Arena, Abstand >= 200, Auto sichtbar, nicht hinter der Kamera") + (FirstBad.IsEmpty() ? FString() : TEXT(" - erster Fehler: ") + FirstBad),
+		FirstBad.IsEmpty());
+
+	// --- Autokamera im Tor: kein Abstand 0, Position in der Arena ---
+	for (const float Side : { 1.f, -1.f })
+	{
+		for (const float OffX : { 80.f, 400.f, 800.f })
+		{
+			for (const float DirX : { -1.f, 1.f })
+			{
+				const FVector Car(Side * (FL + OffX), 0.f, 40.7f);
+				const auto Result = BFCameraRig::ComputeCarCamera(Car, FVector(DirX, 0.f, 0.f),
+					TestDistance, TestHeight, FVector::UpVector, true);
+				TestTrue(FString::Printf(TEXT("Autokamera Tor X=%.0f DirX=%.0f: Position in der Arena"), Car.X, DirX),
+					BFCameraRig::InsideArena(Result.Position));
+				TestTrue(FString::Printf(TEXT("Autokamera Tor X=%.0f DirX=%.0f: Abstand > 1"), Car.X, DirX), Result.Length > 1.f);
+			}
+		}
+	}
+
+	// --- Zufahrt ins Tor (60 FPS, Glaettung): Position bleibt innen, Auto sichtbar ---
+	{
+		const float Dt = 1.f / 60.f;
+		BFCameraRig::FBallCameraSmoothed State;
+		bool bOk = true, bFirst = true;
+		FString FirstBadApproach;
+		for (float X = 5520.f; X <= 6790.f + 1e-3f; X += 1000.f * Dt) // P11-6: mal 1.15
+		{
+			const FVector Car(X, 0.f, 40.7f);
+			const FVector Ball(0.f, 0.f, 93.f);
+			const auto Desired = BFCameraRig::ComputeBallCamera(Car, Ball,
+				TestDistance, TestHeight, TestFov, TestAspect, FVector::UpVector, true);
+			BFCameraRig::SmoothBallCamera(State, Desired, Dt, Desired.HorizontalDist < 150.f);
+			const FVector Position = BFCameraRig::SmoothedCameraPosition(Desired.Focus, State);
+			const FVector Look = BFCameraRig::ComputeClampedLookDirection(Position, Car, Ball,
+				TestFov, TestAspect);
+			const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+				FVector::DotProduct(Look, (Car - Position).GetSafeNormal()), -1.f, 1.f)));
+			const bool bBehind = FVector::DotProduct(Car - Position, Look) <= 0.f;
+			FVector2D UV;
+			const bool bVisible = BFCameraRig::TryProjectLook(Position, Look, FVector::UpVector,
+				TestFov, TestAspect, Car, UV) && FMath::Abs(UV.X) <= 1.02f && FMath::Abs(UV.Y) <= 1.02f;
+			if (!BFCameraRig::InsideArena(Position) || Angle > HalfTol || bBehind || !bVisible)
+			{
+				bOk = false;
+				if (FirstBadApproach.IsEmpty())
+					FirstBadApproach = FString::Printf(TEXT("X=%.0f Pos=(%.0f,%.0f,%.0f) innen=%d Winkel=%.1f hinter=%d sichtbar=%d"),
+						X, Position.X, Position.Y, Position.Z, BFCameraRig::InsideArena(Position) ? 1 : 0, Angle, bBehind ? 1 : 0, bVisible ? 1 : 0);
+			}
+			bFirst = false;
+		}
+		TestTrue(TEXT("Zufahrt ins Tor (60 FPS): Position innen, Auto sichtbar") + (FirstBadApproach.IsEmpty() ? FString() : TEXT(" - erster Fehler: ") + FirstBadApproach), bOk);
+		(void)bFirst;
+	}
+
+	// --- Puffer: Feldpunkte verhalten sich unveraendert (Stichprobe) ---
+	TestTrue(TEXT("Feldpunkt (0,0,40.7) weiterhin innen"), BFCameraRig::InsideArena(FVector(0.f, 0.f, 40.7f)));
+	TestTrue(TEXT("Feldpunkt (5520,4025,100) weiterhin innen (P11-6)"), BFCameraRig::InsideArena(FVector(5520.f, 4025.f, 100.f)));
+
+	return true;
+}
+
+// P12: rl_nah-Kamera (270/110/110 aus GetBFPhysicsProfileData()) - gleiches
+// Raster wie Camera.BallCamFraming, dazu Wand- und Torfaelle wie
+// WallCamera/GoalCamera, aber mit der RL-Kamera.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigRLCameraFraming, TEXT("Blechfussball.Camera.RLCameraFraming"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFCameraRigRLCameraFraming::RunTest(const FString& Parameters)
+{
+	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
+	const FBFPhysicsProfileData& PD = GetBFPhysicsProfileData();
+	const float RLDist = PD.CameraDistance, RLHeight = PD.CameraHeight, RLFov = PD.CameraFov;
+	const float Aspect = 16.f / 9.f;
+	auto IsVisibleRL = [RLFov, Aspect](const BFCameraRig::FBallCameraResult& Result, const FVector& Target, float Tol)
+	{
+		FVector2D UV;
+		if (!BFCameraRig::TryProject(Result.Position, Result.YawDeg, Result.PitchDeg, RLFov, Aspect, Target, UV)) return false;
+		return FMath::Abs(UV.X) <= Tol && FMath::Abs(UV.Y) <= Tol;
+	};
+
+	// --- Raster exakt wie BallCamFraming ---
+	int64 Total = 0, CarVisible = 0, BothVisible = 0;
+	float MinLength = FLT_MAX;
+	for (float X = -5750.f; X <= 5750.f; X += 575.f)
+		for (float Y = -4542.5f; Y <= 4542.5f; Y += 568.1f)
+			for (const float Cz : { 40.7f, 400.f, 1000.f, 1700.f })
+				for (float Bx = -5750.f; Bx <= 5750.f; Bx += 1150.f)
+					for (float By = -4485.f; By <= 4485.f; By += 1121.25f)
+						for (const float Bz : { 93.f, 400.f, 900.f, 1500.f, 1900.f })
+						{
+							const FVector Car(X, Y, Cz);
+							const FVector Ball(Bx, By, Bz);
+							if (!BFCameraRig::InsideArena(Car, 30.f * BFConfig::ArenaHorizontalScale) || !BFCameraRig::InsideArena(Ball, 60.f * BFConfig::ArenaHorizontalScale)) continue;
+							if (BFCameraRig::Hypot(X - Bx, Y - By) < 150.f) continue;
+							const auto Result = BFCameraRig::ComputeBallCamera(Car, Ball, RLDist, RLHeight, RLFov, Aspect);
+							++Total;
+							MinLength = FMath::Min(MinLength, Result.Length);
+							const bool bCar = IsVisibleRL(Result, Car, 0.95f);
+							const bool bBall = IsVisibleRL(Result, Ball, 1.0f);
+							if (bCar) ++CarVisible;
+							if (bCar && bBall) ++BothVisible;
+						}
+	TestTrue(FString::Printf(TEXT("RL-Raster deckt die Referenz ab (621480 Stellungen, erhalten %lld)"), Total), Total == (int64)621480);
+	const float CarPct = Total > 0 ? 100.f * CarVisible / (float)Total : 0.f;
+	const float BothPct = Total > 0 ? 100.f * BothVisible / (float)Total : 0.f;
+	AddInfo(FString::Printf(TEXT("RL-Raster: Stellungen %lld, Auto %.2f %% (%lld), beide %.2f %% (%lld), kleinster Abstand %.2f"), Total, CarPct, CarVisible, BothPct, BothVisible, MinLength));
+	TestTrue(FString::Printf(TEXT("RL: Auto im Bild >= 99 %% (%.2f %%, %lld/%lld)"), CarPct, CarVisible, Total), CarPct >= 99.f);
+	TestTrue(FString::Printf(TEXT("RL: Auto und Ball im Bild >= 90 %% (%.2f %%, %lld/%lld)"), BothPct, BothVisible, Total), BothPct >= 90.f);
+	TestTrue(FString::Printf(TEXT("RL: Abstand nie < 200 (Minimum %.2f)"), MinLength), MinLength >= 199.9f);
+
+	// --- Wandfaelle wie WallCamera, mit RL-Kamera ---
+	{
+		const float VerticalHalfDeg = FMath::RadiansToDegrees(BFCameraRig::VerticalHalfFovRad(RLFov, Aspect));
+		struct FCase { const char* Name; FVector Car; FVector CarUp; };
+		const FCase Cases[] = {
+			{ "Wand Y=4693.4 Z=623.7", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f), FVector(0.f, -1.f, 0.f) },
+			{ "Wand Y=4693.4 Z=1500", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 1500.f), FVector(0.f, -1.f, 0.f) },
+			{ "Decke (FieldHeight-41)", FVector(0.f, 0.f, BFConfig::FieldHeight - 41.f), FVector(0.f, 0.f, -1.f) },
+		};
+		const FVector Balls[] = {
+			FVector(0.f, 0.f, 93.f), FVector(1500.f, 0.f, 1500.f), FVector(0.f, 4025.f, 93.f)
+		};
+		for (const auto& Case : Cases)
+		{
+			for (const FVector& Ball : Balls)
+			{
+				const auto Result = BFCameraRig::ComputeBallCamera(Case.Car, Ball, RLDist, RLHeight, RLFov, Aspect, Case.CarUp, true);
+				AddInfo(FString::Printf(TEXT("RL %s Ball=(%.0f,%.0f,%.0f): Abstand=%.1f Pos-Abstand zum Auto=%.1f innen=%d"), *FString(Case.Name), Ball.X, Ball.Y, Ball.Z, Result.Length, (Result.Position - Case.Car).Size(), BFCameraRig::InsideArena(Result.Position) ? 1 : 0));
+				const FString Label = FString(Case.Name);
+				TestTrue(Label + TEXT(": RL Position in der Arena"), BFCameraRig::InsideArena(Result.Position));
+				TestTrue(Label + TEXT(": RL Kamera nicht im Auto (Abstand > 80)"), (Result.Position - Case.Car).Size() > 80.f);
+				TestTrue(Label + TEXT(": RL Abstand >= 200"), Result.Length >= 199.9f);
+				(void)VerticalHalfDeg;
+			}
+		}
+	}
+
+	// --- Torfaelle wie GoalCamera, mit RL-Kamera ---
+	{
+		const float FL = BFConfig::FieldHalfLength;
+		const float GoalXOffsets[] = { 50.f, 100.f, 250.f, 400.f, 600.f, 800.f };
+		const float GoalYs[] = { 0.f, 345.f, -345.f, 690.f, -920.f };
+		const float GoalZs[] = { 40.7f, 250.f, 500.f };
+		int32 Cases = 0;
+		float MinLengthGoal = FLT_MAX;
+		FString FirstBad;
+		for (const float Side : { 1.f, -1.f })
+		{
+			for (const float OffX : GoalXOffsets)
+			{
+				for (const float Y : GoalYs)
+				{
+					for (const float Z : GoalZs)
+					{
+						const FVector Car(Side * (FL + OffX), Y, Z);
+						const FVector Balls[] = {
+							FVector(0.f, 0.f, 93.f),
+							FVector(Side * (FL - 1200.f), 0.f, 93.f),
+							FVector(0.f, 0.f, 1500.f),
+							FVector(Side * (FL + 200.f), 0.f, 93.f),
+						};
+						for (const FVector& Ball : Balls)
+						{
+							const auto Result = BFCameraRig::ComputeBallCamera(Car, Ball, RLDist, RLHeight, RLFov, Aspect, FVector::UpVector, true);
+							++Cases;
+							MinLengthGoal = FMath::Min(MinLengthGoal, Result.Length);
+							const bool bOk = BFCameraRig::InsideArena(Result.Position) && Result.Length >= 199.9f && (Result.Position - Car).Size() > 80.f;
+							if (!bOk && FirstBad.IsEmpty())
+							{
+								FirstBad = FString::Printf(TEXT("Auto=(%.0f,%.0f,%.0f) Ball=(%.0f,%.0f,%.0f): Pos=(%.0f,%.0f,%.0f) innen=%d Abstand=%.1f Pos-Abstand=%.1f"),
+									Car.X, Car.Y, Car.Z, Ball.X, Ball.Y, Ball.Z, Result.Position.X, Result.Position.Y, Result.Position.Z,
+									BFCameraRig::InsideArena(Result.Position) ? 1 : 0, Result.Length, (Result.Position - Car).Size());
+							}
+						}
+					}
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("RL Torfaelle: %d, kleinster Abstand %.1f"), Cases, MinLengthGoal));
+		TestEqual(TEXT("RL Torfaelle Anzahl (2 Seiten x 6 X x 5 Y x 3 Z x 4 Baelle)"), Cases, 720);
+		TestTrue(TEXT("RL Torfaelle: Position in der Arena, Abstand >= 200, Kamera nicht im Auto") + (FirstBad.IsEmpty() ? FString() : TEXT(" - erster Fehler: ") + FirstBad), FirstBad.IsEmpty());
+	}
+
+	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
+	return true;
+}
+
+// P12-Nachtrag Kamerawinkel: CameraAngle (Grad; + = steiler nach unten,
+// - = flacher) neigt den Blick von Auto- und Ballkamera, die Kameraposition
+// bleibt unveraendert, das Auto bleibt bei +-15 Grad sichtbar. 0 = exakt
+// bisheriges Verhalten.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigAngleSetting, TEXT("Blechfussball.Camera.AngleSetting"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFCameraRigAngleSetting::RunTest(const FString& Parameters)
+{
+	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
+	const FBFPhysicsProfileData& PD = GetBFPhysicsProfileData();
+	const float D = PD.CameraDistance, H = PD.CameraHeight, Fov = PD.CameraFov;
+	const float Aspect = 16.f / 9.f;
+	auto PitchOf = [](const FVector& Dir) { return FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Dir.Z, -1.f, 1.f))); };
+
+	// --- Autokamera ---
+	const FVector Center(0.f, 0.f, 28.5f);
+	const FVector Fwd(1.f, 0.f, 0.f);
+	const auto Car0 = BFCameraRig::ComputeCarCamera(Center, Fwd, D, H, FVector::UpVector, true);
+	const auto CarPos = BFCameraRig::ComputeCarCamera(Center, Fwd, D, H, FVector::UpVector, true, 10.f);
+	const auto CarNeg = BFCameraRig::ComputeCarCamera(Center, Fwd, D, H, FVector::UpVector, true, -10.f);
+	const FVector Dir0 = (Car0.LookTarget - Car0.Position).GetSafeNormal();
+	const FVector DirP = (CarPos.LookTarget - CarPos.Position).GetSafeNormal();
+	const FVector DirN = (CarNeg.LookTarget - CarNeg.Position).GetSafeNormal();
+	TestTrue(TEXT("Autokamera: Winkel 0 unveraendert (LookTarget = Center+Fwd*150+Up*40)"),
+		(Car0.LookTarget - (Center + Fwd * 150.f + FVector(0.f, 0.f, 40.f))).Size() < 1e-3f);
+	TestTrue(FString::Printf(TEXT("Autokamera: +10 Grad blickt ~10 Grad steiler nach unten (%.2f)"), PitchOf(Dir0) - PitchOf(DirP)),
+		FMath::Abs((PitchOf(Dir0) - PitchOf(DirP)) - 10.f) < 0.1f);
+	TestTrue(FString::Printf(TEXT("Autokamera: -10 Grad blickt ~10 Grad flacher (%.2f)"), PitchOf(DirN) - PitchOf(Dir0)),
+		FMath::Abs((PitchOf(DirN) - PitchOf(Dir0)) - 10.f) < 0.1f);
+	TestTrue(TEXT("Autokamera: Position bleibt beim Winkel"),
+		(CarPos.Position - Car0.Position).Size() < 1e-4f && (CarNeg.Position - Car0.Position).Size() < 1e-4f);
+	auto ProjectCarY = [&](const BFCameraRig::FCarCameraResult& R)
+	{
+		FVector2D UV;
+		const FVector Look = (R.LookTarget - R.Position).GetSafeNormal();
+		if (!BFCameraRig::TryProjectLook(R.Position, Look, FVector::UpVector, Fov, Aspect, Center, UV)) return -99.f;
+		return (float)UV.Y;
+	};
+	const float Y0 = ProjectCarY(Car0), YPos = ProjectCarY(CarPos), YNeg = ProjectCarY(CarNeg);
+	TestTrue(FString::Printf(TEXT("Autokamera: +10 hebt das Auto im Bild (UV %.3f -> %.3f)"), Y0, YPos), YPos > Y0 + 0.05f);
+	TestTrue(FString::Printf(TEXT("Autokamera: -10 senkt das Auto im Bild (UV %.3f -> %.3f)"), Y0, YNeg), YNeg < Y0 - 0.05f);
+
+	for (float Angle : { -15.f, -10.f, 0.f, 10.f, 15.f })
+	{
+		const auto R = BFCameraRig::ComputeCarCamera(Center, Fwd, D, H, FVector::UpVector, true, Angle);
+		FVector2D UV;
+		const FVector Look = (R.LookTarget - R.Position).GetSafeNormal();
+		const bool bOk = BFCameraRig::TryProjectLook(R.Position, Look, FVector::UpVector, Fov, Aspect, Center, UV);
+		TestTrue(FString::Printf(TEXT("Autokamera %.0f Grad: Auto sichtbar (UV %.2f/%.2f)"), Angle, UV.X, UV.Y),
+			bOk && FMath::Abs(UV.X) <= 1.f && FMath::Abs(UV.Y) <= 1.f);
+	}
+
+	// --- Ballkamera ---
+	const FVector Ball(1500.f, 0.f, 400.f);
+	const auto B0 = BFCameraRig::ComputeBallCamera(Center, Ball, D, H, Fov, Aspect);
+	const auto BP = BFCameraRig::ComputeBallCamera(Center, Ball, D, H, Fov, Aspect, FVector::UpVector, true, 10.f);
+	const auto BN = BFCameraRig::ComputeBallCamera(Center, Ball, D, H, Fov, Aspect, FVector::UpVector, true, -10.f);
+	TestTrue(TEXT("Ballkamera: Position bleibt beim Winkel"),
+		(BP.Position - B0.Position).Size() < 1e-3f && (BN.Position - B0.Position).Size() < 1e-3f);
+	TestTrue(FString::Printf(TEXT("Ballkamera: +10 blickt steiler nach unten (%.2f -> %.2f)"), PitchOf(B0.LookDir), PitchOf(BP.LookDir)),
+		PitchOf(BP.LookDir) < PitchOf(B0.LookDir) - 3.f);
+	TestTrue(FString::Printf(TEXT("Ballkamera: -10 blickt flacher (%.2f -> %.2f)"), PitchOf(B0.LookDir), PitchOf(BN.LookDir)),
+		PitchOf(BN.LookDir) > PitchOf(B0.LookDir) + 3.f);
+
+	for (float Angle : { -15.f, -10.f, 0.f, 10.f, 15.f })
+	{
+		const auto R = BFCameraRig::ComputeBallCamera(Center, Ball, D, H, Fov, Aspect, FVector::UpVector, true, Angle);
+		FVector2D UV;
+		const bool bOk = BFCameraRig::TryProjectLook(R.Position, R.LookDir, FVector::UpVector, Fov, Aspect, Center, UV);
+		TestTrue(FString::Printf(TEXT("Ballkamera %.0f Grad: Auto sichtbar (UV %.2f/%.2f)"), Angle, UV.X, UV.Y),
+			bOk && FMath::Abs(UV.X) <= 1.02f && FMath::Abs(UV.Y) <= 1.02f);
+	}
+
+	// --- Wandfall: Kameraposition und Abstand bleiben beim Winkel unveraendert ---
+	{
+		const FVector WallCar(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f);
+		const FVector WallUp(0.f, -1.f, 0.f);
+		const FVector WallBall(0.f, 0.f, 93.f);
+		const auto W0 = BFCameraRig::ComputeBallCamera(WallCar, WallBall, D, H, Fov, Aspect, WallUp, true);
+		const auto WP = BFCameraRig::ComputeBallCamera(WallCar, WallBall, D, H, Fov, Aspect, WallUp, true, 10.f);
+		TestTrue(TEXT("Ballkamera Wand: Position unabhaengig vom Winkel"), (WP.Position - W0.Position).Size() < 1e-3f);
+		TestTrue(TEXT("Ballkamera Wand: Position in der Arena"), BFCameraRig::InsideArena(WP.Position));
+		TestTrue(TEXT("Ballkamera Wand: Abstand >= 200"), WP.Length >= 199.9f);
+	}
+
+	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
+	return true;
+}

@@ -1,4 +1,4 @@
-# NetTest: Host + Client in getrennten Prozessen, Verbindung ueber 127.0.0.1 / UDP.
+﻿# NetTest: Host + Client in getrennten Prozessen, Verbindung ueber 127.0.0.1 / UDP.
 # Voraussetzung: Editor-DLL gebaut (UnrealEditor-Cmd.exe mit -game).
 param(
     [int]$Port = 7778,
@@ -64,10 +64,102 @@ $exited = $clientProc.WaitForExit(300000)
 if (-not $exited) { Stop-Tree $clientProc; Write-Host "NETTEST FAIL: Client liess sich nicht beenden (Timeout)." ; Stop-Tree $hostProc; exit 1 }
 
 Start-Sleep -Seconds 3   # Host soll noch eine Meldung mit Client im Lobby-Zaehler schreiben
+
+$ok = $true
+# --- Phase 2 (P7a-8): Client mit alter ProtocolVersion muss abgelehnt werden ---
+$rejectLog = Join-Path $OutDir "client-reject.log"
+Remove-Item $rejectLog -ErrorAction SilentlyContinue
+$rejectProc = Start-Process -PassThru -NoNewWindow -FilePath $Editor -ArgumentList @(
+    "`"$Proj`"", "-game", "-autojoin", "-AutoJoinAddress=127.0.0.1", "-AutoJoinPort=$Port",
+    "-AutoJoinProtocolVersion=1",
+    "-nullrhi", "-nosound",
+    "-abslog=`"$rejectLog`"", "-unattended", "-nopause"
+)
+$rejectExited = $rejectProc.WaitForExit(180000)
+if (-not $rejectExited) { Stop-Tree $rejectProc; Write-Host "NETTEST FAIL: Altversions-Client liess sich nicht beenden (Timeout)." ; Stop-Tree $hostProc; exit 1 }
+$rejectTxt = if (Test-Path $rejectLog) { Get-Content $rejectLog -Raw } else { "" }
+$hostNow = if (Test-Path $hostLog) { Get-Content $hostLog -Raw } else { "" }
+if ($hostNow -match "Reject.*Reason=ProtocolVersion") {
+    Write-Host "OK: Host hat Altversions-Client abgelehnt (Reason=ProtocolVersion)."
+} else {
+    Write-Host "FAIL: Host-Log enthaelt keine ProtocolVersion-Ablehnung."; $ok = $false
+}
+if ($rejectTxt -match "AutoTest Ende: Rejected=1") { Write-Host "OK: Altversions-Client meldet Rejected=1." }
+else { Write-Host "FAIL: Altversions-Client meldet keine Ablehnung (Log: $rejectLog)."; $ok = $false }
+# P7a-1: Nach Ablehnung muss die Host-Lobby wieder auf 1 fallen (letzte HostTest-Zeile).
+$hostLobbies2 = @([regex]::Matches($hostNow, "HostTest:.*Lobby=(\d+)") | ForEach-Object { [int]$_.Groups[1].Value })
+if ($hostLobbies2.Count -gt 0 -and $hostLobbies2[-1] -le 1) { Write-Host "OK: Host-Lobby nach Ablehnung wieder <= 1." }
+else { Write-Host "FAIL: Host-Lobby nach Ablehnung nicht <= 1 (letzte: $($hostLobbies2[-1]))."; $ok = $false }
+
+# --- Phase 3 (P7b): Match starten, Input-Empfang und SimRot-Replikation ---
+# Neuer Host mit -netmatch (der erste Host hatte das Flag nicht und startete kein Match).
 Stop-Tree $hostProc
+$nmHostLog = Join-Path $OutDir "host-netmatch.log"
+Remove-Item $nmHostLog -ErrorAction SilentlyContinue
+$hostProc = Start-Process -PassThru -NoNewWindow -FilePath $Editor -ArgumentList @(
+    "`"$Proj`"", "-game", "-autohost", "-netmatch", "-AutoHostPort=$Port",
+    "-nullrhi", "-nosound",
+    "-abslog=`"$nmHostLog`"", "-unattended", "-nopause"
+)
+$nmHostReady = $false
+for ($i = 0; $i -lt 90; $i++) {
+    Start-Sleep -Seconds 2
+    if ($hostProc.HasExited) { break }
+    if (Test-PortOpen $Port $hostProc.Id) { $nmHostReady = $true; break }
+}
+if (-not $nmHostReady) { Write-Host "NETTEST FAIL: NetMatch-Host hat Port $Port nicht geoeffnet."; Stop-Tree $hostProc; exit 1 }
+$nmLog = Join-Path $OutDir "client-netmatch.log"
+Remove-Item $nmLog -ErrorAction SilentlyContinue
+$nmProc = Start-Process -PassThru -NoNewWindow -FilePath $Editor -ArgumentList @(
+    "`"$Proj`"", "-game", "-autojoin", "-netmatch", "-AutoJoinAddress=127.0.0.1", "-AutoJoinPort=$Port",
+    "-nullrhi", "-nosound",
+    "-abslog=`"$nmLog`"", "-unattended", "-nopause"
+)
+$nmExited = $nmProc.WaitForExit(300000)
+if (-not $nmExited) { Stop-Tree $nmProc; Write-Host "NETTEST FAIL: NetMatch-Client liess sich nicht beenden (Timeout)."; Stop-Tree $hostProc; exit 1 }
+Start-Sleep -Seconds 2
+$nmTxt = if (Test-Path $nmLog) { Get-Content $nmLog -Raw } else { "" }
+$hostTxt3 = if (Test-Path $nmHostLog) { Get-Content $nmHostLog -Raw } else { "" }
+if ($hostTxt3 -match "NetInputTest: Pitch=0\.10 Yaw=0\.50 Roll=0\.90") {
+    Write-Host "OK: Host hat distinctive Client-Input empfangen (Pitch/Yaw/Roll)."
+} else { Write-Host "FAIL: Host-Log enthaelt keine NetInputTest-Zeile."; $ok = $false }
+if ($nmTxt -match "NetMatch Ende:.*Online=1") { Write-Host "OK: NetMatch-Client hat Match erreicht." }
+else { Write-Host "FAIL: NetMatch-Client meldet kein Match-Ende (Log: $nmLog)."; $ok = $false }
+if ($nmTxt -match "SimRotChanged=1") { Write-Host "OK: Client sieht geaenderte replizierte SimRot." }
+else { Write-Host "FAIL: Client meldet keine SimRot-Aenderung (Log: $nmLog)."; $ok = $false }
+
+# --- Phase 4 (P7a-4): Host mit -physics=rocketsim, Client sieht repliziertes bUseRocketSim ---
+Stop-Tree $hostProc
+$rsHostLog = Join-Path $OutDir "host-robotsim.log"
+$rsClientLog = Join-Path $OutDir "client-rocketsim.log"
+Remove-Item $rsHostLog, $rsClientLog -ErrorAction SilentlyContinue
+$rsHostProc = Start-Process -PassThru -NoNewWindow -FilePath $Editor -ArgumentList @(
+    "`"$Proj`"", "-game", "-autohost", "-netmatch", "-AutoHostPort=$Port", "-physics=rocketsim",
+    "-nullrhi", "-nosound",
+    "-abslog=`"$rsHostLog`"", "-unattended", "-nopause"
+)
+$rsReady = $false
+for ($i = 0; $i -lt 90; $i++) {
+    Start-Sleep -Seconds 2
+    if ($rsHostProc.HasExited) { break }
+    if (Test-PortOpen $Port $rsHostProc.Id) { $rsReady = $true; break }
+}
+if (-not $rsReady) { Write-Host "NETTEST FAIL: RocketSim-Host hat Port $Port nicht geoeffnet."; Stop-Tree $rsHostProc; exit 1 }
+$rsClientProc = Start-Process -PassThru -NoNewWindow -FilePath $Editor -ArgumentList @(
+    "`"$Proj`"", "-game", "-autojoin", "-netmatch", "-AutoJoinAddress=127.0.0.1", "-AutoJoinPort=$Port",
+    "-nullrhi", "-nosound",
+    "-abslog=`"$rsClientLog`"", "-unattended", "-nopause"
+)
+$rsExited = $rsClientProc.WaitForExit(300000)
+if (-not $rsExited) { Stop-Tree $rsClientProc; Write-Host "NETTEST FAIL: RocketSim-Client liess sich nicht beenden (Timeout)."; Stop-Tree $rsHostProc; exit 1 }
+$rsClientTxt = if (Test-Path $rsClientLog) { Get-Content $rsClientLog -Raw } else { "" }
+if ($rsClientTxt -match "NetMatch Ende:.*Rocketsim=1") { Write-Host "OK: Client sieht repliziertes Rocketsim=1." }
+else { Write-Host "FAIL: Client meldet kein Rocketsim=1 (Log: $rsClientLog)."; $ok = $false }
+if ($rsClientTxt -match "SimRotChanged=1") { Write-Host "OK: RocketSim-Client sieht geaenderte SimRot." }
+else { Write-Host "FAIL: RocketSim-Client meldet keine SimRot-Aenderung."; $ok = $false }
+Stop-Tree $rsHostProc
 
 # --- Auswertung ---
-$ok = $true
 $clientTxt = if (Test-Path $clientLog) { Get-Content $clientLog -Raw } else { "" }
 $hostTxt   = if (Test-Path $hostLog)   { Get-Content $hostLog -Raw } else { "" }
 
