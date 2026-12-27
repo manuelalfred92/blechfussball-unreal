@@ -10,6 +10,7 @@
 #include "../../../libsrc/bullet3-3.24/BulletDynamics/Vehicle/btDefaultVehicleRaycaster.h"
 #include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btBoxShape.h"
 #include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btCompoundShape.h"
+#include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btConvexHullShape.h"
 #include "../../../src/Sim/btVehicleRL/btVehicleRL.h"
 
 RS_NS_START
@@ -161,6 +162,10 @@ public:
 	btRigidBody _rigidBody;
 	btCompoundShape _compoundShape;
 	btBoxShape _childHitboxShape;
+	// P12e (Blechfussball): optionale zusaetzliche Compound-Hitbox-Teile
+	btBoxShape* _extraHitboxShapes[CarConfig::MAX_EXTRA_HITBOXES] = {};
+	// P12g (Blechfussball): optionale formnahe konvexe Huelle (Modus 2)
+	btConvexHullShape* _hullShape = nullptr;
 
 	// NOTE: Not all values are updated because they are unneeded for internal simulation
 	// Those values are only updated when GetState() is called
@@ -198,7 +203,10 @@ public:
 	Car(const Car& other) = delete;
 	Car& operator=(const Car& other) = delete;
 
-	~Car() {}
+	~Car() {
+		for (int i = 0; i < CarConfig::MAX_EXTRA_HITBOXES; i++) { delete _extraHitboxShapes[i]; _extraHitboxShapes[i] = nullptr; }
+		delete _hullShape; _hullShape = nullptr;
+	}
 
 private:
 	void _UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int numWheelsInContact, float forwardSpeed_UU);

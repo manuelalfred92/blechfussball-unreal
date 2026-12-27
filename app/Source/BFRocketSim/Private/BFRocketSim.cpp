@@ -21,7 +21,43 @@ namespace
 	float GBallMassScale = 1.0f; // P9-Testknopf: ballMass = BALL_MASS_BT * Scale
 	float GGravityScale = 1.0f; // P11-5-Testknopf: gravity = GRAVITY_Z * Scale
 	float GBallHitScale = 1.0f; // P11-7-Testknopf: ballHitExtraForceScale
-	int32 GHitboxMode = 1; // P11-3: 0 = Octane, 1 = Sichtmodell-passend (Standard)
+	int32 GHitboxMode = 1; // P11-3/P12g: 0 = Octane, 1 = grosse Sichtbox (custom), 2 = formnahe konvexe Huelle (rl_nah-Standard)
+
+	// P12g/P12h: Formnahe, einfache Hitbox-Huelle (Modus 2) - MUSS mit
+	// BFConfig::BFGetShapeHullProfile uebereinstimmen: Seitenprofil (X/Z) in
+	// Auto-Lokal-UU mit halber Breite je Punkt; jeder Punkt wird als
+	// (X, -HalfY, Z) und (X, +HalfY, Z) in die btConvexHullShape gegeben
+	// (Reihenfolge wie BFGetShapeHullVertices: je Punkt links dann rechts).
+	// P12h nach Nutzerzeichnung: flaches waagerechtes Dach auf Z 35,1 von
+	// Heck bis Dachvorn, gerade Frontschraege, senkrechtes Heck, Unterboden
+	// auf Z -12,5 (4,5 ueber Boden).
+	// Test Blechfussball.Adapter.HitboxMode prueft die Gleichheit.
+	struct FShapeHullPoint { float X; float Z; float HalfY; };
+	const FShapeHullPoint GShapeHullProfile[] = {
+		{ -52.6f, -12.5f, 34.0f }, // Heck unten
+		{ -52.6f,  35.1f, 27.0f }, // Heck oben (waagerechtes Dach)
+		{  22.0f,  35.1f, 19.0f }, // Dach vorn
+		{  80.4f,   5.0f, 33.5f }, // Nase oben (gerade Frontschraege)
+		{  80.4f, -12.5f, 34.0f }, // Nase unten
+	};
+	constexpr int32 GShapeHullProfileCount = UE_ARRAY_COUNT(GShapeHullProfile);
+	static_assert(GShapeHullProfileCount * 2 <= RocketSim::CarConfig::MAX_HULL_POINTS, "zu viele Huelle-Punkte fuer CarConfig");
+
+	// P11-7/P12e: Octane-Traegheit manuell setzen (Bullet wuerde sie aus der
+	// groesseren/geformten Hitbox berechnen; RL nimmt die Octane-Hitbox).
+	void PinOctaneInertia(RocketSim::Car* Car)
+	{
+		if (!Car) return;
+		const float Mass = RocketSim::RLConst::CAR_MASS_BT;
+		const RocketSim::Vec Half = RocketSim::CAR_CONFIG_OCTANE.hitboxSize * (1.f / 50.f) * 0.5f;
+		const float hx = Half.x, hy = Half.y, hz = Half.z;
+		const btVector3 Inertia(Mass / 3.f * (hy * hy + hz * hz),
+			Mass / 3.f * (hx * hx + hz * hz),
+			Mass / 3.f * (hx * hx + hy * hy));
+		Car->_rigidBody.setMassProps(Mass, Inertia);
+		Car->_rigidBody.updateInertiaTensor();
+	}
+
 	bool bInitialized = false;
 	// Merker: RocketSim::Init selbst (nach gueltiger Validierung) ist
 	// fehlgeschlagen. Dann darf im selben Prozess kein zweiter Versuch
@@ -310,7 +346,7 @@ float BFRS::GetBallHitScale()
 
 void BFRS::SetHitboxMode(int32 Mode)
 {
-	GHitboxMode = (Mode == 0) ? 0 : 1;
+	GHitboxMode = (Mode == 0) ? 0 : ((Mode == 2) ? 2 : 1);
 }
 
 int32 BFRS::GetHitboxMode()
@@ -456,7 +492,28 @@ int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot)
 	FArenaEntry* Entry = FindArena(ArenaHandle);
 	if (!Entry) return -1;
 	RocketSim::Car* Car = nullptr;
-	if (GHitboxMode == 1)
+	if (GHitboxMode == 2)
+	{
+		// P12g Modus 2: formnahe, einfache konvexe Huelle aus dem Seitenprofil
+		// (gilt fuer alle Autos). Keine Box-Kinder; hitboxSize/-Offset tragen
+		// nur die Diagnose-Bounding-Box. Raeder und uebrige Konfiguration
+		// bleiben Octane; Traegheit wie Modus 1 auf die Octane-Hitbox
+		// festgesetzt (nur Kontakte aendern sich).
+		RocketSim::CarConfig Cfg = RocketSim::CAR_CONFIG_OCTANE;
+		Cfg.hitboxSize = RocketSim::Vec(133.f, 68.f, 47.6f);
+		Cfg.hitboxPosOffset = RocketSim::Vec(13.9f, 0.f, 11.3f);
+		Cfg.numExtraHitboxes = 0;
+		Cfg.numHullPoints = 0;
+		for (int32 i = 0; i < GShapeHullProfileCount * 2 && Cfg.numHullPoints < RocketSim::CarConfig::MAX_HULL_POINTS; ++i)
+		{
+			const FShapeHullPoint& P = GShapeHullProfile[i / 2];
+			const float Y = (i % 2 == 0) ? -P.HalfY : P.HalfY;
+			Cfg.hullPoints[Cfg.numHullPoints++] = RocketSim::Vec(P.X, Y, P.Z);
+		}
+		Car = Entry->Arena->AddCar(Team == 0 ? RocketSim::Team::BLUE : RocketSim::Team::ORANGE, Cfg);
+		PinOctaneInertia(Car);
+	}
+	else if (GHitboxMode == 1)
 	{
 		// P11-3 Modus 1: Octane-Konfiguration kopieren, nur Hitbox
 		// vergroessern (Raeder/Konfiguration unveraendert; carMass etc.
@@ -465,24 +522,12 @@ int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot)
 		Cfg.hitboxSize = RocketSim::Vec(209.f, 116.6f, 57.1f);
 		Cfg.hitboxPosOffset = RocketSim::Vec(13.876f, 0.f, 43.95f);
 		Car = Entry->Arena->AddCar(Team == 0 ? RocketSim::Team::BLUE : RocketSim::Team::ORANGE, Cfg);
-		if (Car)
-		{
-			// P11-7: Bewusste Abweichung von RocketSim: die groessere
-			// Hitbox (209x116,6x57,1) soll die Octane-Traegheit behalten
-			// (RL berechnet sie aus der kleineren Octane-Hitbox). Sonst
-			// wirkt das Auto bei Balltreffern wie ein anderer Typ
-			// (gemessen: |angVel| 0,07 statt 0,89 rad/s). Nach AddCar
-			// die Bullet-Traegheit aus CAR_MASS_BT (180) und den
-			// HALBEN Octane-Hitboxmaßen (UU -> BT mit 1/50) setzen.
-			const float Mass = RocketSim::RLConst::CAR_MASS_BT;
-			const RocketSim::Vec Half = RocketSim::CAR_CONFIG_OCTANE.hitboxSize * (1.f / 50.f) * 0.5f;
-			const float hx = Half.x, hy = Half.y, hz = Half.z;
-			const btVector3 Inertia(Mass / 3.f * (hy * hy + hz * hz),
-				Mass / 3.f * (hx * hx + hz * hz),
-				Mass / 3.f * (hx * hx + hy * hy));
-			Car->_rigidBody.setMassProps(Mass, Inertia);
-			Car->_rigidBody.updateInertiaTensor();
-		}
+		// P11-7: Bewusste Abweichung von RocketSim: die groessere Hitbox
+		// (209x116,6x57,1) soll die Octane-Traegheit behalten (RL berechnet
+		// sie aus der kleineren Octane-Hitbox). Sonst wirkt das Auto bei
+		// Balltreffern wie ein anderer Typ (gemessen: |angVel| 0,07 statt
+		// 0,89 rad/s).
+		PinOctaneInertia(Car);
 	}
 	else
 	{
@@ -619,6 +664,36 @@ bool BFRS::GetCarHitbox(int32 ArenaHandle, int32 CarIndex, FVector& OutSize, FVe
 	if (!Entry || CarIndex < 0 || CarIndex >= Entry->Cars.Num()) return false;
 	OutSize = VecToFVector(Entry->Cars[CarIndex]->config.hitboxSize);
 	OutPosOffset = VecToFVector(Entry->Cars[CarIndex]->config.hitboxPosOffset);
+	return true;
+}
+
+bool BFRS::GetCarExtraHitboxes(int32 ArenaHandle, int32 CarIndex, TArray<FVector>& OutSizes, TArray<FVector>& OutOffsets)
+{
+	FArenaEntry* Entry = FindArena(ArenaHandle);
+	if (!Entry || CarIndex < 0 || CarIndex >= Entry->Cars.Num()) return false;
+	const RocketSim::CarConfig& Cfg = Entry->Cars[CarIndex]->config;
+	OutSizes.Reset();
+	OutOffsets.Reset();
+	const int32 Count = FMath::Clamp(Cfg.numExtraHitboxes, 0, RocketSim::CarConfig::MAX_EXTRA_HITBOXES);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		OutSizes.Add(VecToFVector(Cfg.extraHitboxSizes[i]));
+		OutOffsets.Add(VecToFVector(Cfg.extraHitboxOffsets[i]));
+	}
+	return true;
+}
+
+bool BFRS::GetCarHullPoints(int32 ArenaHandle, int32 CarIndex, TArray<FVector>& OutPoints)
+{
+	FArenaEntry* Entry = FindArena(ArenaHandle);
+	if (!Entry || CarIndex < 0 || CarIndex >= Entry->Cars.Num()) return false;
+	const RocketSim::CarConfig& Cfg = Entry->Cars[CarIndex]->config;
+	OutPoints.Reset();
+	const int32 Count = FMath::Clamp(Cfg.numHullPoints, 0, RocketSim::CarConfig::MAX_HULL_POINTS);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		OutPoints.Add(VecToFVector(Cfg.hullPoints[i]));
+	}
 	return true;
 }
 

@@ -10,6 +10,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Paths.h"
+#include "Math/RotationMatrix.h"
 #include "BFConfig.h"
 #include "BFDebug.h"
 #include "BFPhysics.h"
@@ -247,8 +248,10 @@ ABFCarActor::ABFCarActor()
 	// Sichtmitte = Actor-Ursprung) + 8 uu.
 	NameTag->SetRelativeLocation(FVector(0, 0, CarVisualRoofZ() + 8.f));
 	// P8-Debug (bf.ShowHitbox): erst in BeginPlay mit Mesh/Material
-	// versehen, hier nur anlegen + ausblenden.
-	for (int32 i = 0; i < 12; ++i)
+	// versehen, hier nur anlegen + ausblenden. P12g: 12 Kanten je Box
+	// (Modi 0/1) bzw. ShapeHullDebugEdgeCount (25) fuer die Huelle (Modus 2).
+	const int32 DebugEdgeCapacity = FMath::Max(12 * 3, BFConfig::ShapeHullDebugEdgeCount);
+	for (int32 i = 0; i < DebugEdgeCapacity; ++i)
 	{
 		UStaticMeshComponent* Edge = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("DebugEdge%d"), i));
 		Edge->SetupAttachment(Root);
@@ -384,7 +387,8 @@ void ABFCarActor::BeginPlay()
 						if (D)
 						{
 							D->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
-							D->SetScalarParameterValue(TEXT("Brightness"), 1.0f);
+							// Unlit mit fester EV100=1,5-Belichtung: Faktor ~3 fuer originale Lackfarben.
+							D->SetScalarParameterValue(TEXT("Brightness"), 3.0f);
 						}
 						return D;
 					};
@@ -621,7 +625,7 @@ void ABFCarActor::Tick(float DeltaSeconds)
 		// lokale Y-Achse sie in der Rollrichtung; die Naben als Kinder
 		// drehen mit.
 		const float VS = BFConfig::BFCarVisualScaleRuntime();
-		// Sicht-Raeder Nutzer-Modell: alle vier Radius 15 (s. CarUserWheelRadius).
+		// Sicht-Raeder Nutzer-Modell: alle vier gleich (s. CarUserWheelRadius).
 		WheelSpinRadFront = FMath::Fmod(WheelSpinRadFront + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * VS)), 2.f * PI);
 		WheelSpinRadRear = FMath::Fmod(WheelSpinRadRear + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * VS)), 2.f * PI);
 		auto ApplySpin = [&](UProceduralMeshComponent* W, float SpinRad)
@@ -667,43 +671,21 @@ void ABFCarActor::UpdateCarDebug()
 		return;
 	}
 	// Aktive Kollisionsform in Fahrzeug-Lokal-Koordinaten (Actor = Pos):
-	// RocketSim Modus 1 (P11-3, Standard) = Sichtmodell-passende Box
-	// 209x116,6x57,1, Modus 0 = versetzte Octane-Box, Legacy = 118x84x36
-	// um Pos. Raeder unten bleiben immer Octane.
+	// RocketSim Modus 2 (P12g, rl_nah-Standard) = formnahe konvexe Huelle
+	// aus BFConfig::BFGetShapeHullProfile, Modus 1 (P11-3, custom) =
+	// Sichtmodell-passende Box 209x116,6x57,1, Modus 0 = versetzte
+	// Octane-Box, Legacy = 118x84x36 um Pos. Raeder unten bleiben Octane.
 	const bool bRocketSim = GetBFPhysicsBackend() == EBFPhysBackend::RocketSim;
-	const bool bVisualHitbox = bRocketSim && GetBFHitboxMode() == 1;
-	const FVector Min = bVisualHitbox
-		? FVector(BFConfig::VisualHitboxMinX, -BFConfig::VisualHitboxHalfWidth, BFConfig::VisualHitboxMinZ)
-		: bRocketSim
-			? FVector(BFConfig::OctaneHitboxMinX, -BFConfig::OctaneHitboxHalfWidth, BFConfig::OctaneHitboxMinZ)
-			: FVector(-BFConfig::CarLength * 0.5f, -BFConfig::CarWidth * 0.5f, -BFConfig::CarHeight * 0.5f);
-	const FVector Max = bVisualHitbox
-		? FVector(BFConfig::VisualHitboxMaxX, BFConfig::VisualHitboxHalfWidth, BFConfig::VisualHitboxMaxZ)
-		: bRocketSim
-			? FVector(BFConfig::OctaneHitboxMaxX, BFConfig::OctaneHitboxHalfWidth, BFConfig::OctaneHitboxMaxZ)
-			: FVector(BFConfig::CarLength * 0.5f, BFConfig::CarWidth * 0.5f, BFConfig::CarHeight * 0.5f);
+	const int32 HitboxMode = GetBFHitboxMode();
+	const bool bVisualHitbox = bRocketSim && HitboxMode == 1;
+	const bool bShapeHitbox = bRocketSim && HitboxMode == 2;
 	const float T = 2.5f; // Kantenbalken-Dicke (uu)
-	const FVector Mid = (Min + Max) * 0.5f;
-	struct EdgeDef { FVector Center; FVector Scale; };
-	const EdgeDef Edges[12] = {
-		// X-Kanten: 4 Ecken in Y/Z
-		{ FVector(Mid.X, Min.Y, Min.Z), FVector((Max.X - Min.X) / 100.f, T / 100.f, T / 100.f) },
-		{ FVector(Mid.X, Min.Y, Max.Z), FVector((Max.X - Min.X) / 100.f, T / 100.f, T / 100.f) },
-		{ FVector(Mid.X, Max.Y, Min.Z), FVector((Max.X - Min.X) / 100.f, T / 100.f, T / 100.f) },
-		{ FVector(Mid.X, Max.Y, Max.Z), FVector((Max.X - Min.X) / 100.f, T / 100.f, T / 100.f) },
-		// Y-Kanten: 4 Ecken in X/Z
-		{ FVector(Min.X, Mid.Y, Min.Z), FVector(T / 100.f, (Max.Y - Min.Y) / 100.f, T / 100.f) },
-		{ FVector(Min.X, Mid.Y, Max.Z), FVector(T / 100.f, (Max.Y - Min.Y) / 100.f, T / 100.f) },
-		{ FVector(Max.X, Mid.Y, Min.Z), FVector(T / 100.f, (Max.Y - Min.Y) / 100.f, T / 100.f) },
-		{ FVector(Max.X, Mid.Y, Max.Z), FVector(T / 100.f, (Max.Y - Min.Y) / 100.f, T / 100.f) },
-		// Z-Kanten: 4 Ecken in X/Y
-		{ FVector(Min.X, Min.Y, Mid.Z), FVector(T / 100.f, T / 100.f, (Max.Z - Min.Z) / 100.f) },
-		{ FVector(Min.X, Max.Y, Mid.Z), FVector(T / 100.f, T / 100.f, (Max.Z - Min.Z) / 100.f) },
-		{ FVector(Max.X, Min.Y, Mid.Z), FVector(T / 100.f, T / 100.f, (Max.Z - Min.Z) / 100.f) },
-		{ FVector(Max.X, Max.Y, Mid.Z), FVector(T / 100.f, T / 100.f, (Max.Z - Min.Z) / 100.f) },
-	};
+	struct EdgeDef { FVector A; FVector B; };
+	constexpr int32 MaxEdges = 36;
+	EdgeDef Edges[MaxEdges];
+	int32 EdgeCount = 0;
 	// Debug-Overlays sind in echten SimPos-Koordinaten definiert (Hitbox um
-	// den Physik-Ursprung). Modus 1 (P11-2): Actor = SimPos, daher direkt
+	// den Physik-Ursprung). Modus 1/2 (P11-2): Actor = SimPos, daher direkt
 	// die echten lokalen Werte ohne Ausgleich. Modus 0: Actor = Sichtmitte
 	// SimPos + (0,0,CarVisualCenterZ) in der Welt-Hochachse, die
 	// Actor-Rotation ist die angezeigte (interpolierte) SimRot; Welt =
@@ -714,10 +696,80 @@ void ABFCarActor::UpdateCarDebug()
 	const FVector DebugOffset = bNewPivot
 		? FVector::ZeroVector
 		: -GetActorQuat().UnrotateVector(FVector(0.f, 0.f, BFConfig::BFCarVisualCenterZRuntime()));
-	for (int32 i = 0; i < DebugHitboxEdges.Num() && i < 12; ++i)
+	if (bShapeHitbox)
 	{
-		DebugHitboxEdges[i]->SetRelativeLocation(Edges[i].Center + DebugOffset);
-		DebugHitboxEdges[i]->SetRelativeScale3D(Edges[i].Scale);
+		// Huelle: Seitenketten links/rechts plus Querrippen an jedem Profilpunkt.
+		constexpr int32 N = BFConfig::ShapeHullPointCount;
+		FVector V[BFConfig::ShapeHullVertexCount];
+		BFConfig::BFGetShapeHullVertices(V);
+		for (int32 i = 0; i + 1 < N; ++i)
+		{
+			Edges[EdgeCount++] = { V[2 * i], V[2 * (i + 1)] };
+			Edges[EdgeCount++] = { V[2 * i + 1], V[2 * (i + 1) + 1] };
+		}
+		for (int32 i = 0; i < N; ++i)
+		{
+			Edges[EdgeCount++] = { V[2 * i], V[2 * i + 1] };
+		}
+	}
+	else
+	{
+		const FVector Min = bVisualHitbox
+			? FVector(BFConfig::VisualHitboxMinX, -BFConfig::VisualHitboxHalfWidth, BFConfig::VisualHitboxMinZ)
+			: bRocketSim
+				? FVector(BFConfig::OctaneHitboxMinX, -BFConfig::OctaneHitboxHalfWidth, BFConfig::OctaneHitboxMinZ)
+				: FVector(-BFConfig::CarLength * 0.5f, -BFConfig::CarWidth * 0.5f, -BFConfig::CarHeight * 0.5f);
+		const FVector Max = bVisualHitbox
+			? FVector(BFConfig::VisualHitboxMaxX, BFConfig::VisualHitboxHalfWidth, BFConfig::VisualHitboxMaxZ)
+			: bRocketSim
+				? FVector(BFConfig::OctaneHitboxMaxX, BFConfig::OctaneHitboxHalfWidth, BFConfig::OctaneHitboxMaxZ)
+				: FVector(BFConfig::CarLength * 0.5f, BFConfig::CarWidth * 0.5f, BFConfig::CarHeight * 0.5f);
+		for (int32 iz = 0; iz < 2; ++iz)
+		{
+			for (int32 iy = 0; iy < 2; ++iy)
+			{
+				const float Y = iy ? Max.Y : Min.Y;
+				const float Z = iz ? Max.Z : Min.Z;
+				Edges[EdgeCount++] = { FVector(Min.X, Y, Z), FVector(Max.X, Y, Z) }; // X-Kanten
+			}
+		}
+		for (int32 iz = 0; iz < 2; ++iz)
+		{
+			for (int32 ix = 0; ix < 2; ++ix)
+			{
+				const float X = ix ? Max.X : Min.X;
+				const float Z = iz ? Max.Z : Min.Z;
+				Edges[EdgeCount++] = { FVector(X, Min.Y, Z), FVector(X, Max.Y, Z) }; // Y-Kanten
+			}
+		}
+		for (int32 iy = 0; iy < 2; ++iy)
+		{
+			for (int32 ix = 0; ix < 2; ++ix)
+			{
+				const float X = ix ? Max.X : Min.X;
+				const float Y = iy ? Max.Y : Min.Y;
+				Edges[EdgeCount++] = { FVector(X, Y, Min.Z), FVector(X, Y, Max.Z) }; // Z-Kanten
+			}
+		}
+	}
+	for (int32 i = 0; i < EdgeCount && i < DebugHitboxEdges.Num(); ++i)
+	{
+		UStaticMeshComponent* Edge = DebugHitboxEdges[i];
+		if (!Edge) continue;
+		const FVector Delta = Edges[i].B - Edges[i].A;
+		const float Len = Delta.Size();
+		if (Len < 1e-3f) continue;
+		Edge->SetRelativeLocation((Edges[i].A + Edges[i].B) * 0.5f + DebugOffset);
+		Edge->SetRelativeRotation(FRotationMatrix::MakeFromX(Delta / Len).ToQuat());
+		Edge->SetRelativeScale3D(FVector(Len / 100.f, T / 100.f, T / 100.f));
+	}
+	// Nicht genutzte Kanten (andere Hitbox-Modi) ausblenden.
+	for (int32 i = EdgeCount; i < DebugHitboxEdges.Num(); ++i)
+	{
+		if (UStaticMeshComponent* Edge = DebugHitboxEdges[i])
+		{
+			if (Edge->IsVisible()) Edge->SetVisibility(false);
+		}
 	}
 	// Vier Octane-Raeder (Sichtmodell, unabhaengig vom Backend), 3 uu
 	// breiter als die echten Raeder, damit sie als Debug-Rahmen lesbar sind.

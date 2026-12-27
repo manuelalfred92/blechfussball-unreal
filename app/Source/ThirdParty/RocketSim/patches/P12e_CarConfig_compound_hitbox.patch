@@ -1,0 +1,105 @@
+diff --git a/src/Sim/Car/Car.cpp b/src/Sim/Car/Car.cpp
+index 417ad9d2..bbb08d19 100644
+--- a/src/Sim/Car/Car.cpp
++++ b/src/Sim/Car/Car.cpp
+@@ -208,12 +208,33 @@ void Car::_FinishPhysicsTick(const MutatorConfig& mutatorConfig) {
+ void Car::_BulletSetup(GameMode gameMode, btDynamicsWorld* bulletWorld, const MutatorConfig& mutatorConfig) {
+ 	// Set up rigidbody and collision shapes
+ 	_childHitboxShape = btBoxShape((config.hitboxSize * UU_TO_BT) / 2);
+-	_compoundShape = btCompoundShape(false, 1);
+-
+-	btTransform hitboxOffsetTransform = btTransform();
+-	hitboxOffsetTransform.setIdentity();
+-	hitboxOffsetTransform.setOrigin(config.hitboxPosOffset * UU_TO_BT);
+-	_compoundShape.addChildShape(hitboxOffsetTransform, &_childHitboxShape);
++	if (config.numHullPoints >= 4) {
++		// P12g (Blechfussball): formnahe konvexe Huelle ersetzt die Box-Kinder.
++		_compoundShape = btCompoundShape(false, 1);
++		_hullShape = new btConvexHullShape();
++		for (int i = 0; i < config.numHullPoints && i < CarConfig::MAX_HULL_POINTS; i++) {
++			_hullShape->addPoint(config.hullPoints[i] * UU_TO_BT, false);
++		}
++		_hullShape->recalcLocalAabb();
++		btTransform hullTransform = btTransform();
++		hullTransform.setIdentity();
++		_compoundShape.addChildShape(hullTransform, _hullShape);
++	} else {
++		_compoundShape = btCompoundShape(false, 1 + config.numExtraHitboxes);
++
++		btTransform hitboxOffsetTransform = btTransform();
++		hitboxOffsetTransform.setIdentity();
++		hitboxOffsetTransform.setOrigin(config.hitboxPosOffset * UU_TO_BT);
++		_compoundShape.addChildShape(hitboxOffsetTransform, &_childHitboxShape);
++		// P12e (Blechfussball): weitere Hitbox-Teile als Compound-Kinder.
++		for (int i = 0; i < config.numExtraHitboxes && i < CarConfig::MAX_EXTRA_HITBOXES; i++) {
++			_extraHitboxShapes[i] = new btBoxShape((config.extraHitboxSizes[i] * UU_TO_BT) / 2);
++			btTransform extraTransform = btTransform();
++			extraTransform.setIdentity();
++			extraTransform.setOrigin(config.extraHitboxOffsets[i] * UU_TO_BT);
++			_compoundShape.addChildShape(extraTransform, _extraHitboxShapes[i]);
++		}
++	}
+ 
+ 	btVector3 localInertia(0, 0, 0);
+ 	_childHitboxShape.calculateLocalInertia(RLConst::CAR_MASS_BT, localInertia);
+diff --git a/src/Sim/Car/Car.h b/src/Sim/Car/Car.h
+index 90bcaa8a..f1d20caf 100644
+--- a/src/Sim/Car/Car.h
++++ b/src/Sim/Car/Car.h
+@@ -10,6 +10,7 @@
+ #include "../../../libsrc/bullet3-3.24/BulletDynamics/Vehicle/btDefaultVehicleRaycaster.h"
+ #include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btBoxShape.h"
+ #include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btCompoundShape.h"
++#include "../../../libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btConvexHullShape.h"
+ #include "../../../src/Sim/btVehicleRL/btVehicleRL.h"
+ 
+ RS_NS_START
+@@ -161,6 +162,10 @@ public:
+ 	btRigidBody _rigidBody;
+ 	btCompoundShape _compoundShape;
+ 	btBoxShape _childHitboxShape;
++	// P12e (Blechfussball): optionale zusaetzliche Compound-Hitbox-Teile
++	btBoxShape* _extraHitboxShapes[CarConfig::MAX_EXTRA_HITBOXES] = {};
++	// P12g (Blechfussball): optionale formnahe konvexe Huelle (Modus 2)
++	btConvexHullShape* _hullShape = nullptr;
+ 
+ 	// NOTE: Not all values are updated because they are unneeded for internal simulation
+ 	// Those values are only updated when GetState() is called
+@@ -198,7 +203,10 @@ public:
+ 	Car(const Car& other) = delete;
+ 	Car& operator=(const Car& other) = delete;
+ 
+-	~Car() {}
++	~Car() {
++		for (int i = 0; i < CarConfig::MAX_EXTRA_HITBOXES; i++) { delete _extraHitboxShapes[i]; _extraHitboxShapes[i] = nullptr; }
++		delete _hullShape; _hullShape = nullptr;
++	}
+ 
+ private:
+ 	void _UpdateWheels(float tickTime, const MutatorConfig& mutatorConfig, int numWheelsInContact, float forwardSpeed_UU);
+diff --git a/src/Sim/Car/CarConfig/CarConfig.h b/src/Sim/Car/CarConfig/CarConfig.h
+index e0011b81..d05e2cf9 100644
+--- a/src/Sim/Car/CarConfig/CarConfig.h
++++ b/src/Sim/Car/CarConfig/CarConfig.h
+@@ -35,6 +35,21 @@ struct CarConfig {
+ 
+ 	// (|yaw| + |pitch| + |roll|) will need to be >= this in order to flip
+ 	float dodgeDeadzone = 0.5f;
++
++	// P12e (Blechfussball): optionale zusaetzliche Compound-Hitbox-Teile
++	// (Groesse + Offset in Auto-Lokal-Koordinaten, UU). Standard 0 = nur die
++	// Haupt-Hitbox wie bisher.
++	static constexpr int MAX_EXTRA_HITBOXES = 7;
++	int numExtraHitboxes = 0;
++	Vec extraHitboxSizes[MAX_EXTRA_HITBOXES] = {};
++	Vec extraHitboxOffsets[MAX_EXTRA_HITBOXES] = {};
++
++	// P12g (Blechfussball): optionale formnahe konvexe Huelle (Modus 2).
++	// Ab numHullPoints >= 4 ersetzt eine btConvexHullShape aus diesen
++	// Punkten (Auto-Lokal, UU) die Basis-/Extra-Boxen im Compound-Shape.
++	static constexpr int MAX_HULL_POINTS = 32;
++	int numHullPoints = 0;
++	Vec hullPoints[MAX_HULL_POINTS] = {};
+ };
+ 
+ #define CAR_CONFIG_SERIALIZATION_FIELDS(name) \

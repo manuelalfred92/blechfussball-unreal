@@ -961,7 +961,9 @@ namespace
 	}
 
 	// Ball faehrt mit Speed von +X auf das ruhende Auto (Frontecke).
-	// Liefert Ball-X bei erster Umkehrung (Vel.X > 0) bzw. -1.
+	// Liefert Ball-X beim ersten Kontakt (Vel.X aendert sich um > 100 uu/s;
+	// P12f: die formnahe Compound-Hitbox trifft an der vorderen Dachkante
+	// streifend, die X-Geschwindigkeit kehrt dort nicht immer um). -1 = kein Kontakt.
 	float BallContactX(int32 Arena, int32 Car, float Speed)
 	{
 		if (!SettleOnGround(Arena, Car, FVector(0.f, -2000.f, 17.03f))) return -1.f;
@@ -970,7 +972,7 @@ namespace
 		{
 			BFRS::Step(Arena, 1);
 			BFRS::FBFRSBall Ball;
-			if (BFRS::GetBallState(Arena, Ball) && Ball.Velocity.X > 0.f) return Ball.Position.X;
+			if (BFRS::GetBallState(Arena, Ball) && Ball.Velocity.X > -Speed + 100.f) return Ball.Position.X;
 		}
 		return -1.f;
 	}
@@ -1000,9 +1002,10 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 	TestTrue(TEXT("-bf.HitboxMode=0 -> 0"), BFParseHitboxModeFromCommandLine(TEXT("-autobot -bf.HitboxMode=0 -physics=rocketsim")) == 0);
 	TestTrue(TEXT("-bf .HitboxMode=0 (URL-Fragment) -> 0"), BFParseHitboxModeFromCommandLine(TEXT("-physics=rocketsim -bf .HitboxMode=0")) == 0);
 	TestTrue(TEXT("nacktes HitboxMode=0 -> 0"), BFParseHitboxModeFromCommandLine(TEXT("HitboxMode=0")) == 0);
-	TestTrue(TEXT("-bf.HitboxMode=2 -> 1 (nur 0 ist 0)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=2")) == 1);
-	TestTrue(TEXT("-bf.HitboxMode=abc -> Profil-Standard 0 (rl_nah)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=abc")) == 0);
-	TestTrue(TEXT("ohne HitboxMode -> Profil-Standard 0 (rl_nah)"), BFParseHitboxModeFromCommandLine(TEXT("-autotrain -physics=rocketsim")) == 0);
+	TestTrue(TEXT("-bf.HitboxMode=2 -> 2 (Compound)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=2")) == 2);
+	TestTrue(TEXT("-bf.HitboxMode=3 -> 1 (unbekannt -> Standard 1)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=3")) == 1);
+	TestTrue(TEXT("-bf.HitboxMode=abc -> Profil-Standard 2 (rl_nah)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=abc")) == 2);
+	TestTrue(TEXT("ohne HitboxMode -> Profil-Standard 2 (rl_nah)"), BFParseHitboxModeFromCommandLine(TEXT("-autotrain -physics=rocketsim")) == 2);
 	SetBFPhysicsProfile(EBFPhysicsProfile::Custom);
 	TestTrue(TEXT("ohne HitboxMode -> Profil-Standard 1 (custom)"), BFParseHitboxModeFromCommandLine(TEXT("-autotrain -physics=rocketsim")) == 1);
 	TestTrue(TEXT("-bf.HitboxMode=0 -> 0 (custom)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=0")) == 0);
@@ -1014,14 +1017,18 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 	SetBFHitboxMode(0);
 	TestTrue(TEXT("SetBFHitboxMode(0) -> 0"), GetBFHitboxMode() == 0);
 	SetBFHitboxMode(2);
-	TestTrue(TEXT("SetBFHitboxMode(2) -> 1"), GetBFHitboxMode() == 1);
+	TestTrue(TEXT("SetBFHitboxMode(2) -> 2"), GetBFHitboxMode() == 2);
+	SetBFHitboxMode(3);
+	TestTrue(TEXT("SetBFHitboxMode(3) -> 1"), GetBFHitboxMode() == 1);
 	BFRS::SetHitboxMode(0);
 	TestTrue(TEXT("BFRS::SetHitboxMode(0) -> 0"), BFRS::GetHitboxMode() == 0);
+	BFRS::SetHitboxMode(2);
+	TestTrue(TEXT("BFRS::SetHitboxMode(2) -> 2"), BFRS::GetHitboxMode() == 2);
 	BFRS::SetHitboxMode(-1);
 	TestTrue(TEXT("BFRS::SetHitboxMode(-1) -> 1"), BFRS::GetHitboxMode() == 1);
 
-	// --- Ruhehoehe beider Modi ---
-	for (int32 Mode : { 0, 1 })
+	// --- Ruhehoehe aller Modi (P12e: 2 = Compound-Hitbox) ---
+	for (int32 Mode : { 0, 1, 2 })
 	{
 		int32 Arena = -1, Car = -1;
 		FString Err;
@@ -1046,7 +1053,7 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		{ TEXT("rueckwaerts"), 1.f, 0.f, 0.f },
 		{ TEXT("seite"), 0.f, 1.f, 0.f },
 	};
-	for (int32 Mode : { 0, 1 })
+	for (int32 Mode : { 0, 1, 2 })
 	{
 		for (const FlipCase& F : Flips)
 		{
@@ -1063,7 +1070,7 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 	}
 
 	// --- Rampe: 500 / 1400 / 2300 uu/s, kein Hängenbleiben ---
-	for (int32 Mode : { 0, 1 })
+	for (int32 Mode : { 0, 1, 2 })
 	{
 		for (float Speed : { 500.f, 1400.f, 2300.f })
 		{
@@ -1077,10 +1084,42 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		}
 	}
 
-	// --- Ballkontakt: Modus 0 vs 1, Kontakt-X muss sich unterscheiden ---
-	float Contact0[2] = { -1.f, -1.f }, Contact1[2] = { -1.f, -1.f };
+	// --- P12g: Modus 2 = formnahe konvexe Huelle == BFConfig ---
+	{
+		int32 Arena = -1, Car = -1;
+		FString Err;
+		if (TestTrue(TEXT("Huelle Modus 2: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
+		{
+			FVector WantVerts[BFConfig::ShapeHullVertexCount];
+			BFConfig::BFGetShapeHullVertices(WantVerts);
+			FVector Size, Offset;
+			if (TestTrue(TEXT("Huelle: GetCarHitbox"), BFRS::GetCarHitbox(Arena, Car, Size, Offset)))
+			{
+				TestTrue(TEXT("Huelle: Diagnose-BBox == BFConfig"), (Size - FVector(BFConfig::ShapeHullBBoxSizeX, BFConfig::ShapeHullBBoxSizeY, BFConfig::ShapeHullBBoxSizeZ)).Size() < 0.01f &&
+					(Offset - FVector(BFConfig::ShapeHullBBoxOffsetX, BFConfig::ShapeHullBBoxOffsetY, BFConfig::ShapeHullBBoxOffsetZ)).Size() < 0.01f);
+			}
+			TArray<FVector> HP;
+			if (TestTrue(TEXT("Huelle: GetCarHullPoints"), BFRS::GetCarHullPoints(Arena, Car, HP)))
+			{
+				TestTrue(TEXT("Huelle: 10 Punkte (5 Profilpunkte x 2)"), HP.Num() == BFConfig::ShapeHullVertexCount);
+				for (int32 v = 0; v < BFConfig::ShapeHullVertexCount && v < HP.Num(); ++v)
+				{
+					TestTrue(FString::Printf(TEXT("Huelle: Punkt %d == BFConfig"), v), (HP[v] - WantVerts[v]).Size() < 0.01f);
+				}
+			}
+			TArray<FVector> ES, EO;
+			if (TestTrue(TEXT("Huelle: GetCarExtraHitboxes"), BFRS::GetCarExtraHitboxes(Arena, Car, ES, EO)))
+			{
+				TestTrue(TEXT("Huelle: keine Extra-Boxen"), ES.Num() == 0 && EO.Num() == 0);
+			}
+			BFRS::DestroyArena(Arena);
+		}
+	}
+
+	// --- Ballkontakt: Modus 0 vs 1 vs 2, Kontakt-X muss sich unterscheiden ---
+	float Contact0[2] = { -1.f, -1.f }, Contact1[2] = { -1.f, -1.f }, Contact2[2] = { -1.f, -1.f };
 	const float Speeds[2] = { 1400.f, 2200.f };
-	for (int32 Mode : { 0, 1 })
+	for (int32 Mode : { 0, 1, 2 })
 	{
 		for (int32 i = 0; i < 2; ++i)
 		{
@@ -1088,7 +1127,7 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 			FString Err;
 			if (!MakeHitboxArena(Mode, Arena, Car, Err)) { TestTrue(FString::Printf(TEXT("Ballkontakt %.0f Modus %d: Arena (%s)"), Speeds[i], Mode, *Err), false); continue; }
 			const float ContactX = BallContactX(Arena, Car, Speeds[i]);
-			if (Mode == 0) Contact0[i] = ContactX; else Contact1[i] = ContactX;
+			if (Mode == 0) Contact0[i] = ContactX; else if (Mode == 1) Contact1[i] = ContactX; else Contact2[i] = ContactX;
 			AddInfo(FString::Printf(TEXT("Ballkontakt Modus %d bei %.0f uu/s: Kontakt-X=%.1f"), Mode, Speeds[i], ContactX));
 			TestTrue(FString::Printf(TEXT("Ballkontakt Modus %d bei %.0f uu/s gefunden"), Mode, Speeds[i]), ContactX > 0.f);
 			BFRS::DestroyArena(Arena);
@@ -1096,30 +1135,35 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Modus 1 greift Ball fruher (Kontakt-X groesser, 1400)"), Contact1[0] > Contact0[0] + 10.f);
 	TestTrue(TEXT("Modus 1 greift Ball fruher (Kontakt-X groesser, 2200)"), Contact1[1] > Contact0[1] + 10.f);
+	TestTrue(TEXT("Modus 2 (Compound) trifft an anderer Stelle als Octane (1400)"), FMath::Abs(Contact2[0] - Contact0[0]) > 10.f);
+	TestTrue(TEXT("Modus 2 (Compound) trifft an anderer Stelle als Octane (2200)"), FMath::Abs(Contact2[1] - Contact0[1]) > 10.f);
 
 	// --- P11-7: Trägheit Modus 1 == Octane (Modus 0) +-1 % ---
 	{
-		FVector Inv0 = FVector::ZeroVector, Inv1 = FVector::ZeroVector;
-		bool b0 = false, b1 = false;
-		for (int32 Mode : { 0, 1 })
+		FVector Inv0 = FVector::ZeroVector, Inv1 = FVector::ZeroVector, Inv2 = FVector::ZeroVector;
+		bool b0 = false, b1 = false, b2 = false;
+		for (int32 Mode : { 0, 1, 2 })
 		{
 			int32 Arena = -1, Car = -1;
 			FString Err;
 			if (!MakeHitboxArena(Mode, Arena, Car, Err)) { TestTrue(FString::Printf(TEXT("Traegheit Modus %d: Arena"), Mode), false); continue; }
 			FVector Inv;
 			const bool bOk = BFRS::GetCarInvInertiaDiag(Arena, Car, Inv);
-			if (Mode == 0) { Inv0 = Inv; b0 = bOk; } else { Inv1 = Inv; b1 = bOk; }
+			if (Mode == 0) { Inv0 = Inv; b0 = bOk; } else if (Mode == 1) { Inv1 = Inv; b1 = bOk; } else { Inv2 = Inv; b2 = bOk; }
 			AddInfo(FString::Printf(TEXT("invInertiaDiag Modus %d: (%.6f, %.6f, %.6f)"), Mode, Inv.X, Inv.Y, Inv.Z));
 			BFRS::DestroyArena(Arena);
 		}
-		if (TestTrue(TEXT("invInertiaDiag lesbar (Modus 0 und 1)"), b0 && b1))
+		if (TestTrue(TEXT("invInertiaDiag lesbar (Modus 0, 1 und 2)"), b0 && b1 && b2))
 		{
 			for (int32 Axis = 0; Axis < 3; ++Axis)
 			{
 				const float A0 = (Axis == 0 ? Inv0.X : (Axis == 1 ? Inv0.Y : Inv0.Z));
 				const float A1 = (Axis == 0 ? Inv1.X : (Axis == 1 ? Inv1.Y : Inv1.Z));
+				const float A2 = (Axis == 0 ? Inv2.X : (Axis == 1 ? Inv2.Y : Inv2.Z));
 				TestTrue(FString::Printf(TEXT("invInertiaDiag Achse %d: Modus 1 == Modus 0 +-1%% (%.6f vs %.6f)"), Axis, A1, A0),
 					A0 > 0.f && FMath::Abs(A1 - A0) <= 0.01f * A0);
+				TestTrue(FString::Printf(TEXT("invInertiaDiag Achse %d: Modus 2 == Modus 0 +-1%% (%.6f vs %.6f)"), Axis, A2, A0),
+					A0 > 0.f && FMath::Abs(A2 - A0) <= 0.01f * A0);
 			}
 		}
 	}
@@ -1152,14 +1196,18 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		};
 		const float Ang0 = CentralHitAngVel(0);
 		const float Ang1 = CentralHitAngVel(1);
-		AddInfo(FString::Printf(TEXT("Zentraltreffer |angVel|: Modus 0=%.3f Modus 1=%.3f"), Ang0, Ang1));
-		TestTrue(TEXT("Zentraltreffer |angVel| gemessen (Modus 0 und 1)"), Ang0 > 0.f && Ang1 > 0.f);
+		const float Ang2 = CentralHitAngVel(2);
+		AddInfo(FString::Printf(TEXT("Zentraltreffer |angVel|: Modus 0=%.3f Modus 1=%.3f Modus 2=%.3f"), Ang0, Ang1, Ang2));
+		TestTrue(TEXT("Zentraltreffer |angVel| gemessen (Modus 0, 1 und 2)"), Ang0 > 0.f && Ang1 > 0.f && Ang2 > 0.f);
 		// Kein Verhaeltnis-Obergrenzwert: Modus 1 greift die Frontecke
 		// bewusst weiter (Kontakt-X oben ~203 vs. ~150 uu), also wirkt
 		// ein groesserer Hebelarm. Beweis fuer die Octane-Traegheit ist
 		// invInertiaDiag oben (+-1 %); hier nur die Regressionswache.
 		TestTrue(TEXT("Zentraltreffer |angVel| Modus 1 > 0,3 rad/s (kein Traegheits-Regression)"), Ang1 > 0.3f);
 		TestTrue(TEXT("Zentraltreffer |angVel| Modus 1 > 0,5x Modus 0"), Ang0 > 0.f && Ang1 > 0.5f * Ang0);
+		// P12e: Modus 2 greift tiefer an der Form an -> kleinerer Hebel als
+		// die Octane-Box, aber mit Octane-Traegheit messbar (Regressionswache).
+		TestTrue(TEXT("Zentraltreffer |angVel| Modus 2 > 0,05 rad/s"), Ang2 > 0.05f);
 	}
 
 	// --- Adapter: AddCar im Modus 1 ruht ebenfalls bei 17,03 ---

@@ -8,10 +8,17 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - Lokale Anpassung P11-6/P11-7 (26.12.2026): `src/RLConst.h` ARENA_EXTENT_X/Y auf 1,15× (4710,4/5888 uu) fuer die 15 % groessere Arena sowie ARENA_HEIGHT auf 1,15× (2355,2 uu) fuers hoehere Arenadach; `RocketSim.lib` aus c2baacb8 + dieser Aenderung neu gebaut; Patch und Hinweis unter `Source/ThirdParty/RocketSim/patches/` bzw. `README.md`.
 - Hinweis des Autors in der README: Vom Verkauf eines spielbaren Rocket-League-Klons wird abgeraten; vor einer Veröffentlichung erneut prüfen.
 
-## Nutzer-Auto (Mint, CC0 1.0)
+## Sichtmodell „Stylized Car“ (Split Studios, Sketchfab Free Standard)
 
-- Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer.
-- Eingebaut als Sichtmodell über `tools/art/convert_car_user.py` → `tools/art/out/bf_car_user.obj` (0,5×-Maßstab, Gruppen `body`/`wheel_*`); die eingebettete Fallback-Kopie liegt in `Source/Blechfussball/BFCarUserData.h`. Keine Physik-/Hitbox-Änderung.
+- Modell „Stylized Car“ von **Split Studios** (https://sketchfab.com/splitcg), https://sketchfab.com/3d-models/stylized-car-0323feeb81e84e67a13acc964b6c609b
+- Lizenz: **Sketchfab Free Standard** (https://sketchfab.com/licenses) – weltweite Nutzung, kommerziell und nicht-kommerziell, inkl. Bearbeitung; Namensnennung erforderlich (erfolgt hiermit).
+- Vom Nutzer heruntergeladene Datei: `stylized_car.glb` (GLB 2.0, 17,8 MB, 8.194 Dreiecke inkl. Bodenebene; Texturen im GLB gebacken/unlit). Bodenebene wird nicht verwendet.
+- Eingebaut als Sichtmodell über `tools/art/convert_car_stylized.py` → `tools/art/out/bf_car_user.obj` (Gruppen `body`/`wheel_FL/FR/RL/RR`), Texturen `tools/art/out/bf_car_stylized_{body,wheels_left,wheels_right}.png`, UE-Import `tools/ue/import_car_stylized.py` → `/Game/Cars/Textures/T_Stylized*` + `/Game/Cars/M_CarStylized` (Unlit). Eingebettete Fallback-Kopie `Source/Blechfussball/BFCarUserData.h`.
+- Gebackene Maße (CarVisualScale 1,0, P12e einheitlicher Maßstab ohne Streckung): 190 × 97,2 × 74,5 cm, Unterkante −40,7, Dach +33,81; bei `rl_nah` (×0,7) 133 × 68,0 × 52,2 cm (Dach 52,2 uu ueber Boden). Die formnahe Compound-Hitbox (`BFConfig::BFGetShapeHitboxBoxes`, 8 Boxen) ist aus den Oberflächenmaßen dieses Sichtmodells abgeleitet (siehe `.ai\plan\PHYSIK.md` P12e).
+
+## Früheres Nutzer-Auto (Mint, CC0 1.0, nicht mehr als Sichtmodell verwendet)
+
+- Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer; durch „Stylized Car“ ersetzt (alte Dateien nur noch historisch in `tools/art/out/bf_car_user_diffuse.jpg` / Generator `convert_car_user.py`).
 
 ## Bullet Physics
 - In `RocketSim.lib` enthalten; zlib-Lizenz (Datei `Source/ThirdParty/RocketSim/Bullet-LICENSE.txt`).

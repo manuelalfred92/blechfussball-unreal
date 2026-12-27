@@ -111,12 +111,17 @@ namespace BFRS
 	BFROCKETSIM_API void SetBallHitScale(float Scale);
 	BFROCKETSIM_API float GetBallHitScale();
 
-	// Hitbox-Groesse fuer neu hinzugefuegte Autos (P11-3-Testknopf):
+	// Hitbox-Form fuer neu hinzugefuegte Autos (P11-3/P12e):
 	// 0 = Octane (120,507 x 86,699 x 38,659, Versatz 13,876/0/20,755),
 	// 1 = passend zum x1,10-Sichtmodell (209 x 116,6 x 57,1, Versatz
-	// 13,876/0/43,95; Raeder unveraendert). Standard 1 (Nutzerentscheidung
-	// 26.12.). Gilt ab dem naechsten AddOctaneCar-Aufruf; SetHitboxMode
-	// klemmt alles ausser 0 auf 1. Nur RocketSim - Legacy unberuehrt.
+	// 13,876/0/43,95; Raeder unveraendert),
+	// 2 = formnahe konvexe Huelle aus dem Seitenprofil (5 Profilpunkte,
+	// 10 3D-Punkte; flaches waagerechtes Dach auf Z 35,1, gerade Front-
+	// schraege, Unterboden Z -12,5 = 4,5 ueber Boden, kein Bodenkontakt;
+	// rl_nah-Standard, alle Autos gleich; Raeder unveraendert,
+	// Traegheit bleibt Octane). Gilt ab dem naechsten
+	// AddOctaneCar-Aufruf; SetHitboxMode klemmt alles ausser 0/2 auf 1.
+	// Nur RocketSim - Legacy unberuehrt.
 	BFROCKETSIM_API void SetHitboxMode(int32 Mode);
 	BFROCKETSIM_API int32 GetHitboxMode();
 
@@ -175,6 +180,12 @@ namespace BFRS
 	// P12: Diagnose - tatsaechliche Hitbox (config.hitboxSize /
 	// config.hitboxPosOffset) des Autos. Rein lesend, keine Physik-Aenderung.
 	BFROCKETSIM_API bool GetCarHitbox(int32 ArenaHandle, int32 CarIndex, FVector& OutSize, FVector& OutPosOffset);
+	// P12e: zusaetzliche Box-Hitbox-Teile (Modus 2 mit Boxen) des Autos
+	// (Groesse + Offset in Auto-Lokal-UU), rein lesend (Tests/Debug).
+	BFROCKETSIM_API bool GetCarExtraHitboxes(int32 ArenaHandle, int32 CarIndex, TArray<FVector>& OutSizes, TArray<FVector>& OutOffsets);
+	// P12g: Huelle-Punkte (Hitbox-Modus 2, konvexe Huelle) in Auto-Lokal-UU,
+	// rein lesend (Tests/Debug).
+	BFROCKETSIM_API bool GetCarHullPoints(int32 ArenaHandle, int32 CarIndex, TArray<FVector>& OutPoints);
 	BFROCKETSIM_API bool GetBallState(int32 ArenaHandle, FBFRSBall& Out);
 
 	// Setzt den Ball-Zustand (RS-Koordinaten, Rotation als FQuat in RS-Achsen).

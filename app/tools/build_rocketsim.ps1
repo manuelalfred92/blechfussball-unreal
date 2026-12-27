@@ -1,7 +1,8 @@
 # Baut RocketSim als statische Bibliothek und kopiert Header + Lib +
 # Lizenz nach Source\ThirdParty\RocketSim. Quelle muss der Commit
-# c2baacb8f4b441dd8505e63c2aeb5a1679b60b02 sein (MIT, ZealanL) und den
-# lokalen P11-6-Patch enthalten (Arena 1,15x; Source\ThirdParty\RocketSim\patches).
+# c2baacb8f4b441dd8505e63c2aeb5a1679b60b02 sein (MIT, ZealanL) und die
+# lokalen Patches enthalten (P11-6 Arena 1,15x, P12e Compound-Hitbox;
+# Source\ThirdParty\RocketSim\patches).
 # Benoetigt: CMake + Visual Studio 2022 (x64, C++20, Release, /MD).
 # Die RocketSim-.cpp-Dateien werden NICHT kopiert - nur Header und die
 # vorkompilierte RocketSim.lib.
@@ -31,6 +32,15 @@ if ($RlText -notmatch "ARENA_EXTENT_X\s*=\s*4096\.f\s*\*\s*1\.15f") {
 }
 if ($RlText -notmatch "ARENA_HEIGHT\s*=\s*2048\.f\s*\*\s*1\.15f") {
     Write-Host "ROCKETSIM BUILD FAIL: P11-7-Patch fehlt in src\RLConst.h (ARENA_HEIGHT = 2048.f * 1.15f). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P11-6_RLConst_arenascale.patch`""
+    exit 1
+}
+# P12e: Lokaler Patch (mehrteilige Compound-Hitbox im CarConfig) muss im
+# Checkout stehen; sonst wuerde ein Neubau stillschweigend wieder die alte
+# Ein-Box-Lib liefern.
+$CarConfigHeader = Join-Path $RocketSimDir "src\Sim\Car\CarConfig\CarConfig.h"
+$CarConfigText = if (Test-Path $CarConfigHeader) { Get-Content $CarConfigHeader -Raw } else { "" }
+if ($CarConfigText -notmatch "numExtraHitboxes" -or $CarConfigText -notmatch "numHullPoints") {
+    Write-Host "ROCKETSIM BUILD FAIL: P12e/P12g-Patch fehlt in src\Sim\Car\CarConfig\CarConfig.h (numExtraHitboxes/numHullPoints). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P12e_CarConfig_compound_hitbox.patch`""
     exit 1
 }
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {

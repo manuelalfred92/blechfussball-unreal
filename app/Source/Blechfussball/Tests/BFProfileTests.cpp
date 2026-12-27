@@ -31,7 +31,7 @@ bool FBFProfileRLNah::RunTest(const FString& Parameters)
 	{
 		const FBFPhysicsProfileData& D = GetBFPhysicsProfileData();
 		TestTrue(TEXT("rl_nah: Name"), D.Name == TEXT("rl_nah"));
-		TestTrue(TEXT("rl_nah: HitboxMode 0"), D.HitboxMode == 0);
+		TestTrue(TEXT("rl_nah: HitboxMode 2 (Compound)"), D.HitboxMode == 2);
 		TestTrue(TEXT("rl_nah: CarVisualScale 0.7"), FMath::IsNearlyEqual(D.CarVisualScale, 0.7f, 1e-4f));
 		TestTrue(TEXT("rl_nah: Kamera 270/110/110"), FMath::IsNearlyEqual(D.CameraDistance, 270.f, 1e-4f) && FMath::IsNearlyEqual(D.CameraHeight, 110.f, 1e-4f) && FMath::IsNearlyEqual(D.CameraFov, 110.f, 1e-4f));
 		TestTrue(TEXT("BFPhysicsProfileName(RLNah) = rl_nah"), BFPhysicsProfileName(EBFPhysicsProfile::RLNah) == TEXT("rl_nah"));
@@ -47,7 +47,7 @@ bool FBFProfileRLNah::RunTest(const FString& Parameters)
 	}
 	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
 
-	// --- Effektive RocketSim-Werte fuer rl_nah (Octane-Hitbox, RL-Skalierungen 1.0) ---
+	// --- Effektive RocketSim-Werte fuer rl_nah (P12e: Compound-Hitbox, RL-Skalierungen 1.0) ---
 	const FString Root = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("BFRocketSim"), TEXT("meshes"));
 	FString ExportError;
 	if (!TestTrue(TEXT("Mesh-Export"), BFArenaGeometry::ExportRocketSimMesh(Root, ExportError)))
@@ -64,7 +64,7 @@ bool FBFProfileRLNah::RunTest(const FString& Parameters)
 	BFRS::SetBallMassScale(1.0f);
 	BFRS::SetGravityScale(1.0f);
 	BFRS::SetBallHitScale(1.0f);
-	BFRS::SetHitboxMode(GetBFPhysicsProfileData().HitboxMode); // rl_nah: 0
+	BFRS::SetHitboxMode(GetBFPhysicsProfileData().HitboxMode); // rl_nah: 2 (Compound)
 	FVector InvRef = FVector::ZeroVector;
 	{
 		FString ArenaError;
@@ -81,19 +81,39 @@ bool FBFProfileRLNah::RunTest(const FString& Parameters)
 			TestTrue(TEXT("GoalBaseThresholdY = 5892.25"), FMath::IsNearlyEqual(Eff.GoalBaseThresholdY, 5892.25f, 0.01f));
 		}
 		const int32 Car = BFRS::AddOctaneCar(Arena, 0, 0);
-		if (TestTrue(TEXT("AddOctaneCar (rl_nah, Modus 0)"), Car >= 0))
+		if (TestTrue(TEXT("AddOctaneCar (rl_nah, Modus 2)"), Car >= 0))
 		{
+			// P12g/P12h: Modus 2 = formnahe konvexe Huelle; GetCarHitbox liefert die
+			// Diagnose-Bounding-Box, GetCarHullPoints die 10 Huellpunkte, die exakt
+			// BFConfig::BFGetShapeHullVertices entsprechen muessen.
+			FVector WantVerts[BFConfig::ShapeHullVertexCount];
+			BFConfig::BFGetShapeHullVertices(WantVerts);
 			FVector Size, Offset;
 			if (TestTrue(TEXT("GetCarHitbox (rl_nah)"), BFRS::GetCarHitbox(Arena, Car, Size, Offset)))
 			{
-				AddInfo(FString::Printf(TEXT("rl_nah Hitbox: Size=(%.3f, %.3f, %.3f) Offset=(%.3f, %.3f, %.3f)"), Size.X, Size.Y, Size.Z, Offset.X, Offset.Y, Offset.Z));
-				TestTrue(TEXT("Octane-Hitbox 120.507 x 86.699 x 38.659"), (Size - FVector(120.507f, 86.699f, 38.659f)).Size() < 0.01f);
-				TestTrue(TEXT("Octane-Hitbox-Versatz 13.876/0/20.755"), (Offset - FVector(13.876f, 0.f, 20.755f)).Size() < 0.01f);
+				AddInfo(FString::Printf(TEXT("rl_nah Huellen-BBox: Size=(%.3f, %.3f, %.3f) Offset=(%.3f, %.3f, %.3f)"), Size.X, Size.Y, Size.Z, Offset.X, Offset.Y, Offset.Z));
+				TestTrue(TEXT("rl_nah Huellen-BBox 133 x 68 x 47.6, Versatz 13.9/0/11.3"),
+					(Size - FVector(BFConfig::ShapeHullBBoxSizeX, BFConfig::ShapeHullBBoxSizeY, BFConfig::ShapeHullBBoxSizeZ)).Size() < 0.01f &&
+					(Offset - FVector(BFConfig::ShapeHullBBoxOffsetX, BFConfig::ShapeHullBBoxOffsetY, BFConfig::ShapeHullBBoxOffsetZ)).Size() < 0.01f);
+			}
+			TArray<FVector> HullPoints;
+			if (TestTrue(TEXT("GetCarHullPoints (rl_nah)"), BFRS::GetCarHullPoints(Arena, Car, HullPoints)))
+			{
+				TestTrue(TEXT("rl_nah: 10 Huellpunkte (5 Profilpunkte x 2)"), HullPoints.Num() == BFConfig::ShapeHullVertexCount);
+				for (int32 v = 0; v < BFConfig::ShapeHullVertexCount && v < HullPoints.Num(); ++v)
+				{
+					TestTrue(FString::Printf(TEXT("rl_nah Huellpunkt %d == BFConfig"), v), (HullPoints[v] - WantVerts[v]).Size() < 0.01f);
+				}
+			}
+			TArray<FVector> ExtraSizes, ExtraOffsets;
+			if (TestTrue(TEXT("GetCarExtraHitboxes (rl_nah)"), BFRS::GetCarExtraHitboxes(Arena, Car, ExtraSizes, ExtraOffsets)))
+			{
+				TestTrue(TEXT("rl_nah: keine Extra-Boxen in der Huellen-Hitbox"), ExtraSizes.Num() == 0 && ExtraOffsets.Num() == 0);
 			}
 			if (TestTrue(TEXT("GetCarInvInertiaDiag (rl_nah)"), BFRS::GetCarInvInertiaDiag(Arena, Car, InvRef)))
 			{
 				AddInfo(FString::Printf(TEXT("rl_nah invInertiaDiag: (%.6f, %.6f, %.6f)"), InvRef.X, InvRef.Y, InvRef.Z));
-				TestTrue(TEXT("invInertiaDiag Modus 0 ~ Octane-Referenz +-1%"),
+				TestTrue(TEXT("invInertiaDiag Modus 2 (Compound) ~ Octane-Referenz +-1%"),
 					FMath::Abs(InvRef.X - 0.018564f) <= 0.01f * 0.018564f &&
 					FMath::Abs(InvRef.Y - 0.010434f) <= 0.01f * 0.010434f &&
 					FMath::Abs(InvRef.Z - 0.007582f) <= 0.01f * 0.007582f);

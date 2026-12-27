@@ -106,7 +106,9 @@ int32 GetBFHitboxMode()
 
 void SetBFHitboxMode(int32 Value)
 {
-	G_BFHitboxMode = (Value == 0) ? 0 : BFConfig::HitboxModeDefault;
+	// P12e: 0 = Octane, 1 = grosse Sichtbox (custom), 2 = formnahe
+	// Compound-Hitbox (rl_nah-Standard); alles andere -> Standard 1.
+	G_BFHitboxMode = (Value == 0) ? 0 : ((Value == 2) ? 2 : BFConfig::HitboxModeDefault);
 }
 
 int32 BFParseHitboxModeFromCommandLine(const FString& CommandLine)
@@ -129,9 +131,10 @@ int32 BFParseHitboxModeFromCommandLine(const FString& CommandLine)
 		{
 			continue;
 		}
-		return (FCString::Atoi(*Rest) == 0) ? 0 : 1;
+		const int32 Parsed = FCString::Atoi(*Rest);
+		return (Parsed == 0) ? 0 : ((Parsed == 2) ? 2 : 1);
 	}
-	return GetBFPhysicsProfileData().HitboxMode; // P12: Profil-Standard (rl_nah 0, custom 1)
+	return GetBFPhysicsProfileData().HitboxMode; // P12e: Profil-Standard (rl_nah 2, custom 1)
 }
 
 void BFApplyHitboxModeFromCommandLine()

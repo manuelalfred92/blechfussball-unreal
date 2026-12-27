@@ -82,9 +82,10 @@ void ABFGameMode::BeginPlay()
 		// vor dem ersten SpawnMatchActors gesetzt. Auf Clients setzt ihn
 		// zusaetzlich ABFCarActor::BeginPlay.
 		BFApplyCarPivotFromCommandLine();
-		// P11-3: -bf.HitboxMode=0|1 (Standard 1); einmal geloggt, an BFRS
-		// uebergeben, bevor das erste AddOctaneCar laeuft (Host entscheidet;
-		// FBFPhysicsRocketSim::Init reicht ihn ebenfalls durch).
+		// P11-3/P12e: -bf.HitboxMode=0|1|2 (Standard = Profil: rl_nah 2,
+		// custom 1); einmal geloggt, an BFRS uebergeben, bevor das erste
+		// AddOctaneCar laeuft (Host entscheidet; FBFPhysicsRocketSim::Init
+		// reicht ihn ebenfalls durch).
 		BFApplyHitboxModeFromCommandLine();
 		BFRS::SetHitboxMode(GetBFHitboxMode());
 	}

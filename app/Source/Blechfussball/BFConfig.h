@@ -122,12 +122,15 @@ namespace BFConfig
 	constexpr float OctaneWheelRearX = -33.75f;
 	constexpr float OctaneWheelRearY = 29.5f;
 	constexpr float OctaneWheelWidth = 14.f; // 2 * HALF_WIDE aus tools/art/gen_car_v2.py
-	// P11-3: Hitbox Modus 1 (-bf.HitboxMode=1, Standard) - passend zum
+	// P11-3: Hitbox Modus 1 (-bf.HitboxMode=1, custom-Profil) - passend zum
 	// x1,10-Sichtmodell: 209 x 116,6 x 57,1 uu, Versatz (13,876/0/43,95).
 	// Unterkante 15,4 uu ueber SimPos (14 uu ueber Octane-Unterkante gegen
 	// Rampen-Schleifen), Oberkante 72,5 uu ueber SimPos (= 89,5 ueber dem
 	// Boden = Skalierungsdach). Raeder bleiben Octane. Modus 0 = Octane
-	// (oben). Nur RocketSim; Legacy nutzt eigene Konstanten.
+	// (oben), Modus 2 = formnahe konvexe Huelle (BFGetShapeHullProfile,
+	// rl_nah-Standard). Nur RocketSim; Legacy nutzt eigene Konstanten.
+	// HitboxModeDefault bleibt der bisherige Ein-Box-Standard fuer custom
+	// und Rueckfallpfade (Tests).
 	constexpr int32 HitboxModeDefault = 1;
 	constexpr float VisualHitboxLength = 209.f;
 	constexpr float VisualHitboxWidth = 116.6f;
@@ -179,23 +182,74 @@ namespace BFConfig
 	// gebacken auf 180 x 118 x 81,4 cm bei CarVisualScale 1,0 -> bei rl_nah
 	// (x0,7) 126 x 82,6 x 57,0 cm und damit passend zur Octane-Hitbox
 	// (120,507 x 86,699 x 38,659; Oberkante 57,1 ueber Boden).
-	constexpr float CarUserRoofZ = 40.7f;
+	// P12e: einheitlicher Massstab (nicht gestaucht): x1,0 = 190 x 97,2 x 74,5 cm;
+	// bei rl_nah (x0,7) 133 x 68,0 x 52,2 cm; Oberkante x1,0 bei +33,81.
+	constexpr float CarUserRoofZ = 33.81f;
 	// Sicht-Raeder (Achse entlang Y): Mitten in Modell-Lokal-Koordinaten
-	// (cm, aus dem GLB, rund mit Massstab sx skaliert; nominal symmetrisch).
+	// (cm, aus dem GLB, rund mit einheitlichem Massstab 215,93 skaliert).
 	// Nur Sichtmodell/Raddrehung - die Physik-/Debug-Raeder bleiben Octane.
-	constexpr float CarUserWheelRadius = 15.52f;
-	constexpr float CarUserWheelFrontX = 55.18f;
-	constexpr float CarUserWheelFrontY = 45.05f;
-	constexpr float CarUserWheelRearX = -48.8f;
-	constexpr float CarUserWheelRearY = 45.05f;
-	constexpr float CarUserWheelCenterZ = -25.18f;
-	constexpr float CarUserWheelWidth = 18.69f;
+	constexpr float CarUserWheelRadius = 16.38f;
+	constexpr float CarUserWheelFrontX = 58.24f;
+	constexpr float CarUserWheelFrontY = 37.11f;
+	constexpr float CarUserWheelRearX = -51.52f;
+	constexpr float CarUserWheelRearY = 37.11f;
+	constexpr float CarUserWheelCenterZ = -24.32f;
+	constexpr float CarUserWheelWidth = 19.73f;
+
+	// P12g/P12h: Formnahe, einfache Hitbox-Huelle fuer rl_nah (Hitbox-Modus 2,
+	// Standard): Seitenprofil (X/Z) in Sim-Lokal-Koordinaten (X vorn, Z hoch,
+	// Grundlage SimPos = 17,01 ueber Boden) mit halber Breite je Punkt.
+	// RocketSim baut daraus eine btConvexHullShape (Punkte links/rechts
+	// gespiegelt, 2 * ShapeHullPointCount). P12h nach Nutzerzeichnung
+	// (Seiten-Silhouette, einfach): flaches, immer waagerechtes Dach auf
+	// Z 35,1 von der Heckkante bis zur Dachvorderkante, gerade Frontschraege
+	// von der Nase zum Dach, senkrechtes Heck, waagerechter Unterboden auf
+	// Z -12,5 (4,5 uu ueber Boden, kein Bodenkontakt). 5 Profilpunkte:
+	// Heck unten -> Heck oben -> Dach vorn -> Nase oben -> Nase unten.
+	// Alle Autos (AddOctaneCar) nutzen im Modus 2 dieselbe Form. MUSS mit
+	// BFRocketSim.cpp (GShapeHullProfile) uebereinstimmen; Test
+	// Blechfussball.Adapter.HitboxMode prueft die Gleichheit.
+	struct FBFHitboxHullPoint { float X; float Z; float HalfY; };
+	constexpr int32 ShapeHullPointCount = 5;
+	inline void BFGetShapeHullProfile(FBFHitboxHullPoint Out[ShapeHullPointCount])
+	{
+		// Reihenfolge im X/Z-Profil (Hull-Reihenfolge egal, Bullet rechnet sie):
+		// Heck unten -> Heck oben -> Dach vorn -> Nase oben -> Nase unten.
+		Out[0] = { -52.6f, -12.5f, 34.0f };
+		Out[1] = { -52.6f,  35.1f, 27.0f };
+		Out[2] = {  22.0f,  35.1f, 19.0f };
+		Out[3] = {  80.4f,   5.0f, 33.5f };
+		Out[4] = {  80.4f, -12.5f, 34.0f };
+	}
+	// 3D-Huellpunkte (je Profilpunkt links -HalfY, dann rechts +HalfY).
+	constexpr int32 ShapeHullVertexCount = 2 * ShapeHullPointCount;
+	inline void BFGetShapeHullVertices(FVector Out[ShapeHullVertexCount])
+	{
+		FBFHitboxHullPoint P[ShapeHullPointCount];
+		BFGetShapeHullProfile(P);
+		for (int32 i = 0; i < ShapeHullPointCount; ++i)
+		{
+			Out[2 * i] = FVector(P[i].X, -P[i].HalfY, P[i].Z);
+			Out[2 * i + 1] = FVector(P[i].X, P[i].HalfY, P[i].Z);
+		}
+	}
+	// Debug-Kanten der Huelle: Seitenketten links/rechts (2 x (N-1)) plus
+	// Querrippen an jedem Profilpunkt (N).
+	constexpr int32 ShapeHullDebugEdgeCount = 3 * ShapeHullPointCount - 2;
+	// Diagnose-Bounding-Box der Huelle (RocketSim hitboxSize/hitboxPosOffset;
+	// im Modus 2 nicht als Kollisionsbox genutzt, nur GetCarHitbox/Anzeige).
+	constexpr float ShapeHullBBoxSizeX = 133.0f;
+	constexpr float ShapeHullBBoxSizeY = 68.0f;
+	constexpr float ShapeHullBBoxSizeZ = 47.6f;
+	constexpr float ShapeHullBBoxOffsetX = 13.9f;
+	constexpr float ShapeHullBBoxOffsetY = 0.0f;
+	constexpr float ShapeHullBBoxOffsetZ = 11.3f;
 
 	// P12: Sichtmassstab/Sichtmitte aus dem aktiven Profil (rl_nah: 0,7 ->
 	// CenterZ 11,48; custom: 1,1 -> CenterZ 27,76). Die compile-time
 	// Konstanten CarVisualScale/CarVisualCenterZ bleiben als custom-Referenz.
-	// Modell-Unterkante relativ zur Modellmitte (81,4 cm ueber dem Boden:
-	// -40,7 .. +40,68, s. CarUserRoofZ).
+	// Modell-Unterkante relativ zur Modellmitte (P12e: 74,5 cm hoch bei x1,0:
+	// -40,7 .. +33,81, s. CarUserRoofZ).
 	constexpr float CarVisualBottomZ = -40.7f;
 	inline float BFCarVisualScaleRuntime()
 	{

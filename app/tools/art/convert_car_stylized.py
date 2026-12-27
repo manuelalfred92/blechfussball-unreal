@@ -30,9 +30,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "out")
 GLB_DEFAULT = r"C:\Users\manue\Downloads\stylized_car.glb"
-TARGET_LEN = 180.0
-TARGET_WIDTH = 118.0
-TARGET_HEIGHT = 81.4
+TARGET_LEN = 190.0
 BOTTOM_Z = -40.7
 
 COMP_FMT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
@@ -112,11 +110,13 @@ def main():
     ymin = min(p[1] for p in allp); ymax = max(p[1] for p in allp)
     zmin = min(p[2] for p in allp); zmax = max(p[2] for p in allp)
     cx = (xmin + xmax) * 0.5; cy = (ymin + ymax) * 0.5
-    sx = TARGET_LEN / (xmax - xmin)
-    sy = TARGET_WIDTH / (ymax - ymin)
-    sz = TARGET_HEIGHT / (zmax - zmin)
+    # P12e: EINHEITLICHER Massstab (nicht mehr gestaucht/gestreckt) ->
+    # Originalproportionen des Modells bleiben erhalten.
+    sx = sy = sz = TARGET_LEN / (xmax - xmin)
     print(f"Quelle BBox X {xmin:.4f}..{xmax:.4f}, Y {ymin:.4f}..{ymax:.4f}, Z {zmin:.4f}..{zmax:.4f}")
-    print(f"Faktoren (cm/Einheit): sx={sx:.2f} sy={sy:.2f} sz={sz:.2f}; Mitte glTF ({cx:.5f},{cy:.5f}), Boden {zmin:.5f}")
+    print(f"Einheitsfaktor (cm/Einheit): {sx:.2f}; Ziel x1,0: {TARGET_LEN:.1f} x {(ymax-ymin)*sx:.1f} x {(zmax-zmin)*sx:.1f} cm; "
+          f"x0,7 (rl_nah): {TARGET_LEN*0.7:.1f} x {(ymax-ymin)*sx*0.7:.1f} x {(zmax-zmin)*sx*0.7:.1f} cm; "
+          f"Oberkante x1,0: {BOTTOM_Z + (zmax-zmin)*sx:.2f}")
 
     # Fahrtrichtung: der hohe Heckspoiler liegt in glTF +X, also Front = -X.
     # 180-Grad-Drehung um Z (det +1): X' = -X, Y' = -Y (links bleibt links:

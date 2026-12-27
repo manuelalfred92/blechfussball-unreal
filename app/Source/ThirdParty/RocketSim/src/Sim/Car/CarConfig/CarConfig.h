@@ -35,6 +35,21 @@ struct CarConfig {
 
 	// (|yaw| + |pitch| + |roll|) will need to be >= this in order to flip
 	float dodgeDeadzone = 0.5f;
+
+	// P12e (Blechfussball): optionale zusaetzliche Compound-Hitbox-Teile
+	// (Groesse + Offset in Auto-Lokal-Koordinaten, UU). Standard 0 = nur die
+	// Haupt-Hitbox wie bisher.
+	static constexpr int MAX_EXTRA_HITBOXES = 7;
+	int numExtraHitboxes = 0;
+	Vec extraHitboxSizes[MAX_EXTRA_HITBOXES] = {};
+	Vec extraHitboxOffsets[MAX_EXTRA_HITBOXES] = {};
+
+	// P12g (Blechfussball): optionale formnahe konvexe Huelle (Modus 2).
+	// Ab numHullPoints >= 4 ersetzt eine btConvexHullShape aus diesen
+	// Punkten (Auto-Lokal, UU) die Basis-/Extra-Boxen im Compound-Shape.
+	static constexpr int MAX_HULL_POINTS = 32;
+	int numHullPoints = 0;
+	Vec hullPoints[MAX_HULL_POINTS] = {};
 };
 
 #define CAR_CONFIG_SERIALIZATION_FIELDS(name) \

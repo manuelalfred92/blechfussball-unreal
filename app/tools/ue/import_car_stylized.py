@@ -76,6 +76,12 @@ def create_material():
         mat.set_editor_property("shading_model", unreal.ShadingModel.MSM_UNLIT)
     except Exception as exc:
         unreal.log_warning(f"P12d: ShadingModel unlit nicht gesetzt: {exc}")
+    # GLB-Materialien sind doubleSided; einseitiges Material liess Teile des Autos
+    # durchsichtig erscheinen (Backface-Culling). Daher beidseitig rendern.
+    try:
+        mat.set_editor_property("two_sided", True)
+    except Exception as exc:
+        unreal.log_warning(f"P12d: two_sided nicht gesetzt: {exc}")
     mel = unreal.MaterialEditingLibrary
 
     def expr(cls, x, y):
@@ -96,7 +102,7 @@ def create_material():
 
     brightness = expr(unreal.MaterialExpressionScalarParameter, -500, 250)
     brightness.set_editor_property("ParameterName", "Brightness")
-    brightness.set_editor_property("DefaultValue", 1.0)
+    brightness.set_editor_property("DefaultValue", 3.0)
 
     rough = expr(unreal.MaterialExpressionScalarParameter, -500, 400)
     rough.set_editor_property("ParameterName", "Roughness")

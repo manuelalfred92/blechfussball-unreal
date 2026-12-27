@@ -29,18 +29,20 @@ int32 BFParseCarPivotFromCommandLine(const FString& CommandLine);
 // Aus FCommandLine::Get() setzen und einmal loggen (bf.CarPivot=...).
 void BFApplyCarPivotFromCommandLine();
 
-// P11-3: Hitbox-Groesse des RocketSim-Autos, -bf.HitboxMode=0|1
-// (P12: Standard = Profil-Standard, rl_nah 0 / custom 1). 0 = Octane
-// (120,507 x 86,699 x 38,659), 1 = Sichtmodell-passend (209 x 116,6 x 57,1).
-// Nur Physik (Host entscheidet); wird zentral in ABFGameMode::BeginPlay
-// an BFRS uebergeben, bevor Autos angelegt werden. Legacy unveraendert.
-// BFConfig::HitboxModeDefault bleibt 1.
+// P11-3/P12e: Hitbox-Form des RocketSim-Autos, -bf.HitboxMode=0|1|2
+// (P12e: Standard = Profil-Standard, rl_nah 2 / custom 1). 0 = Octane
+// (120,507 x 86,699 x 38,659), 1 = Sichtmodell-passend (209 x 116,6 x 57,1),
+// 2 = formnahe konvexe Huelle aus dem Seitenprofil (BFGetShapeHullProfile,
+// 10 Punkte, flaches Dach, Unterboden 4,5 ueber Boden; alle Autos gleich).
+// Nur Physik (Host entscheidet); wird zentral in
+// ABFGameMode::BeginPlay an BFRS uebergeben, bevor Autos angelegt werden.
+// Legacy unveraendert. BFConfig::HitboxModeDefault bleibt 1.
 extern int32 G_BFHitboxMode;
 int32 GetBFHitboxMode();
 void SetBFHitboxMode(int32 Value);
 // Token-genau wie BFParseCarPivotFromCommandLine (Punkt in -bf.HitboxMode=
-// wird von der Engine zerlegt); explizit 0 -> 0, sonst 1; Fehlt/ungueltig
-// -> Profil-Standard (GetBFPhysicsProfileData().HitboxMode).
+// wird von der Engine zerlegt); explizit 0 -> 0, 2 -> 2, sonst 1;
+// Fehlt/ungueltig -> Profil-Standard (GetBFPhysicsProfileData().HitboxMode).
 int32 BFParseHitboxModeFromCommandLine(const FString& CommandLine);
 // Aus FCommandLine::Get() setzen und einmal loggen (bf.HitboxMode=...).
 void BFApplyHitboxModeFromCommandLine();

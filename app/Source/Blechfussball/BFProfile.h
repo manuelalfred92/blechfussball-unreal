@@ -1,9 +1,10 @@
 #pragma once
 #include "CoreMinimal.h"
 
-// P12: Physik-/Ansicht-Profile. rl_nah ist der neue Standard (Octane-Hitbox,
-// Octane-Traegheit, Sichtmodell x0,7, Kamera 270/110/110); custom ist der
-// bisherige Zustand (Sichtmodell x1,1, grosse Hitbox, Kamera 650/303,6/80,5).
+// P12: Physik-/Ansicht-Profile. rl_nah ist der neue Standard (P12e: formnahe
+// Compound-Hitbox aus 8 Boxen + Octane-Traegheit, Sichtmodell x0,7, Kamera
+// 270/110/110); custom ist der bisherige Zustand (Sichtmodell x1,1, grosse
+// Ein-Box-Hitbox, Kamera 650/303,6/80,5).
 // Die Physik-Skalierungen bleiben in beiden Profilen RL-Standard
 // (Ballmasse 30, Schwerkraft -650, Rueckprall 0,6, BallHitScale/SteerScale/
 // GravityScale 1,0) - sie werden nicht per Profil geaendert.
@@ -17,7 +18,7 @@ struct FBFPhysicsProfileData
 {
 	EBFPhysicsProfile Profile;
 	FString Name;
-	int32 HitboxMode;       // 0 = Octane, 1 = Sichtmodell-passend
+	int32 HitboxMode;       // 0 = Octane, 1 = grosse Sichtbox (custom), 2 = formnahe Compound-Hitbox (rl_nah)
 	float CarVisualScale;   // Sichtmodell-Skalierung
 	float CameraDistance;
 	float CameraHeight;
