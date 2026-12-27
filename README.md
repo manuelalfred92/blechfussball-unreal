@@ -113,7 +113,7 @@ Nicht enthalten: Bots im Online-Match, Training mit mehreren Spielern, Sondermod
 | Leertaste | Sprung; in der Luft Doppelsprung; mit W/A/S/D gerichteter Flip (Dodge) |
 | Shift | Boost |
 | Strg | Powerslide |
-| Q / E | Air Roll (visuelle Drehung in der Luft) |
+| Q / E | Air Roll (Rollen um die Längsachse in der Luft, wirkt auf die Flugbahn) |
 | C | Ballkamera ein/aus |
 | Tab | Spielerliste und Statistiken (gedrückt halten) |
 | Esc | Spielmenü (Weiter / Verlassen) |
@@ -239,11 +239,9 @@ Tatsächlich geprüft wurde nur die Preset-Erkennung: Beide Aufrufe scheiterten 
 
 ## Bewusste Grenzen dieses Stands
 
-- **Kein Wände-/Deckenfahren**: Fahrzeuge bleiben im Spielfeldrechteck (mit Wandabprall) und können nicht in die Torräume fahren; der Ball nutzt Wände, Decke und Tore vollständig.
-- **Air Roll** ist rein visuell (Fahrzeugneigung), ohne Einfluss auf Flugbahn.
 - **Boost** wird nur beim aktiven Drücken verbraucht; Pads werden nur aufgenommen, wenn der Boost nicht bereits voll ist.
 - **Demolition**: nur Überschall-Fahrzeug gegen Gegner bei ausreichendem Aufprall; kein Freundschaftstreffer.
-- **Bots** gibt es nur offline (Match gegen Bots), nicht im Online-Match. Die Bot-KI ist bewusst einfach (Angriff/Deckung, kein Dribbling, keine Flugmanöver).
+- **Bots** gibt es nur offline (Match gegen Bots), nicht im Online-Match; sie spielen in den Stufen Leicht, Normal und Schwer mit Angriffs-/Deckungsverhalten, Boost, Sprung und Doppelsprung.
 - **Training** ist offline und für einen Spieler; es gibt keine Fortschritts-Speicherung über die Sitzung hinaus.
 - **Kein** Instant-Replay, kein Chat, keine Matchhistorie, keine Statistiken über Tore/Schüsse/Eigentore hinaus (Paraden werden nicht erfasst), kein Zuschauermodus.
 - **Kein** Host-Wechsel; Host-Ausfall beendet das Match.
