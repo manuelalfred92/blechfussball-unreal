@@ -1034,8 +1034,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetDirectionalInscatteringColor(FLinearColor(1.0f, 0.94f, 0.84f));
 			C->SetDirectionalInscatteringStartDistance(2500.f);
 		}
+		Fog->Tags.Add(TEXT("BFNightFog"));
 	}
-	if (Fog) Fog->Tags.Add(TEXT("BFNightFog"));
 	// Subtiles Bloom + etwas dunklere Belichtung (kein Auswaschen).
 	if (APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FTransform::Identity))
 	{
@@ -1239,22 +1239,22 @@ const FBFLightPreset& BFArena::GetLightPreset(bool bNight)
 	if (!bInit)
 	{
 		bInit = true;
-		Night.SunIntensity = 0.12f;
+		Night.SunIntensity = 0.45f;
 		Night.SunColor = FLinearColor(0.55f, 0.68f, 1.0f);
-		Night.BounceIntensity = 0.04f;
-		Night.BounceColor = FLinearColor(0.35f, 0.45f, 0.70f);
-		Night.FillIntensity = 0.06f;
-		Night.FillColor = FLinearColor(0.45f, 0.55f, 0.80f);
-		Night.SkyLightIntensity = 0.10f;
-		Night.SkyLightColor = FLinearColor(0.60f, 0.70f, 1.0f);
-		Night.SkyLightLowerHemisphere = FLinearColor(0.02f, 0.025f, 0.04f);
-		Night.SkyIntensity = 0.07f;
-		Night.SkyTint = FLinearColor(0.16f, 0.24f, 0.50f);
-		Night.FloodIntensity = 28000.f;
-		Night.FloodRadius = 11000.f;
+		Night.BounceIntensity = 0.30f;
+		Night.BounceColor = FLinearColor(0.30f, 0.40f, 0.65f);
+		Night.FillIntensity = 0.45f;
+		Night.FillColor = FLinearColor(0.40f, 0.52f, 0.80f);
+		Night.SkyLightIntensity = 0.65f;
+		Night.SkyLightColor = FLinearColor(0.65f, 0.75f, 1.0f);
+		Night.SkyLightLowerHemisphere = FLinearColor(0.04f, 0.05f, 0.08f);
+		Night.SkyIntensity = 0.14f;
+		Night.SkyTint = FLinearColor(0.16f, 0.25f, 0.52f);
+		Night.FloodIntensity = 240000.f;
+		Night.FloodRadius = 16000.f;
 		Night.FloodColor = FLinearColor(1.0f, 0.98f, 0.94f);
-		Night.FogDensity = 0.0040f;
-		Night.FogInscatter = FLinearColor(0.015f, 0.025f, 0.055f);
+		Night.FogDensity = 0.0025f;
+		Night.FogInscatter = FLinearColor(0.02f, 0.035f, 0.07f);
 		Night.FogDirectional = FLinearColor(0.10f, 0.14f, 0.28f);
 	}
 	return bNight ? Night : Day;

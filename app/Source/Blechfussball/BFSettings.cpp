@@ -102,5 +102,5 @@ bool BFResolveNightModeValue(int32 CommandLineNight, bool bAutoShot, bool bSaved
 bool BFResolveNightMode()
 {
 	const FString Cmd = FCommandLine::Get();
-	return BFResolveNightModeValue(BFParseNightModeFromCommandLine(Cmd), FParse::Param(Cmd, TEXT("autoshot")), G_BFSettings.bNightMode);
+	return BFResolveNightModeValue(BFParseNightModeFromCommandLine(Cmd), FParse::Param(*Cmd, TEXT("autoshot")), G_BFSettings.bNightMode);
 }
