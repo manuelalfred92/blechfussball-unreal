@@ -94,6 +94,8 @@ public:
 	// Sicht-Kinder (NameTag, Flamme, DebugBackendText) auf den
 	// modusabhaengigen lokalen Versatz setzen.
 	void ApplyVisualChildOffsets(bool bNewPivot);
+	// Issue #3: Namensschild-Groesse aus G_BFSettings.NameTagScale anwenden.
+	void ApplyNameTagStyle();
 	// Standalone/Listen-Host: Anzeige zwischen den letzten zwei Sim-Schritten.
 	void ApplyRenderAlpha(float Alpha);
 	void SetTeamVisual(int32 InTeam);

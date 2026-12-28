@@ -26,13 +26,31 @@ struct BFSettingsData
 	bool bNightMode = false; // N2: Arena-Nachtmodus (Standard false = Tag)
 	int32 CarModel = 0; // gewaehltes Sichtmodell (BFCarCatalog.h, 0 = Standard)
 	float Sensitivity = 1.0f;
+	// Issue #3: Groesse der Namensschilder als Faktor (1,0 = bisher 34 uu,
+	// Standard 1,5 = 51 uu, geklemmt 0,5..3,0).
+	float NameTagScale = 1.5f;
+	// Issue #2: Zerstörung (Demolition) beim Waehlen des Modus umschaltbar
+	// (Standard AN wie bisher; gespeichert als Demolition=1/0).
+	bool bDemolition = true;
 	// Tastatur-Tastenbelegung (im Menue/Pausenmenue aenderbar; Standard = bisherige feste Belegung).
 	FBFKeyBindingTable KeyBindings;
 	void Load();
 	void Save() const;
 };
 extern BFSettingsData G_BFSettings;
-\n// N2: -bf.Night=0|1 (token-genau): Rueckgabe -1 = kein Token, sonst 0/1.
+
+// Issue #3: Namensschild-Groesse; Standard 1,5, geklemmt auf 0,5..3,0
+// (NaN -> Standard). Weltgroesse = 34 uu Basis mal Faktor.
+inline constexpr float BFNameTagBaseWorldSize = 34.f;
+inline float BFClampNameTagScale(float Scale)
+{
+	return FMath::IsNaN(Scale) ? 1.5f : FMath::Clamp(Scale, 0.5f, 3.0f);
+}
+inline float BFNameTagWorldSize(float Scale)
+{
+	return BFNameTagBaseWorldSize * BFClampNameTagScale(Scale);
+}
+// N2: -bf.Night=0|1 (token-genau): Rueckgabe -1 = kein Token, sonst 0/1.
 int32 BFParseNightModeFromCommandLine(const FString& CommandLine);
 // Vorrang: CLI-Token > Autoshot (ohne Token immer Tag) > gespeicherte Einstellung.
 bool BFResolveNightModeValue(int32 CommandLineNight, bool bAutoShot, bool bSavedNight);

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "BFSim.h"
@@ -45,6 +45,8 @@ public:
 	void ReturnToLobby();
 	void TogglePause();
 	void ApplyArenaLighting();
+	// Issue #3: geaenderte Namensschild-Groesse sofort auf alle Autos anwenden.
+	void ApplyNameTagScale();
 	void EnsureClientArena();
 	void ToggleBallCam();
 	void TogglePlayerList();

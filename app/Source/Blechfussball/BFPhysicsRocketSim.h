@@ -48,6 +48,7 @@ public:
 
 	bool GetPads(TArray<FBFPhysPadState>& Out) override;
 	TArray<FBFPhysEvent> ConsumeEvents() override;
+	bool SetDemolitionEnabled(bool bEnabled) override;
 
 	// Diagnose (P10b): effektive MutatorConfig der Arena aus RocketSim
 	// lesen (Gravity, Ballmasse/-radius/-drag/-maxspeed, Weltreibung/

@@ -732,6 +732,52 @@ bool FBFMatchRocketSimRespawnAfterDemolition::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Issue #2: Zerstörung (Demolition) ist optional (Modus-Wahl). Mit AUS stoesst
+// ein supersonischer Treffer nur an (kein demolition-Ereignis, Opfer aktiv),
+// mit AN wird zerstoert. Geprueft fuer RocketSim (DemoMode) und Legacy (Flag).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMatchRocketSimDemolitionToggle, TEXT("Blechfussball.Match.DemolitionToggle"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFMatchRocketSimDemolitionToggle::RunTest(const FString& Parameters)
+{
+	RocketGuard Guard;
+	auto RunCase = [](EBFPhysBackend Backend, bool bEnabled, bool& bOutDemoed, bool& bOutVictimActive, bool& bOutBackendOk)
+	{
+		SetBFPhysicsBackend(Backend);
+		FBFSim Sim;
+		Sim.SetDemolitionEnabled(bEnabled);
+		InitSim(Sim);
+		bOutBackendOk = Sim.bUseRocketSim == (Backend == EBFPhysBackend::RocketSim);
+		Sim.DebugSetCar(0, FVector(-4000.f, 0.f, BFConfig::CarRestOffset), 0.f, 100.f);
+		Sim.DebugSetCar(1, FVector(0.f, 0.f, BFConfig::CarRestOffset), 180.f, 33.f);
+		FBFInput In;
+		In.Throttle = 1.f; In.Boost = true;
+		bOutDemoed = false;
+		for (int32 i = 0; i < FMath::RoundToInt(8.f / Dt) && !bOutDemoed; ++i)
+			for (const FMatchEvent& E : StepSim(Sim, In))
+				if (E.Type == TEXT("demolition") && E.Victim == 1) bOutDemoed = true;
+		bOutVictimActive = Sim.Cars[1].Active;
+	};
+	bool bDemoOn = false, bActiveOn = true, bBackendOn = false;
+	RunCase(EBFPhysBackend::RocketSim, true, bDemoOn, bActiveOn, bBackendOn);
+	TestTrue(TEXT("RocketSim-Backend aktiv"), bBackendOn);
+	TestTrue(TEXT("RocketSim, Zerstörung AN: Opfer zerstoert"), bDemoOn && !bActiveOn);
+	bool bDemoOff = true, bActiveOff = false, bBackendOff = false;
+	RunCase(EBFPhysBackend::RocketSim, false, bDemoOff, bActiveOff, bBackendOff);
+	TestTrue(TEXT("RocketSim-Backend aktiv (AUS)"), bBackendOff);
+	TestTrue(TEXT("RocketSim, Zerstörung AUS: keine Demolition"), !bDemoOff);
+	TestTrue(TEXT("RocketSim, Zerstörung AUS: Opfer bleibt aktiv"), bActiveOff);
+	bool bLegacyDemoOn = false, bLegacyActiveOn = true, bLegacyBackendOn = false;
+	RunCase(EBFPhysBackend::Legacy, true, bLegacyDemoOn, bLegacyActiveOn, bLegacyBackendOn);
+	TestTrue(TEXT("Legacy-Backend aktiv"), bLegacyBackendOn);
+	TestTrue(TEXT("Legacy, Zerstörung AN: Opfer zerstoert"), bLegacyDemoOn && !bLegacyActiveOn);
+	bool bLegacyDemoOff = true, bLegacyActiveOff = false, bLegacyBackendOff = false;
+	RunCase(EBFPhysBackend::Legacy, false, bLegacyDemoOff, bLegacyActiveOff, bLegacyBackendOff);
+	TestTrue(TEXT("Legacy, Zerstörung AUS: keine Demolition"), !bLegacyDemoOff);
+	TestTrue(TEXT("Legacy, Zerstörung AUS: Opfer bleibt aktiv"), bLegacyActiveOff);
+	SetBFPhysicsBackend(EBFPhysBackend::Legacy);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFMatchRocketSimOvertimeOnTie, TEXT("Blechfussball.Match.OvertimeOnTie"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FBFMatchRocketSimOvertimeOnTie::RunTest(const FString& Parameters)

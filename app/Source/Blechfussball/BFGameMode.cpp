@@ -339,6 +339,9 @@ void ABFGameMode::StartMatch()
 						if (PS->PeerId == S->LobbyPlayers[i].PeerId) { PS->Slot = Slot; break; }
 				++Slot;
 			}
+	// Issue #2: Zerstörung aus der Modus-Wahl (Bots/Hosten) uebernehmen.
+	Sim.SetDemolitionEnabled(G_BFSettings.bDemolition);
+	UE_LOG(LogTemp, Log, TEXT("Modus: Zerstörung=%s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS"));
 	Sim.Setup(S->Format, Names, false, 0);
 	Sim.Start();
 	bMatchRunning = true; bResultsSent = false; bTraining = false; bOfflineBots = false;
@@ -412,6 +415,9 @@ void ABFGameMode::StartOfflineBotMatch(int32 Format, int32 Diff)
 	TArray<FString> Names;
 	Names.Add(TEXT("Spieler"));
 	for (int32 i = 1; i < Format * 2; ++i) Names.Add(FString::Printf(TEXT("Bot %d"), i));
+	// Issue #2: Zerstörung aus der Modus-Wahl (Bots).
+	Sim.SetDemolitionEnabled(G_BFSettings.bDemolition);
+	UE_LOG(LogTemp, Log, TEXT("Modus: Zerstörung=%s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS"));
 	Sim.Setup(Format, Names, false, 0);
 	Sim.Start();
 	SetupBots(Format);
@@ -436,6 +442,9 @@ void ABFGameMode::StartOfflineTraining(int32 Mode)
 	if (GetNetMode() == NM_Client) return;
 	bOnline = false; bOfflineBots = false; bTraining = true;
 	TArray<FString> Names = { TEXT("Spieler"), TEXT("Training") };
+	// Issue #2: Zerstörung aus der Modus-Wahl (Training).
+	Sim.SetDemolitionEnabled(G_BFSettings.bDemolition);
+	UE_LOG(LogTemp, Log, TEXT("Modus: Zerstörung=%s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS"));
 	Sim.Setup(1, Names, true, FMath::Clamp(Mode, 0, 2));
 	Sim.Start();
 	bMatchRunning = true; bResultsSent = false;

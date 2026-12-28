@@ -8,6 +8,12 @@ FBFSim::~FBFSim() = default;
 
 int32 FBFSim::PhysicsCarCount() const { return Physics.IsValid() ? Physics->CarCount() : 0; }
 
+void FBFSim::SetDemolitionEnabled(bool bEnabled)
+{
+	bDemolitionEnabled = bEnabled;
+	if (Physics.IsValid()) Physics->SetDemolitionEnabled(bEnabled);
+}
+
 static float MoveToward(float Current, float Target, float MaxDelta)
 {
 	if (Current < Target) return FMath::Min(Current + MaxDelta, Target);
@@ -246,6 +252,8 @@ void FBFSim::EnsurePhysicsBackend()
 			return;
 		}
 	}
+	// Issue #2: gewaehlte Zerstoerungs-Option auf die Arena uebernehmen.
+	Physics->SetDemolitionEnabled(bDemolitionEnabled);
 }
 
 void FBFSim::SyncFromPhysics()
@@ -797,7 +805,7 @@ void FBFSim::CarCarCollisions(TArray<FMatchEvent>& Events)
 			Cars[i].Pos -= N * Pen * 0.5f;
 			Cars[j].Pos += N * Pen * 0.5f;
 			float Approach = (Cars[i].Vel - Cars[j].Vel).Dot(N);
-			if (Cars[i].Team != Cars[j].Team)
+			if (bDemolitionEnabled && Cars[i].Team != Cars[j].Team)
 			{
 				if (Cars[i].Supersonic && Approach > DemolitionMinApproach)
 				{

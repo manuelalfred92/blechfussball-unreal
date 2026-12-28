@@ -58,14 +58,14 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (82 Tests, zuletzt + Camera.CarCameraMotion) - abgeleitet aus den
+# Vollstaendige erwartete Liste (84 Tests, zuletzt + Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
     "Blechfussball.Arena.Determinism", "Blechfussball.Arena.Dimensions",
     "Blechfussball.Arena.Normals", "Blechfussball.Arena.Seams", "Blechfussball.Arena.VisualRampClearance",
     "Blechfussball.Match.BallHitEvent", "Blechfussball.Match.BallHitNoContactNoHit",
-    "Blechfussball.Match.BallHitOnlyTouchingCar", "Blechfussball.Match.DemolitionDuringGoalPause",
+    "Blechfussball.Match.BallHitOnlyTouchingCar", "Blechfussball.Match.DemolitionDuringGoalPause", "Blechfussball.Match.DemolitionToggle",
     "Blechfussball.Match.FormatChangeCarCount", "Blechfussball.Match.GoalOnce",
     "Blechfussball.Match.HitVolumeThreshold", "Blechfussball.Match.KickoffAndDrive",
     "Blechfussball.Match.MeasurementRocketSim", "Blechfussball.Match.OvertimeOnTie",
@@ -92,7 +92,7 @@ $Expected = @(
     "Blechfussball.Physics.WallJump",
     "Blechfussball.Camera.AngleSetting", "Blechfussball.Camera.BallCamFraming", "Blechfussball.Camera.CarCameraMotion", "Blechfussball.Camera.GoalCamera", "Blechfussball.Camera.OrbitCenter", "Blechfussball.Camera.RLCameraFraming", "Blechfussball.Camera.RenderInterp", "Blechfussball.Camera.WallCamera",
     "Blechfussball.Profile.Contact", "Blechfussball.Profile.RLNah",
-    "Blechfussball.Settings.NightMode",
+    "Blechfussball.Settings.NameTagSize", "Blechfussball.Settings.NightMode",
     "Blechfussball.Input.Cadence60", "Blechfussball.Input.GamepadMapping",
     "Blechfussball.Input.JumpEdgeAndHold", "Blechfussball.Input.KeyBindings",
     "Blechfussball.RocketSim.AirRoll", "Blechfussball.RocketSim.CarBallReference",

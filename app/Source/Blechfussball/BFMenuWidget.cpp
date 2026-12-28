@@ -1,4 +1,4 @@
-#include "BFMenuWidget.h"
+﻿#include "BFMenuWidget.h"
 #include "BFDebug.h"
 #include "BFPlayerController.h"
 #include "BFGameMode.h"
@@ -73,6 +73,15 @@ void UBFMenuWidget::BuildTree()
 		if (auto* PC = PCOf(this)) PC->ApplyArenaLighting();
 		RefreshNightLabels();
 	};
+	// Issue #2: Zerstörung beim Waehlen des Modus (Bots/Hosten) umschaltbar.
+	auto ToggleDemolition = [this]()
+	{
+		G_BFSettings.bDemolition = !G_BFSettings.bDemolition;
+		G_BFSettings.Save();
+		RefreshDemolitionLabels();
+		SetStatus(FString::Printf(TEXT("Zerstörung: %s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS")));
+	};
+
 	// --- Hauptmenue ---
 	MainPanel = MakePanel(TEXT("HAUPTMENÜ"));
 	NameEdit = MakeEdit(MainPanel, G_BFSettings.PlayerName);
@@ -97,6 +106,7 @@ void UBFMenuWidget::BuildTree()
 	}
 	HostPortEdit = MakeEdit(HostPanel, TEXT("7777"));
 	HostPasswordEdit = MakeEdit(HostPanel, TEXT(""));
+	MakeButton(HostPanel, TEXT("Zerstörung: AN"), [ToggleDemolition](){ ToggleDemolition(); }, 340.f, &DemoLabelHost);
 	MakeButton(HostPanel, TEXT("Spiel hosten"), [this](){ if (auto* PC = PCOf(this)) { G_BFSettings.PlayerName = NameEdit->GetText().ToString(); PC->StartHosting(); } });
 	MakeButton(HostPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
@@ -119,6 +129,7 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(BotsPanel, TEXT("Schwierigkeit: Leicht"), [this](){ SelectedDifficulty = 0; SetStatus(TEXT("Schwierigkeit: Leicht")); });
 	MakeButton(BotsPanel, TEXT("Schwierigkeit: Normal"), [this](){ SelectedDifficulty = 1; SetStatus(TEXT("Schwierigkeit: Normal")); });
 	MakeButton(BotsPanel, TEXT("Schwierigkeit: Schwer"), [this](){ SelectedDifficulty = 2; SetStatus(TEXT("Schwierigkeit: Schwer")); });
+	MakeButton(BotsPanel, TEXT("Zerstörung: AN"), [ToggleDemolition](){ ToggleDemolition(); }, 340.f, &DemoLabelBots);
 	MakeButton(BotsPanel, TEXT("Match starten"), [this](){ if (auto* PC = PCOf(this)) PC->StartBotMatch(); });
 	MakeButton(BotsPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
@@ -127,6 +138,7 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(TrainingPanel, TEXT("Freies Training"), [this](){ SelectedTraining = 0; if (auto* PC = PCOf(this)) PC->StartTraining(); });
 	MakeButton(TrainingPanel, TEXT("Schusstraining"), [this](){ SelectedTraining = 1; if (auto* PC = PCOf(this)) PC->StartTraining(); });
 	MakeButton(TrainingPanel, TEXT("Flankentraining"), [this](){ SelectedTraining = 2; if (auto* PC = PCOf(this)) PC->StartTraining(); });
+	MakeButton(TrainingPanel, TEXT("Zerstörung: AN"), [ToggleDemolition](){ ToggleDemolition(); }, 340.f, &DemoLabelTraining);
 	MakeButton(TrainingPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
 	// --- Steuerung ---
@@ -151,6 +163,8 @@ void UBFMenuWidget::BuildTree()
 	SfxSlider = NewObject<USlider>(this); SfxSlider->SetStepSize(0.01f); SfxSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); SfxSlider->SetValue(G_BFSettings.SfxVolume); SettingsPanel->AddChild(SfxSlider);
 	MusicVolumeLabel = MakeText(SettingsPanel, TEXT("Musik"), 18.f);
 	MusicSlider = NewObject<USlider>(this); MusicSlider->SetStepSize(0.01f); MusicSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); MusicSlider->SetValue(G_BFSettings.MusicVolume); SettingsPanel->AddChild(MusicSlider);
+	NameTagLabel = MakeText(SettingsPanel, TEXT("Namensschild-Größe"), 18.f);
+	NameTagSlider = NewObject<USlider>(this); NameTagSlider->SetMinValue(0.5f); NameTagSlider->SetMaxValue(3.f); NameTagSlider->SetStepSize(0.05f); NameTagSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); NameTagSlider->SetValue(BFClampNameTagScale(G_BFSettings.NameTagScale)); SettingsPanel->AddChild(NameTagSlider);
 	MakeButton(SettingsPanel, TEXT("Tastenbelegung Tastatur ändern"), [this](){ ShowKeyPanel(false, 0); });
 	MakeButton(SettingsPanel, TEXT("Tastenbelegung Controller ändern"), [this](){ ShowKeyPanel(true, 0); });
 	MakeButton(SettingsPanel, TEXT("Arena: TAG"), [ToggleNight](){ ToggleNight(); }, 340.f, &NightLabelSettings);
@@ -160,7 +174,9 @@ void UBFMenuWidget::BuildTree()
 		if (MasterSlider) G_BFSettings.MasterVolume = SnapSettingsSliderValue(MasterSlider, MasterSlider->GetValue());
 		if (SfxSlider) G_BFSettings.SfxVolume = SnapSettingsSliderValue(SfxSlider, SfxSlider->GetValue());
 		if (MusicSlider) G_BFSettings.MusicVolume = SnapSettingsSliderValue(MusicSlider, MusicSlider->GetValue());
+		if (NameTagSlider) G_BFSettings.NameTagScale = BFClampNameTagScale(SnapSettingsSliderValue(NameTagSlider, NameTagSlider->GetValue()));
 		G_BFSettings.Save();
+		if (auto* PC = PCOf(this)) { PC->ApplyNameTagScale(); }
 		if (SettingsReturnTarget == 1) ShowPause(true); else ShowMain();
 	});
 
@@ -253,7 +269,7 @@ void UBFMenuWidget::BuildTree()
 		return Panel;
 	};
 	KeysPanel = BuildKeyPanel(TEXT("BELEGUNG TASTATUR"), false,
-		TEXT("Taste drücken (Esc bricht ab)."), KeyPanelActions, KeyCaptions);
+		TEXT("Taste oder Maustaste drücken (Esc bricht ab)."), KeyPanelActions, KeyCaptions);
 	PadKeysPanel = BuildKeyPanel(TEXT("BELEGUNG CONTROLLER"), true,
 		TEXT("Controller-Taste oder Stick/Trigger bewegen (Start bricht ab)."), PadPanelActions, PadKeyCaptions);
 
@@ -294,6 +310,7 @@ void UBFMenuWidget::BuildTree()
 	if (auto* CSlot = Cast<UCanvasPanelSlot>(StatusText->Slot)) { CSlot->SetAnchors(FAnchors(0.5f, 0.92f, 0.5f, 0.92f)); CSlot->SetAlignment(FVector2D(0.5f, 0.5f)); }
 
 	RefreshNightLabels();
+	RefreshDemolitionLabels();
 	RefreshKeyLabels();
 	RefreshControlsList();
 	RefreshCarLabels();
@@ -359,6 +376,23 @@ FReply UBFMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEve
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
+// Issue #1: Maustasten erreichen UMG als Vorschau-Mausereignis (Tunnel), bevor
+// der Button unter dem Zeiger klickt. Waehrend der Tastaturaufnahme wird der
+// Klick als Belegung verbraucht; im Controller-Panel bleibt er ohne Wirkung.
+FReply UBFMenuWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (IsCapturingKey() && GetCapturingDevice() == 0)
+	{
+		const FKey Button = InMouseEvent.GetEffectingButton();
+		if (BFIsMouseButtonKey(Button))
+		{
+			HandleCapturedKey(Button);
+			return FReply::Handled();
+		}
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 void UBFMenuWidget::BeginKeyCapture(bool bGamepad, int32 ActionIndex)
 {
 	const TArray<EBFKeyAction>& Actions = bGamepad ? PadPanelActions : KeyPanelActions;
@@ -366,7 +400,7 @@ void UBFMenuWidget::BeginKeyCapture(bool bGamepad, int32 ActionIndex)
 	CapturingDevice = bGamepad ? 1 : 0;
 	CapturingKeyIndex = ActionIndex;
 	RefreshKeyLabels();
-	SetStatus(bGamepad ? TEXT("Controller-Eingabe drücken (Start = abbrechen)") : TEXT("Neue Taste drücken (Esc = abbrechen)"));
+	SetStatus(bGamepad ? TEXT("Controller-Eingabe drücken (Start = abbrechen)") : TEXT("Neue Taste oder Maustaste drücken (Esc = abbrechen)"));
 	// Tasten-Fokus auf das Menue-Widget legen, damit NativeOnKeyDown die
 	// naechste Taste/Button-Eingabe erhaelt (auch Tab/Esc/Gamepad-Buttons).
 	SetKeyboardFocus();
@@ -500,6 +534,15 @@ void UBFMenuWidget::RefreshNightLabels()
 	if (NightLabelSettings) NightLabelSettings->SetText(Label);
 }
 
+void UBFMenuWidget::RefreshDemolitionLabels()
+{
+	// Issue #2: Zerstörung im Modus (Bots/Hosten) umschaltbar.
+	const FText Label = FText::FromString(FString::Printf(TEXT("Zerstörung: %s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS")));
+	if (DemoLabelBots) DemoLabelBots->SetText(Label);
+	if (DemoLabelHost) DemoLabelHost->SetText(Label);
+	if (DemoLabelTraining) DemoLabelTraining->SetText(Label);
+}
+
 float UBFMenuWidget::SnapSettingsSliderValue(USlider* Slider, float Value) const
 {
 	if (!Slider) return Value;
@@ -511,7 +554,7 @@ float UBFMenuWidget::SnapSettingsSliderValue(USlider* Slider, float Value) const
 	else if (Slider == FovSlider) Step = 1.f;
 	else if (Slider == CamAngleSlider) Step = 0.5f;
 	else if (Slider == MasterSlider || Slider == SfxSlider || Slider == MusicSlider) Step = 0.01f;
-	else if (Slider == CamStiffnessSlider) Step = 0.05f;
+	else if (Slider == NameTagSlider || Slider == CamStiffnessSlider) Step = 0.05f;
 	else if (Slider == CamSwivelSlider || Slider == CamTransitionSlider) Step = 0.1f;
 	const float Snapped = Step > 0.f ? FMath::GridSnap(Value, Step) : Value;
 	return FMath::Clamp(Snapped, Slider->GetMinValue(), Slider->GetMaxValue());
@@ -574,6 +617,12 @@ void UBFMenuWidget::RefreshSettingsLabels()
 	SetDecimal(CameraSwivelLabel, CamSwivelSlider, TEXT("Schwenkgeschwindigkeit"), 1, TEXT(" (rechter Stick)"));
 	SetDecimal(CameraTransitionLabel, CamTransitionSlider, TEXT("Übergangsgeschwindigkeit"), 1, TEXT(" (Ball-/Autokamera)"));
 	if (CameraShakeLabel) CameraShakeLabel->SetText(FText::FromString(bPendingCameraShake ? TEXT("Kamerawackeln: AN") : TEXT("Kamerawackeln: AUS")));
+	if (NameTagLabel && NameTagSlider)
+	{
+		FString TagText = FString::Printf(TEXT("%.2f"), SnapSettingsSliderValue(NameTagSlider, NameTagSlider->GetValue()));
+		TagText.ReplaceInline(TEXT("."), TEXT(","));
+		NameTagLabel->SetText(FText::FromString(FString::Printf(TEXT("Namensschild-Größe: %s"), *TagText)));
+	}
 }
 
 UTextBlock* UBFMenuWidget::MakeText(UPanelWidget* Parent, const FString& Label, float Size, FLinearColor Col)
@@ -630,6 +679,7 @@ void UBFMenuWidget::ShowSettings(bool bFromPause)
 	if (MasterSlider) MasterSlider->SetValue(SnapSettingsSliderValue(MasterSlider, G_BFSettings.MasterVolume));
 	if (SfxSlider) SfxSlider->SetValue(SnapSettingsSliderValue(SfxSlider, G_BFSettings.SfxVolume));
 	if (MusicSlider) MusicSlider->SetValue(SnapSettingsSliderValue(MusicSlider, G_BFSettings.MusicVolume));
+	if (NameTagSlider) NameTagSlider->SetValue(SnapSettingsSliderValue(NameTagSlider, BFClampNameTagScale(G_BFSettings.NameTagScale)));
 	RefreshNightLabels();
 	RefreshSettingsLabels();
 	SetOnlyVisible(SettingsPanel);

@@ -43,6 +43,8 @@ void BFSettingsData::Load()
 			else if (Key == TEXT("CameraTransitionSpeed")) CameraTransitionSpeed = FMath::Clamp(ToF(Value), 1.f, 2.f);
 			else if (Key == TEXT("CameraShake")) bCameraShake = (Value == TEXT("1"));
 			else if (Key == TEXT("Sensitivity")) Sensitivity = ToF(Value);
+			else if (Key == TEXT("NameTagScale")) NameTagScale = BFClampNameTagScale(ToF(Value));
+			else if (Key == TEXT("Demolition")) bDemolition = (Value == TEXT("1"));
 			else if (Key == TEXT("Profile")) { Profile = Value; bProfileSeen = true; }
 			else if (Key == TEXT("CameraRev")) CameraRev = FCString::Atoi(*Value);
 			else if (Key == TEXT("NightMode")) bNightMode = (Value == TEXT("1"));
@@ -74,6 +76,8 @@ void BFSettingsData::Save() const
 	Text += FString::Printf(TEXT("CameraStiffness=%0.2f\nCameraSwivelSpeed=%0.1f\nCameraTransitionSpeed=%0.1f\nCameraShake=%d\n"),
 		CameraStiffness, CameraSwivelSpeed, CameraTransitionSpeed, bCameraShake ? 1 : 0);
 	Text += FString::Printf(TEXT("CarModel=%d\n"), CarModel);
+	Text += FString::Printf(TEXT("NameTagScale=%0.2f\n"), BFClampNameTagScale(NameTagScale));
+	Text += FString::Printf(TEXT("Demolition=%d\n"), bDemolition ? 1 : 0);
 	Text += BFSerializeKeyBindings(KeyBindings);
 	FFileHelper::SaveStringToFile(Text, *SettingsPath());
 }

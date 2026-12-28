@@ -328,4 +328,8 @@ public:
 	// Ereignisse seit dem letzten Aufruf (Tor, Bump, Demolition, Pad).
 	// Leert die Warteschlange.
 	virtual TArray<FBFPhysEvent> ConsumeEvents() = 0;
+
+	// Issue #2: Zerstörung (Demolition) umschalten; false = Kontakte stossen
+	// nur an. Standard an. Gibt false zurueck, wenn nicht initialisiert.
+	virtual bool SetDemolitionEnabled(bool bEnabled) = 0;
 };

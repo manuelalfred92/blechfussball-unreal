@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
 #include "UObject/NoExportTypes.h"
@@ -32,6 +32,9 @@ public:
 	virtual void NativeConstruct() override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	// Mausbelegung (Issue #1): Maustasten waehrend der Aufnahme abfangen, bevor
+	// ein Klick unter dem Zeiger einen Menue-Button ausloest.
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	void BuildTree();
 	void ShowMain();
 	void ShowHost();
@@ -91,6 +94,9 @@ public:
 	UPROPERTY() UTextBlock* DevModeLabel = nullptr;
 	UPROPERTY() UTextBlock* NightLabelPause = nullptr;
 	UPROPERTY() UTextBlock* NightLabelSettings = nullptr;
+	UPROPERTY() UTextBlock* DemoLabelBots = nullptr;
+	UPROPERTY() UTextBlock* DemoLabelHost = nullptr;
+	UPROPERTY() UTextBlock* DemoLabelTraining = nullptr;
 	UPROPERTY() UTextBlock* CarLabelMain = nullptr;
 	UPROPERTY() UTextBlock* CarLabelLobby = nullptr;
 	UPROPERTY() UVerticalBox* LobbyListBox = nullptr;
@@ -109,6 +115,7 @@ public:
 	UPROPERTY() USlider* CamStiffnessSlider = nullptr;
 	UPROPERTY() USlider* CamSwivelSlider = nullptr;
 	UPROPERTY() USlider* CamTransitionSlider = nullptr;
+	UPROPERTY() USlider* NameTagSlider = nullptr;
 	UPROPERTY() UTextBlock* MasterVolumeLabel = nullptr;
 	UPROPERTY() UTextBlock* SfxVolumeLabel = nullptr;
 	UPROPERTY() UTextBlock* MusicVolumeLabel = nullptr;
@@ -120,6 +127,7 @@ public:
 	UPROPERTY() UTextBlock* CameraSwivelLabel = nullptr;
 	UPROPERTY() UTextBlock* CameraTransitionLabel = nullptr;
 	UPROPERTY() UTextBlock* CameraShakeLabel = nullptr;
+	UPROPERTY() UTextBlock* NameTagLabel = nullptr;
 	// USlider::OnValueChanged (dynamischer Delegate, Bindung in BuildTree).
 	UFUNCTION() void HandleSettingsSliderChanged(float Value);
 	// P15c: Reentranzschutz, waehrend der Handler den Regler auf den Schritt setzt.
@@ -144,6 +152,7 @@ private:
 	float SnapSettingsSliderValue(USlider* Slider, float Value) const;
 	int32 SettingsReturnTarget = 0; // 0 = Hauptmenue, 1 = Pause
 	void RefreshNightLabels();
+	void RefreshDemolitionLabels();
 	void RefreshCarLabels();
 	void CycleCarModel();
 	void RefreshKeyLabels();

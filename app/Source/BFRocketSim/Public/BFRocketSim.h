@@ -150,8 +150,16 @@ namespace BFRS
 		float BoostAccelAir = 0.f;
 		float BoostUsedPerSecond = 0.f;
 		float CarSpawnBoostAmount = 0.f;
+		bool bDemoEnabled = true; // MutatorConfig.demoMode != DISABLED (Issue #2)
 	};
 	BFROCKETSIM_API bool GetEffectiveMutatorConfig(int32 ArenaHandle, FBFRSMutatorConfig& Out);
+
+	// Issue #2: Zerstörung (Demolition) einer bestehenden Arena umschalten.
+	// true = RocketSim DemoMode::NORMAL, false = DemoMode::DISABLED (Kontakte
+	// stossen nur noch an, kein Auto wird zerstoert). Setzt die MutatorConfig
+	// neu; Ballmasse/-radius bleiben ungleich, daher kein Ball-Reset.
+	// Gibt false zurueck, wenn der Handle unbekannt ist.
+	BFROCKETSIM_API bool SetDemoEnabled(int32 ArenaHandle, bool bEnabled);
 
 	// Erzeugt eine Soccar-Arena. Gibt einen Handle >= 0 zurueck oder -1.
 	BFROCKETSIM_API int32 CreateArena(float TickRate = 120.f, FString* OutError = nullptr);

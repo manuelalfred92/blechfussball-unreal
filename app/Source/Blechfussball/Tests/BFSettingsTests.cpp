@@ -35,3 +35,20 @@ bool FBFSettingsNightMode::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Nacht: LEDs/Pads/Torrahmen deutlich heller"), Night.LedIntensity > Day.LedIntensity * 2.f && Night.PadBoost > Day.PadBoost * 1.5f && Night.GoalLedBoost > Day.GoalLedBoost * 1.5f);
 	return true;
 }
+
+// Issue #2/#3: Modus-Option Zerstörung (Standard AN) und Namensschild-Groesse
+// (Standard 1,5 = 51 uu, geklemmt 0,5..3,0). Liest/schreibt keine Datei.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFSettingsNameTagSize, TEXT("Blechfussball.Settings.NameTagSize"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFSettingsNameTagSize::RunTest(const FString& Parameters)
+{
+	const BFSettingsData Defaults;
+	TestTrue(TEXT("Standard NameTagScale 1,5"), FMath::IsNearlyEqual(Defaults.NameTagScale, 1.5f, 1e-4f));
+	TestTrue(TEXT("Standard Zerstörung AN"), Defaults.bDemolition);
+	TestTrue(TEXT("Klemme unten 0,5"), FMath::IsNearlyEqual(BFClampNameTagScale(0.1f), 0.5f, 1e-4f));
+	TestTrue(TEXT("Klemme oben 3,0"), FMath::IsNearlyEqual(BFClampNameTagScale(9.f), 3.0f, 1e-4f));
+	TestTrue(TEXT("Weltgroesse Standard 1,0 = 34 uu"), FMath::IsNearlyEqual(BFNameTagWorldSize(1.f), 34.f, 1e-3f));
+	TestTrue(TEXT("Weltgroesse 1,5 = 51 uu"), FMath::IsNearlyEqual(BFNameTagWorldSize(1.5f), 51.f, 1e-3f));
+	TestTrue(TEXT("Weltgroesse geklemmt 3,0 = 102 uu"), FMath::IsNearlyEqual(BFNameTagWorldSize(9.f), 102.f, 1e-3f));
+	return true;
+}

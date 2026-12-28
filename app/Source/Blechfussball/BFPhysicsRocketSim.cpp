@@ -415,6 +415,12 @@ bool FBFPhysicsRocketSim::GetEffectiveMutatorConfig(BFRS::FBFRSMutatorConfig& Ou
 	return BFRS::GetEffectiveMutatorConfig(ArenaHandle, Out);
 }
 
+bool FBFPhysicsRocketSim::SetDemolitionEnabled(bool bEnabled)
+{
+	if (!IsInitialized()) return false;
+	return BFRS::SetDemoEnabled(ArenaHandle, bEnabled);
+}
+
 TArray<FBFPhysEvent> FBFPhysicsRocketSim::ConsumeEvents()
 {
 	TArray<FBFPhysEvent> Result = PendingEvents;

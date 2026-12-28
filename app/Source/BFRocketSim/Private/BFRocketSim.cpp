@@ -393,6 +393,17 @@ bool BFRS::GetEffectiveMutatorConfig(int32 ArenaHandle, FBFRSMutatorConfig& Out)
 	Out.BoostAccelAir = Mut.boostAccelAir;
 	Out.BoostUsedPerSecond = Mut.boostUsedPerSecond;
 	Out.CarSpawnBoostAmount = Mut.carSpawnBoostAmount;
+	Out.bDemoEnabled = Mut.demoMode != RocketSim::DemoMode::DISABLED;
+	return true;
+}
+
+bool BFRS::SetDemoEnabled(int32 ArenaHandle, bool bEnabled)
+{
+	FArenaEntry* Entry = FindArena(ArenaHandle);
+	if (!Entry) return false;
+	RocketSim::MutatorConfig Mut = Entry->Arena->GetMutatorConfig();
+	Mut.demoMode = bEnabled ? RocketSim::DemoMode::NORMAL : RocketSim::DemoMode::DISABLED;
+	Entry->Arena->SetMutatorConfig(Mut);
 	return true;
 }
 

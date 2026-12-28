@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 
@@ -11,9 +11,11 @@
 //   (Mehrfachbelegung: z. B. Boost auf Shift links + Maustaste/Taste).
 // - Dieselbe Taste/Button/Achse darf gleichzeitig mehrere Aktionen ausloesen
 //   (keine Tausch-Regel, keine Konfliktpruefung).
-// - Tastatur-Aktionen nehmen nur Tastaturtasten an, Controller-Aktionen nur
+// - Tastatur-Aktionen nehmen Tastaturtasten und Maustasten (links, rechts,
+//   Mitte, Daumentasten 1/2) an, Controller-Aktionen nur
 //   Gamepad-Tasten/Achsen. Gemeinsame Aktionen (Freeroll links/rechts) nehmen
-//   beides an (Standard: Tastatur Q/E, Controller LB/RB).
+//   beides an (Standard: Tastatur Q/E, Controller LB/RB). Mausachsen
+//   (MouseX/MouseY) und das Mausrad sind keine belegbaren Tasten.
 // - Esc (Tastatur) und Start (Gamepad_Special_Right) bleiben fest fuer Pause.
 // - Freeroll links/rechts rollt das Auto in der Luft um die Laengsachse
 //   (wie Rocket-League-Air-Roll-Links/Rechts) und wirkt zusaetzlich zur
@@ -194,12 +196,23 @@ inline FKey BFKeyDefault(EBFKeyAction Action, int32 Slot = 0)
 	}
 }
 
-// Darf diese Taste einer Tastatur-Aktion zugewiesen werden? Nur gueltige
-// Tastaturtasten; Esc bleibt Pause.
+// Maus-Tasten, die als Tastatur-Eingabe belegt werden duerfen (Issue #1:
+// linke/rechte Maustaste in der Belegung). Achsen (MouseX/MouseY) und das
+// Mausrad sind keine Tasten.
+inline bool BFIsMouseButtonKey(const FKey& Key)
+{
+	return Key == EKeys::LeftMouseButton || Key == EKeys::RightMouseButton
+		|| Key == EKeys::MiddleMouseButton || Key == EKeys::ThumbMouseButton
+		|| Key == EKeys::ThumbMouseButton2;
+}
+
+// Darf diese Taste einer Tastatur-Aktion zugewiesen werden? Gueltige
+// Tastaturtasten und Maustasten; Esc bleibt Pause.
 inline bool BFIsRebindableKey(const FKey& Key)
 {
 	if (!Key.IsValid()) return false;
 	if (Key == EKeys::Escape) return false;
+	if (BFIsMouseButtonKey(Key)) return true;
 	if (!Key.IsBindableToActions()) return false;
 	return Key.GetMenuCategory() == EKeys::NAME_KeyboardCategory;
 }
@@ -255,6 +268,12 @@ inline FString BFKeyDisplayName(const FKey& Key)
 	if (Key == EKeys::BackSpace) return TEXT("Rücktaste");
 	if (Key == EKeys::CapsLock) return TEXT("Feststelltaste");
 	if (Key == EKeys::Delete) return TEXT("Entf");
+	// Maus
+	if (Key == EKeys::LeftMouseButton) return TEXT("Maus links");
+	if (Key == EKeys::RightMouseButton) return TEXT("Maus rechts");
+	if (Key == EKeys::MiddleMouseButton) return TEXT("Maus Mitte");
+	if (Key == EKeys::ThumbMouseButton) return TEXT("Maus 4");
+	if (Key == EKeys::ThumbMouseButton2) return TEXT("Maus 5");
 	// Gamepad
 	if (Key == EKeys::Gamepad_FaceButton_Bottom) return TEXT("A");
 	if (Key == EKeys::Gamepad_FaceButton_Right) return TEXT("B");
@@ -381,7 +400,7 @@ inline EBFBindingEditResult BFToggleKeyBinding(FBFKeyBindingTable& Table, EBFKey
 			else if (BFIsSharedKeyAction(Action))
 				*OutMessage = FString(TEXT("Diese Eingabe ist nicht zulässig."));
 			else
-				*OutMessage = FString(TEXT("Hier bitte eine Tastaturtaste drücken (Esc bleibt Pause)."));
+				*OutMessage = FString(TEXT("Hier bitte eine Tastatur- oder Maustaste drücken (Esc bleibt Pause)."));
 		}
 		return EBFBindingEditResult::InvalidKey;
 	}

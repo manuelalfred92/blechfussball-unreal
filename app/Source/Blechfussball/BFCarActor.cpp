@@ -16,6 +16,7 @@
 #include "BFPhysics.h"
 #include "BFCarUserData.h"
 #include "BFCarCatalog.h"
+#include "BFSettings.h"
 
 namespace
 {
@@ -507,6 +508,8 @@ void ABFCarActor::BeginPlay()
 		}
 	}
 	if (!PlayerNameText.IsEmpty()) NameTag->SetText(FText::FromString(PlayerNameText));
+	// Issue #3: Namensschild-Groesse aus den Einstellungen (Standard 1,5x).
+	if (NameTag) NameTag->SetWorldSize(BFNameTagWorldSize(G_BFSettings.NameTagScale));
 	ApplyVisualChildOffsets(bNewPivot);
 	SetTeamVisual(Team);
 	ApplyCarModel();
@@ -516,8 +519,19 @@ void ABFCarActor::ApplyVisualChildOffsets(bool bNewPivot)
 {
 	// NameTag: 8 uu ueber dem sichtbaren Dach (Modell-Lokal +40,68).
 	if (NameTag) NameTag->SetRelativeLocation(VisualChildLocal(FVector(0.f, 0.f, CarVisualRoofZ() + 8.f), bNewPivot));
-	// DebugBackendText: 34 uu ueber dem NameTag (Modell-Lokal).
-	if (DebugBackendText) DebugBackendText->SetRelativeLocation(VisualChildLocal(FVector(0.f, 0.f, CarVisualRoofZ() + 8.f + 34.f), bNewPivot));
+	// DebugBackendText: ueber dem Namensschild; Abstand folgt dessen Groesse
+	// (Issue #3), damit die beiden Texte auch bei grossem Schild nicht ueberlappen.
+	const float TagSpacing = BFNameTagWorldSize(G_BFSettings.NameTagScale);
+	if (DebugBackendText) DebugBackendText->SetRelativeLocation(VisualChildLocal(FVector(0.f, 0.f, CarVisualRoofZ() + 8.f + TagSpacing), bNewPivot));
+}
+
+// Issue #3: Namensschild-Groesse aus den Einstellungen uebernehmen (beim Spawn
+// und sofort nach Aenderung im Einstellungsmenue).
+void ABFCarActor::ApplyNameTagStyle()
+{
+	if (!NameTag) return;
+	NameTag->SetWorldSize(BFNameTagWorldSize(G_BFSettings.NameTagScale));
+	ApplyVisualChildOffsets(GetBFCarPivot() != 0);
 }
 
 FVector ABFCarActor::GetDisplayedSimPos() const

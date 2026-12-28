@@ -165,6 +165,8 @@ class FBFSim
 public:
 	~FBFSim();
 	bool bUseRocketSim = false; // nur lesend fuer Diagnose/GameMode
+	// Issue #2: Zerstörung (Demolition) an/aus; false = Kontakte stossen nur an.
+	bool bDemolitionEnabled = true;
 	int32 TeamSize = 1;
 	EBFMatchState State = EBFMatchState::Idle;
 	float TimeLeft = BFConfig::MatchTime;
@@ -199,6 +201,9 @@ public:
 	bool bTrainingBallSpawned = false;
 
 	void Setup(int32 InTeamSize, const TArray<FString>& InNames, bool InTraining = false, int32 InTrainingMode = 0);
+	// Issue #2: Zerstörung umschalten (vor Setup oder waehrend des Spiels;
+	// Legacy prueft das Flag, RocketSim setzt DemoMode NORMAL/DISABLED).
+	void SetDemolitionEnabled(bool bEnabled);
 	void Start();
 	// Anzahl der Autos im aktiven Physik-Backend (0 ohne RocketSim-Backend).
 	// Nur fuer Tests / Diagnose (Formatwechsel-Regression).

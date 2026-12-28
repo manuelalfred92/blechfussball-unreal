@@ -653,8 +653,14 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 			{
 				TArray<FKey> AllKeys;
 				EKeys::GetAllKeys(AllKeys);
-\t\t\t\tfor (const FKey& K : AllKeys)
+				for (const FKey& K : AllKeys)
+				{
+					// Issue #1: Maustasten nimmt nur UBFMenuWidget::NativeOnPreviewMouseButtonDown
+					// an; in dieser Rueckfallebene wuerde der Klick, der die Aufnahme
+					// gestartet hat, leicht selbst als Belegung landen.
+					if (BFIsMouseButtonKey(K)) continue;
 					if (BFIsRebindableKey(K) || K == EKeys::Escape) RebindCandidates.Add(K);
+				}
 			}
 			for (const FKey& K : RebindCandidates)
 			{
@@ -945,6 +951,14 @@ void ABFPlayerController::ApplyArenaLighting()
 {
 	if (!GetWorld()) return;
 	BFArena::ApplyLighting(GetWorld(), BFResolveNightMode());
+}
+
+void ABFPlayerController::ApplyNameTagScale()
+{
+	// Issue #3: Namensschild-Groesse nach "Speichern und zurück" sofort
+	// auf alle vorhandenen Autos uebernehmen (Spawn nutzt sie ohnehin).
+	if (!GetWorld()) return;
+	for (TActorIterator<ABFCarActor> It(GetWorld()); It; ++It) It->ApplyNameTagStyle();
 }
 
 void ABFPlayerController::TogglePause()

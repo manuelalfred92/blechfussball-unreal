@@ -258,7 +258,7 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		FString Msg;
 		TestTrue(TEXT("Tastatur + Esc abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::Forward, EKeys::Escape, &Msg) == EBFBindingEditResult::InvalidKey && !Msg.IsEmpty());
 		TestTrue(TEXT("Tastatur + Gamepad abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::Forward, EKeys::Gamepad_FaceButton_Bottom, &Msg) == EBFBindingEditResult::InvalidKey);
-		TestTrue(TEXT("Tastatur + Maus abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::Forward, EKeys::LeftMouseButton, &Msg) == EBFBindingEditResult::InvalidKey);
+		TestTrue(TEXT("Tastatur + Mausachse abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::Forward, EKeys::MouseX, &Msg) == EBFBindingEditResult::InvalidKey);
 		TestTrue(TEXT("Controller + Tastatur abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::PadJump, EKeys::W, &Msg) == EBFBindingEditResult::InvalidKey);
 		TestTrue(TEXT("Controller + Start abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::PadJump, EKeys::Gamepad_Special_Right, &Msg) == EBFBindingEditResult::InvalidKey);
 		TestTrue(TEXT("Freeroll + Esc abgelehnt"), BFToggleKeyBinding(T, EBFKeyAction::FreeRollLeft, EKeys::Escape, &Msg) == EBFBindingEditResult::InvalidKey);
@@ -270,6 +270,47 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Start nicht zulaessig (Controller)"), !BFIsRebindablePadKey(EKeys::Gamepad_Special_Right));
 		TestTrue(TEXT("W nicht zulaessig (Controller)"), !BFIsRebindablePadKey(EKeys::W));
 		TestTrue(TEXT("Achsen-Erkennung"), BFIsGamepadAxisKey(EKeys::Gamepad_RightX) && BFIsGamepadAxisKey(EKeys::Gamepad_LeftTrigger) && !BFIsGamepadAxisKey(EKeys::Gamepad_FaceButton_Bottom));
+	}
+
+	// Mausbelegung (Issue #1): linke/rechte Maustaste u.a. als Tastatur-Eingabe.
+	{
+		FBFKeyBindingTable T;
+		FString Msg;
+		TestTrue(TEXT("Forward += Maus links"), BFToggleKeyBinding(T, EBFKeyAction::Forward, EKeys::LeftMouseButton, &Msg) == EBFBindingEditResult::Added && !Msg.IsEmpty());
+		TestTrue(TEXT("Jump += Maus rechts"), BFToggleKeyBinding(T, EBFKeyAction::Jump, EKeys::RightMouseButton, &Msg) == EBFBindingEditResult::Added);
+		TestTrue(TEXT("Boost += Maus Mitte"), BFToggleKeyBinding(T, EBFKeyAction::Boost, EKeys::MiddleMouseButton, &Msg) == EBFBindingEditResult::Added);
+		TestTrue(TEXT("Forward hat W + Maus links"), T.HasKey(EBFKeyAction::Forward, EKeys::W) && T.HasKey(EBFKeyAction::Forward, EKeys::LeftMouseButton) && T.NumBindings(EBFKeyAction::Forward) == 2);
+		FBFTestInputs In;
+		In.KbDown.Add(EKeys::LeftMouseButton);
+		FBFInput R = In.Build(T);
+		TestTrue(TEXT("Maus links -> Throttle/Pitch +1"), R.Throttle == 1.f && R.Pitch == 1.f && !R.Jump && !R.Boost);
+		In.KbDown.Reset(); In.KbDown.Add(EKeys::RightMouseButton);
+		R = In.Build(T);
+		TestTrue(TEXT("Maus rechts -> Jump"), R.Jump && !R.Boost && !R.Drift);
+		In.KbDown.Reset(); In.KbDown.Add(EKeys::MiddleMouseButton);
+		TestTrue(TEXT("Maus Mitte -> Boost"), In.Build(T).Boost);
+		In.KbDown.Reset(); In.KbDown.Add(EKeys::LeftMouseButton); In.KbDown.Add(EKeys::W);
+		TestTrue(TEXT("Maus links entfernen"), BFToggleKeyBinding(T, EBFKeyAction::Forward, EKeys::LeftMouseButton, &Msg) == EBFBindingEditResult::Removed && !T.HasKey(EBFKeyAction::Forward, EKeys::LeftMouseButton));
+		TestTrue(TEXT("W bleibt -> Throttle +1"), In.Build(T).Throttle == 1.f);
+		TestTrue(TEXT("Controller-Aktion lehnt Maus links ab"), BFToggleKeyBinding(T, EBFKeyAction::PadJump, EKeys::LeftMouseButton, &Msg) == EBFBindingEditResult::InvalidKey);
+		TestTrue(TEXT("Freeroll nimmt Daumen-Maustaste an"), BFToggleKeyBinding(T, EBFKeyAction::FreeRollRight, EKeys::ThumbMouseButton, &Msg) == EBFBindingEditResult::Added);
+		TestTrue(TEXT("Maus-Tasten zulaessig (Tastatur)"), BFIsRebindableKey(EKeys::LeftMouseButton) && BFIsRebindableKey(EKeys::RightMouseButton) && BFIsRebindableKey(EKeys::MiddleMouseButton) && BFIsRebindableKey(EKeys::ThumbMouseButton) && BFIsRebindableKey(EKeys::ThumbMouseButton2));
+		TestTrue(TEXT("Mausachsen nicht zulaessig"), !BFIsRebindableKey(EKeys::MouseX) && !BFIsRebindableKey(EKeys::MouseY));
+		TestTrue(TEXT("Anzeige Maus links/rechts/Mitte/4"), BFKeyDisplayName(EKeys::LeftMouseButton) == TEXT("Maus links") && BFKeyDisplayName(EKeys::RightMouseButton) == TEXT("Maus rechts") && BFKeyDisplayName(EKeys::MiddleMouseButton) == TEXT("Maus Mitte") && BFKeyDisplayName(EKeys::ThumbMouseButton) == TEXT("Maus 4"));
+		// Zeilenformat: Mausbelegung speichern, laden und als Eingabe lesen.
+		FBFKeyBindingTable Saved;
+		BFToggleKeyBinding(Saved, EBFKeyAction::Forward, EKeys::LeftMouseButton);
+		BFToggleKeyBinding(Saved, EBFKeyAction::Jump, EKeys::RightMouseButton);
+		const FString Text = BFSerializeKeyBindings(Saved);
+		TestTrue(TEXT("Zeile Forward=W,LeftMouseButton"), Text.Contains(TEXT("Key.Forward=W,LeftMouseButton")));
+		TestTrue(TEXT("Zeile Jump=SpaceBar,RightMouseButton"), Text.Contains(TEXT("Key.Jump=SpaceBar,RightMouseButton")));
+		FBFKeyBindingTable Loaded;
+		TestTrue(TEXT("Maus-Zeile laden"), BFApplyKeyBindingLine(TEXT("Key.Forward"), TEXT("W,LeftMouseButton"), Loaded) && Loaded.HasKey(EBFKeyAction::Forward, EKeys::LeftMouseButton));
+		FKey MouseKey;
+		TestTrue(TEXT("Name LeftMouseButton"), BFKeyNameToKey(TEXT("LeftMouseButton"), MouseKey) && MouseKey == EKeys::LeftMouseButton);
+		FBFTestInputs In2;
+		In2.KbDown.Add(EKeys::LeftMouseButton);
+		TestTrue(TEXT("geladene Mausbelegung wirkt"), In2.Build(Loaded).Throttle == 1.f);
 	}
 
 	// Standard wiederherstellen.
