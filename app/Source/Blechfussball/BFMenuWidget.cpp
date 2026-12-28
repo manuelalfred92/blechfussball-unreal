@@ -483,9 +483,22 @@ float UBFMenuWidget::SnapSettingsSliderValue(USlider* Slider, float Value) const
 
 void UBFMenuWidget::HandleSettingsSliderChanged(float Value)
 {
-	// Wert wird nicht uebernommen: RefreshSettingsLabels liest alle Regler
-	// neu aus und zeigt so immer den gerundeten Wert an.
-	(void)Value;
+	// P15c: Regler rastet auch beim Mausziehen auf dem festen Schritt ein.
+	// Der Handler setzt den Regler mit genau diesem Wert auf das gerundete
+	// Vielfache; SetValue loest den Delegate erneut aus (dafuer der Schutz).
+	if (!bSnappingSettingsSlider && SettingsPanel)
+	{
+		bSnappingSettingsSlider = true;
+		for (int32 i = 0; i < SettingsPanel->GetChildrenCount(); ++i)
+		{
+			USlider* S = Cast<USlider>(SettingsPanel->GetChildAt(i));
+			if (!S || !FMath::IsNearlyEqual(S->GetValue(), Value, 1e-4f)) continue;
+			const float Snapped = SnapSettingsSliderValue(S, Value);
+			if (FMath::Abs(Snapped - Value) > 1e-5f) S->SetValue(Snapped);
+		}
+		bSnappingSettingsSlider = false;
+	}
+	// Anzeige immer aus den (gerundeten) Reglerwerten neu aufbauen.
 	RefreshSettingsLabels();
 }
 

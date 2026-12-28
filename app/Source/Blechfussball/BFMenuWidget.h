@@ -113,6 +113,8 @@ public:
 	UPROPERTY() UTextBlock* CameraAngleLabel = nullptr;
 	// USlider::OnValueChanged (dynamischer Delegate, Bindung in BuildTree).
 	UFUNCTION() void HandleSettingsSliderChanged(float Value);
+	// P15c: Reentranzschutz, waehrend der Handler den Regler auf den Schritt setzt.
+	bool bSnappingSettingsSlider = false;
 	int32 SelectedFormat = 2;
 	int32 SelectedDifficulty = 1;
 	int32 SelectedTraining = 0;
