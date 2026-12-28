@@ -472,25 +472,22 @@ namespace
 					}
 					else
 					{
-						// R (nur Sicht): Anfasung erst ab der Aussenkante des
-						// Torrahmens (GoalHalfWidth + 80), Blend ueber 64 uu
-						// weich in den Kollisionsradius; fuer |Y| <=
-						// GoalHalfWidth + 80 ist R = 0, ab GoalHalfWidth + 144
-						// ist R = R_coll (volle Uebereinstimmung).
-						const float YClear = GoalHalfWidth + 80.f;
+						// R2 (nur Sicht): Anfasung erst ab der Aussenkante des
+						// neuen Pfostenfusses (GoalFrameFootOuterY = GoalHalfWidth + 210),
+						// Blend ueber 96 uu weich in den Kollisionsradius; fuer
+						// |Y| <= GoalFrameFootOuterY ist R = 0, ab +96 ist R = R_coll.
+						const float YClear = BFConfig::GoalFrameFootOuterY;
 						auto VisualRadius = [YClear](float YA) -> float
 						{
-							const float T = FMath::Clamp((YA - GoalHalfWidth) / GoalRampTaper, 0.f, 1.f);
-							const float TBlend = FMath::Clamp((YA - YClear) / 64.f, 0.f, 1.f);
+							const float TBlend = FMath::Clamp((YA - YClear) / 96.f, 0.f, 1.f);
 							const float SmoothBlend = TBlend * TBlend * (3.f - 2.f * TBlend);
-							(void)T; // GoalRampScaleAbsY rechnet denselben T-Wert.
 							return FloorWallRampRadius * GoalRampScaleAbsY(YA) * SmoothBlend;
 						};
 						float YPrevAbs = FullY;
 						float RPrev = VisualRadius(FullY);
-						for (int32 k = 1; k <= 10; ++k)
+						for (int32 k = 1; k <= 12; ++k)
 						{
-							const float YNextAbs = FullY - (FullY - YClear) * (float)k / 10.f;
+							const float YNextAbs = FullY - (FullY - YClear) * (float)k / 12.f;
 							const float RNext = VisualRadius(YNextAbs);
 							for (int32 j = 0; j < FloorWallRampSegments; ++j)
 							{

@@ -27,6 +27,15 @@ namespace BFConfig
 	constexpr float GoalDepth       = GoalDepthBase * ArenaHorizontalScale;        // 1012
 	constexpr float CornerRadius    = CornerRadiusBase * ArenaHorizontalScale;    // 1324,8
 	constexpr float CornerSum       = CornerSumBase * ArenaHorizontalScale;       // 9273,6
+	// R2 (Nutzerfeedback Pfostenfuss wie RL-Referenz, eigene Modellierung):
+	// Torrahmen-Sichtmasse (BFArena.cpp BuildGoalFrameMesh/LedMesh) und
+	// Passung der Sicht-Rampe (BFArenaGeometry.cpp BuildVisualFloorWallRamps).
+	constexpr float GoalFrameBand = 90.f;              // Rahmenbreite
+	constexpr float GoalFrameCornerRadius = 130.f;     // innerer Eckenradius
+	constexpr float GoalFrameOuterY = GoalHalfWidth + 80.f;        // Wi(GoalHalfWidth-10) + Band 90 = 1106,66825
+	constexpr float GoalFrameFootRadius = 130.f;       // Flare des Pfostenfusses nach aussen (Y-Z-Ebene)
+	constexpr float GoalFrameFootOuterY = GoalFrameOuterY + GoalFrameFootRadius; // 1236,66825
+	constexpr float GoalFrameToeRadius = 60.f;         // Front-Rundung nach vorn auf den Rasen (X), 60 uu
 	// RocketSim-Mutator: Tor-Erkennung an der neuen Torlinie (FieldHalfLength + 4,25).
 	constexpr float GoalBaseThresholdY = FieldHalfLength + 4.25f; // 5892,25
 

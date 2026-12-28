@@ -283,7 +283,7 @@ bool FBFArenaGeometryVisualRampClearance::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("Kollision erreicht GoalHalfWidth (min|Y|=%.2f)"), CollMinAbsY), Near(CollMinAbsY, GoalHalfWidth, 0.05f));
 	float VisMinAbsY = TNumericLimits<float>::Max();
 	for (const FVector& P : Visual.Vertices) VisMinAbsY = FMath::Min(VisMinAbsY, FMath::Abs(P.Y));
-	const float FrameOuterY = GoalHalfWidth + 80.f;
+	const float FrameOuterY = BFConfig::GoalFrameFootOuterY;
 	TestTrue(FString::Printf(TEXT("Sicht-Rampe beginnt an Rahmen-Aussenkante (min|Y|=%.2f >= %.2f)"), VisMinAbsY, FrameOuterY), VisMinAbsY >= FrameOuterY - 0.05f);
 	TestTrue(TEXT("Sicht-Rampe hat volle Hoehe 256"), MeshMaxZ(Visual) > 255.f);
 	return true;
