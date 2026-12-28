@@ -469,6 +469,13 @@ void ABFGameMode::ResetTrainingBall()
 	SyncReplicatedState();
 }
 
+void ABFGameMode::DebugPlaceForShot(int32 Slot, const FVector& CarPos, const FQuat& CarRot, const FVector& BallPos)
+{
+	if (!bTraining) return;
+	Sim.DebugSetCar(Slot, CarPos, 0.f, 33.f, CarRot, FVector::ZeroVector, true);
+	Sim.DebugSetBall(BallPos, FVector::ZeroVector);
+}
+
 void ABFGameMode::ResetTrainingCar()
 {
 	if (!bTraining || Sim.Cars.IsEmpty()) return;

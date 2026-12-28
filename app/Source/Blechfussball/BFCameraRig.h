@@ -28,7 +28,6 @@ namespace BFCameraRig
 	constexpr float MaxPreferredElevationDeg = 48.f; // EM
 	constexpr float MinElevationDeg = -5.f;
 	constexpr float BallFocusZOffset = 20.f;        // F = Orbitzentrum + U*20
-	constexpr float CornerRadius = BFConfig::CornerRadius; // P11-6: 1324,8, gemeinsame Quelle
 	constexpr float SmoothingRate = 10.f;           // 1-exp(-10*dt), wie bisher
 
 	inline float Hypot(float A, float B) { return FMath::Sqrt(A * A + B * B); }
@@ -36,23 +35,63 @@ namespace BFCameraRig
 	// UE 5.9: FMath::Dot gibt es nicht (FVector ist double) - DotProduct.
 	inline double DotP(const FVector& A, const FVector& B) { return FVector::DotProduct(A, B); }
 
-	// Runde Ecken: Mittelpunkte (+-4563,2, +-3385,6) aus den Arenahälften (P11-6).
-	inline float CornerCenterX() { return BFConfig::FieldHalfLength - CornerRadius; }
-	inline float CornerCenterY() { return BFConfig::FieldHalfWidth - CornerRadius; }
+	// P14: Abstand zur naechsten Wand im Grundriss (45-Grad-Ecken mit
+	// Uebergangsrunden wie BFArenaGeometry): X,Y sind auf (|X|,|Y|) gefaltet
+	// (>= 0). Liefert den vorzeichenbehafteten Abstand (positiv innen) und
+	// die nach aussen zeigende Einheitsnormale in der gefalteten Ecke.
+	inline void HorizontalWallFold(float X, float Y, float& OutDist, FVector2D& OutNormal)
+	{
+		const float L = BFConfig::FieldHalfLength;
+		const float W = BFConfig::FieldHalfWidth;
+		float Best = W - Y;
+		FVector2D N(0.f, 1.f);
+		if (L - X < Best) { Best = L - X; N = FVector2D(1.f, 0.f); }
+		const float DBevel = (BFConfig::CornerSum - X - Y) * 0.70710678f;
+		if (DBevel < Best) { Best = DBevel; N = FVector2D(0.70710678f, 0.70710678f); }
+		const float r = BFConfig::CornerJointRadius;
+		const float T = BFConfig::CornerTangentLength();
+		// Bogen 1 (Seitenwand -> Eckebene), Sektor 45..90 Grad.
+		{
+			const float Dx = X - (L - BFConfig::CornerCut - T);
+			const float Dy = Y - (W - r);
+			if (Dx >= 0.f && Dy >= Dx)
+			{
+				const float Len = Hypot(Dx, Dy);
+				const float D = r - Len;
+				if (D < Best)
+				{
+					Best = D;
+					N = Len > 1e-4f ? FVector2D(Dx / Len, Dy / Len) : FVector2D(0.f, 1.f);
+				}
+			}
+		}
+		// Bogen 2 (Eckebene -> Stirnwand), Sektor 0..45 Grad.
+		{
+			const float Dx = X - (L - r);
+			const float Dy = Y - (W - BFConfig::CornerCut - T);
+			if (Dx >= 0.f && Dy >= 0.f && Dy <= Dx)
+			{
+				const float Len = Hypot(Dx, Dy);
+				const float D = r - Len;
+				if (D < Best)
+				{
+					Best = D;
+					N = Len > 1e-4f ? FVector2D(Dx / Len, Dy / Len) : FVector2D(1.f, 0.f);
+				}
+			}
+		}
+		OutDist = Best;
+		OutNormal = N;
+	}
 
-	// Spielfeld-Innenraum mit Rand M (wie Referenz: Z >= M*0.75, runde Ecken R-M).
+	// Spielfeld-Innenraum mit Rand M (Z >= M*0.75, Abstand zur Wand >= M).
 	inline bool InsideField(const FVector& P, float Margin = WallMargin)
 	{
-		const float X = FMath::Abs(P.X);
-		const float Y = FMath::Abs(P.Y);
-		if (X > BFConfig::FieldHalfLength - Margin || Y > BFConfig::FieldHalfWidth - Margin
-			|| P.Z < Margin * 0.75f || P.Z > BFConfig::FieldHeight - Margin)
-		{
-			return false;
-		}
-		const float DX = X - CornerCenterX();
-		const float DY = Y - CornerCenterY();
-		return !(DX > 0.f && DY > 0.f && Hypot(DX, DY) > CornerRadius - Margin);
+		if (P.Z < Margin * 0.75f || P.Z > BFConfig::FieldHeight - Margin) return false;
+		float D = 0.f;
+		FVector2D N;
+		HorizontalWallFold(FMath::Abs(P.X), FMath::Abs(P.Y), D, N);
+		return D >= Margin;
 	}
 
 	// Torraum (beide Tore): erlaubtes Kameravolumen im Tor. Oeffnung an
@@ -79,25 +118,30 @@ namespace BFCameraRig
 	}
 
 	// Klemmt einen Punkt in den Spielfeld-Innenraum (InsideField mit Rand M).
+	// P14: Projektion entlang der Wandnormale bis Abstand >= M (konvexer
+	// Grundriss aus Geraden und Kreisboegen mit Radius > M).
 	inline FVector ClampToField(const FVector& P, float Margin = WallMargin)
 	{
 		FVector C(
 			FMath::Clamp(P.X, -(BFConfig::FieldHalfLength - Margin), BFConfig::FieldHalfLength - Margin),
 			FMath::Clamp(P.Y, -(BFConfig::FieldHalfWidth - Margin), BFConfig::FieldHalfWidth - Margin),
 			FMath::Clamp(P.Z, Margin * 0.75f, BFConfig::FieldHeight - Margin));
-		const float DX = FMath::Abs(C.X) - CornerCenterX();
-		const float DY = FMath::Abs(C.Y) - CornerCenterY();
-		if (DX > 0.f && DY > 0.f)
+		const float SX = C.X < 0.f ? -1.f : 1.f;
+		const float SY = C.Y < 0.f ? -1.f : 1.f;
+		float X = FMath::Abs(C.X);
+		float Y = FMath::Abs(C.Y);
+		for (int32 i = 0; i < 16; ++i)
 		{
-			const float Dist = Hypot(DX, DY);
-			const float MaxDist = CornerRadius - Margin;
-			if (Dist > MaxDist)
-			{
-				const float Scale = MaxDist / Dist;
-				C.X = FMath::Sign(C.X) * (CornerCenterX() + DX * Scale);
-				C.Y = FMath::Sign(C.Y) * (CornerCenterY() + DY * Scale);
-			}
+			float D = 0.f;
+			FVector2D N;
+			HorizontalWallFold(X, Y, D, N);
+			if (D >= Margin - 1e-3f) break;
+			const float Push = Margin - D;
+			X = FMath::Max(0.f, X - N.X * Push);
+			Y = FMath::Max(0.f, Y - N.Y * Push);
 		}
+		C.X = SX * X;
+		C.Y = SY * Y;
 		return C;
 	}
 
@@ -261,6 +305,44 @@ namespace BFCameraRig
 		return Best;
 	}
 
+	// P15b (Referenzvideo 28.12.2026, Ballkamera): An der Wand bleibt die
+	// Hochachse Welt-oben und der Abstand erhalten; die Kamera faehrt dafuer
+	// durch die Seiten-/Stirnwand nach draussen. BallCamOutside begrenzt das
+	// auf den freien Streifen vor den Tribuenen (Innenkante 450 uu hinter der
+	// Wand, BFArena.cpp). Boden und Decke bleiben Grenzen. Steht der Fokus im
+	// Torraum, gilt weiter der bisherige Innenraum.
+	constexpr float BallCamOutside = 420.f;
+	inline bool BallCamFocusInGoal(const FVector& Focus)
+	{
+		// Erst hinter der Torlinie: der an der Stirnwand geklemmte Fokus liegt
+		// bei FieldHalfLength - WallMargin und zaehlt noch zum Feld.
+		return FMath::Abs(Focus.X) > BFConfig::FieldHalfLength;
+	}
+	inline bool InsideBallCamVolume(const FVector& P, const FVector& Focus)
+	{
+		if (InsideArena(P)) return true;
+		if (BallCamFocusInGoal(Focus)) return false;
+		if (P.Z < WallMargin * 0.75f || P.Z > BFConfig::FieldHeight - WallMargin) return false;
+		float D = 0.f;
+		FVector2D N;
+		HorizontalWallFold(FMath::Abs(P.X), FMath::Abs(P.Y), D, N);
+		return D >= -BallCamOutside;
+	}
+	// Wie MaxInsideLengthDir, aber im Ballkamera-Volumen.
+	inline float MaxBallCamLengthDir(const FVector& Focus, const FVector& Dir, const FVector& U,
+		float ElevationRad, float MaxLength)
+	{
+		if (MaxLength <= 0.f) return 0.f;
+		if (InsideBallCamVolume(PositionAtDir(Focus, Dir, U, ElevationRad, MaxLength), Focus)) return MaxLength;
+		float Lo = 0.f, Hi = MaxLength;
+		for (int32 i = 0; i < 20; ++i)
+		{
+			const float Mid = (Lo + Hi) * 0.5f;
+			if (InsideBallCamVolume(PositionAtDir(Focus, Dir, U, ElevationRad, Mid), Focus)) Lo = Mid; else Hi = Mid;
+		}
+		return Lo;
+	}
+
 	inline float WrapAngleDeg(float Deg)
 	{
 		while (Deg <= -180.f) Deg += 360.f;
@@ -347,13 +429,16 @@ namespace BFCameraRig
 	// bis 48 deg steigern; falls 200 uu nicht erreicht: weiter bis
 	// +-89 deg. Blick: vektorell auf K um die Richtung zum Fokus
 	// geklemmt. Auf ebener Fahrbahn numerisch wie P11-1.
+	// P15b: U ist immer Welt-oben (CarUp/bGrounded wirken nur noch auf die
+	// Autokamera), die Kamera darf durch die Waende (InsideBallCamVolume).
 	inline FBallCameraResult ComputeBallCamera(const FVector& CarCenter, const FVector& BallPos,
 		float CameraDistance, float CameraHeight, float HorizontalFovDeg, float AspectRatio,
 		const FVector& CarUp, bool bGrounded, float CameraAngleDeg = 0.f)
 	{
 		const float D = FMath::Max(CameraDistance, 1.f);
 		const float H = FMath::Max(CameraHeight, 0.f);
-		const FVector U = EffectiveUp(CarUp, bGrounded);
+		(void)CarUp; (void)bGrounded;
+		const FVector U = FVector::UpVector;
 		FVector BasisA, BasisB;
 		BuildBasis(U, BasisA, BasisB);
 
@@ -372,11 +457,20 @@ namespace BFCameraRig
 		const float BallElevRad = FMath::Atan2(DotP(BallPos - Focus, U), FMath::Max(200.f, Hd));
 
 		const auto LengthAt = [&](float ElevationRad) {
-			return MaxInsideLengthDir(Focus, Dir, U, ElevationRad, MaxLength);
+			return MaxBallCamLengthDir(Focus, Dir, U, ElevationRad, MaxLength);
 		};
 
-		const float E0Rad = FMath::Clamp(BaseRad - 0.6f * FMath::Max(0.f, BallElevRad),
+		float E0Rad = FMath::Clamp(BaseRad - 0.6f * FMath::Max(0.f, BallElevRad),
 			FMath::DegreesToRadians(MinElevationDeg), BaseRad);
+		if (!BallCamFocusInGoal(Focus))
+		{
+			// P15b: Hoehenwinkel so begrenzen, dass der volle Abstand unter die
+			// Decke bzw. ueber den Boden passt (statt die Kamera heranzuziehen).
+			const float MaxSin = (BFConfig::FieldHeight - WallMargin - 1.f - Focus.Z) / MaxLength;
+			const float MinSin = (WallMargin * 0.75f + 1.f - Focus.Z) / MaxLength;
+			E0Rad = FMath::Min(E0Rad, FMath::Asin(FMath::Clamp(MaxSin, -1.f, 1.f)));
+			E0Rad = FMath::Max(E0Rad, FMath::Asin(FMath::Clamp(MinSin, -1.f, 1.f)));
+		}
 		float ElevationRad = E0Rad;
 		float Length = LengthAt(ElevationRad);
 		bool bUseFallbackPosition = false;
@@ -438,8 +532,8 @@ namespace BFCameraRig
 			Result.Position = PositionAtDir(Focus, Dir, U, ElevationRad, Length);
 			Result.Length = Length;
 		}
-		// Letzte Sicherung: Position muss in der Arena liegen.
-		if (!InsideArena(Result.Position))
+		// Letzte Sicherung: Position muss im Ballkamera-Volumen liegen.
+		if (!InsideBallCamVolume(Result.Position, Focus))
 		{
 			Result.Position = InteriorFallbackPosition(Focus, Dir, U);
 			Result.Length = (Result.Position - Focus).Size();
@@ -471,6 +565,33 @@ namespace BFCameraRig
 	{
 		return ComputeBallCamera(CarCenter, BallPos, CameraDistance, CameraHeight,
 			HorizontalFovDeg, AspectRatio, FVector::UpVector, true);
+	}
+
+	// P15b Autokamera an der Wand: Hochachse, Fahrtrichtung und Bild-oben.
+	// Die Hochachse wird zeitlich geglaettet (Alpha = 1-exp(-k*dt)), damit
+	// Auffahren und Abspringen nicht springen. Side loest den Gegenlauf-Fall
+	// (Decke -> Luft) auf, in dem reines Mischen auf der Stelle bliebe.
+	inline FVector SmoothUp(const FVector& Current, const FVector& Target, float Alpha, const FVector& Side)
+	{
+		FVector From = Current;
+		if (DotP(From, Target) < -0.99f) From = (From + Side * 0.2f).GetSafeNormal(1e-6, Current);
+		const FVector Mixed = From + (Target - From) * FMath::Clamp(Alpha, 0.f, 1.f);
+		return Mixed.GetSafeNormal(1e-6, Target);
+	}
+	// Ebene Fahrbahn: genau die waagrechte Fahrtrichtung (Heading). An der
+	// Wand: echte Vorwaertsachse des Autos, auch bei senkrechter Fahrt.
+	inline FVector CarCameraForward(const FVector& CarForward, const FVector& Heading, const FVector& U)
+	{
+		const float WallFactor = FMath::Clamp((0.7f - (float)U.Z) / 0.7f, 0.f, 1.f);
+		if (WallFactor <= 0.f) return Heading;
+		return (Heading + (CarForward - Heading) * WallFactor).GetSafeNormal(1e-6, CarForward);
+	}
+	// Horizont aufrecht; nur bei fast senkrechter Fahrt (dort ist Welt-oben
+	// als Bild-oben unbestimmt) stufenlos zur Wand-Hochachse U.
+	inline FVector CarCameraViewUp(const FVector& ForwardPlane, const FVector& U)
+	{
+		const float T = FMath::SmoothStep(0.7f, 0.95f, FMath::Abs((float)ForwardPlane.Z));
+		return (FVector::UpVector + (U - FVector::UpVector) * T).GetSafeNormal(1e-6, FVector::UpVector);
 	}
 
 	struct FCarCameraResult
@@ -636,12 +757,12 @@ namespace BFCameraRig
 		const FVector Dir = (State.BasisA * FMath::Cos(Rad) + State.BasisB * FMath::Sin(Rad)).GetSafeNormal(1e-6, State.BasisA);
 		const float ElevRad = FMath::DegreesToRadians(State.ElevationDeg);
 		FVector Position = PositionAtDir(Focus, Dir, State.Up, ElevRad, State.Length);
-		if (!InsideArena(Position))
+		if (!InsideBallCamVolume(Position, Focus))
 		{
 			// Geglaettete Position kann bei kippendem U oder
 			// Wandnaehe aus der Arena fallen: stufenlos zurueck-
 			// klemmen statt ausserhalb zu stehen.
-			const float SafeLength = MaxInsideLengthDir(Focus, Dir, State.Up, ElevRad, State.Length);
+			const float SafeLength = MaxBallCamLengthDir(Focus, Dir, State.Up, ElevRad, State.Length);
 			if (SafeLength >= 1.f) return PositionAtDir(Focus, Dir, State.Up, ElevRad, SafeLength);
 			return InteriorFallbackPosition(Focus, Dir, State.Up);
 		}

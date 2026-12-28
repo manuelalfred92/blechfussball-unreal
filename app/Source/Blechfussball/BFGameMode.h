@@ -58,6 +58,8 @@ public:
 	void StartOfflineTraining(int32 Mode);
 	void ResetTrainingBall();
 	void ResetTrainingCar();
+	// P15b: feste Stellung fuer -autoshot -bf.ShotWall=<1..4> (nur Training).
+	void DebugPlaceForShot(int32 Slot, const FVector& CarPos, const FQuat& CarRot, const FVector& BallPos);
 	void BroadcastMessage(const FString& Text);
 
 private:

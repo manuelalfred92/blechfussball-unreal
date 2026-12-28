@@ -1,6 +1,8 @@
 #include "BFScreenshotProbe.h"
 #include "BFPlayerController.h"
 #include "BFGameState.h"
+#include "BFGameMode.h"
+#include "BFConfig.h"
 #include "BFCarActor.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -9,6 +11,33 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+
+// P15b: -bf.ShotWall=1..4 haelt Auto und Ball fuer das erste Bild an der Wand
+// (1 = Seitenwand tief, 2 = Seitenwand hoch, 3 = Ecke, 4 = Stirnwand,
+// 5/6 = Seitenwand senkrecht hoch/runter). -bf.ShotCarCam: Autokamera.
+static void PlaceWallShot(ABFPlayerController* PC)
+{
+	int32 Pose = 0;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("bf.ShotWall="), Pose) || Pose < 1) return;
+	ABFGameMode* GM = PC->BFGameMode();
+	if (!GM) return;
+	const float WallX = BFConfig::FieldHalfLength - 17.f, WallY = BFConfig::FieldHalfWidth - 17.f;
+	FVector Pos(0.f, WallY, 330.f), Up(0.f, -1.f, 0.f), Along(1.f, 0.f, 0.f);
+	if (Pose == 2) Pos.Z = 1100.f;
+	if (Pose == 3)
+	{
+		// Mitte der 45-Grad-Ebene (|X|+|Y| = CornerSum), 17 uu davor.
+		Pos = FVector(BFConfig::FieldHalfLength - BFConfig::CornerCut * 0.5f - 12.f, BFConfig::FieldHalfWidth - BFConfig::CornerCut * 0.5f - 12.f, 700.f);
+		Up = FVector(-0.70710678f, -0.70710678f, 0.f);
+		Along = FVector(0.70710678f, -0.70710678f, 0.f);
+	}
+	if (Pose == 4) { Pos = FVector(WallX, 1700.f, 700.f); Up = FVector(-1.f, 0.f, 0.f); Along = FVector(0.f, -1.f, 0.f); }
+	if (Pose >= 5) Pos.Z = 1000.f;
+	if (FParse::Param(FCommandLine::Get(), TEXT("bf.ShotCarCam"))) PC->bBallCam = false;
+	const FVector Fwd = Pose >= 5 ? FVector(0.f, 0.f, Pose == 5 ? 1.f : -1.f) : (Along + FVector(0.f, 0.f, 0.6f)).GetSafeNormal();
+	const FQuat Rot = FRotationMatrix::MakeFromXZ(Fwd, Up).ToQuat();
+	GM->DebugPlaceForShot(FMath::Max(0, GM->SlotForController(PC)), Pos, Rot, Pos + Fwd * 230.f + Up * 100.f);
+}
 
 bool BFScreenshotProbe::IsRequested()
 {
@@ -51,6 +80,7 @@ void BFScreenshotProbe::Tick(ABFPlayerController* PC, float DeltaSeconds)
 	case EState::WaitKickoff:
 	{
 		StateTime += DeltaSeconds;
+		PlaceWallShot(PC);
 		ABFGameState* GS = PC->GetWorld() ? PC->GetWorld()->GetGameState<ABFGameState>() : nullptr;
 		// Training laeuft sofort in Playing (kein Countdown); 1 s warten,
 		// damit die Verfolgungskamera hinter dem Auto zur Ruhe kommt.
@@ -63,6 +93,7 @@ void BFScreenshotProbe::Tick(ABFPlayerController* PC, float DeltaSeconds)
 	{
 		StateTime += DeltaSeconds;
 		const bool bKickoff = State == EState::WaitKickoffFile;
+		if (bKickoff) PlaceWallShot(PC);
 		if (FileReady(PendingPath))
 		{
 			// BF SHOT muss ein absoluter, oeffenbarer Pfad sein: ProjectSavedDir

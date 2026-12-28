@@ -104,7 +104,7 @@ bool FBFPhysicsRocketSim::Init(FString& OutError)
 	// Mesh aus BFArenaGeometry exportieren, falls noch nicht vorhanden,
 	// dann BFRS-Init (einmalig pro Prozess, Fehler -> false, kein Crash).
 	const FString MeshRoot = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("BFRocketSim"), TEXT("meshes"));
-	const FString MeshFile = FPaths::Combine(MeshRoot, TEXT("soccar"), TEXT("bf_arena_soccar_s100_h100.cmf")); // P13: Originalmass
+	const FString MeshFile = FPaths::Combine(MeshRoot, TEXT("soccar"), TEXT("bf_arena_soccar_s100_h100_p14.cmf")); // P14: 45-Grad-Ecken, Tor exakt, Deckenrampe 512
 	if (!FPaths::FileExists(MeshFile))
 	{
 		FString ExportError;

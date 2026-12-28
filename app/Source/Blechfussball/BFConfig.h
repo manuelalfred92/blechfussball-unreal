@@ -12,13 +12,17 @@ namespace BFConfig
 	// 28.12.2026): zurueck auf das RL-Originalmass (Faktor 1,0); die frueheren
 	// P11-6/P11-7-15-%-Skalen sind aufgehoben (RocketSim-Patch und Mesh
 	// s115_h115 zurueckgenommen, jetzt s100_h100). Torhoehe war nie skaliert.
+	// P14 (28.12.2026): Form an RL angepasst - Ecken = 45-Grad-Ebenen mit
+	// Uebergangsrundungen (nicht mehr Viertelkreis), Toroeffnung exakt
+	// RL-Tormund, Wand-Decke-Rampe Radius 512.
 	constexpr float ArenaHorizontalScale = 1.0f;
 	constexpr float ArenaVerticalScale   = 1.0f;
 	constexpr float FieldHalfLengthBase = 5120.f;  // 102,4 m
 	constexpr float FieldHalfWidthBase  = 4096.f;  // 81,92 m
 	constexpr float GoalHalfWidthBase   = 892.755f; // 17,8551 m
 	constexpr float GoalDepthBase       = 880.f;   // 8,8 m
-	constexpr float CornerRadiusBase    = 1152.f;  // 11,52 m
+	constexpr float CornerCutBase       = 1152.f;  // 45-Grad-Ecke schneidet 11,52 m je Wand ab
+	constexpr float CornerJointRadiusBase = 900.f; // Uebergangsrundung Wand -> Eckebene (ca. 900)
 	constexpr float CornerSumBase       = 8064.f;  // 45-Grad-Ecken |X|+|Y| = 80,64 m
 	constexpr float FieldHalfLength = FieldHalfLengthBase * ArenaHorizontalScale; // 5120
 	constexpr float FieldHalfWidth  = FieldHalfWidthBase * ArenaHorizontalScale;  // 4096
@@ -26,16 +30,24 @@ namespace BFConfig
 	constexpr float GoalHalfWidth   = GoalHalfWidthBase * ArenaHorizontalScale;   // 892,755
 	constexpr float GoalHeight      = 642.775f; // 6,42775 m - unveraendert
 	constexpr float GoalDepth       = GoalDepthBase * ArenaHorizontalScale;        // 880
-	constexpr float CornerRadius    = CornerRadiusBase * ArenaHorizontalScale;    // 1152
+	constexpr float CornerCut       = CornerCutBase * ArenaHorizontalScale;        // 1152
+	constexpr float CornerJointRadius = CornerJointRadiusBase * ArenaHorizontalScale; // 900
 	constexpr float CornerSum       = CornerSumBase * ArenaHorizontalScale;       // 8064
+	// P14: Geometrie der gefasten Ecken (s. BFArenaGeometry.cpp): Tangenten-
+	// abschnitt t = r*(sqrt2-1) = 372,792; Tangenzpunkte der geraden Waende.
+	inline float CornerTangentLength() { return CornerJointRadius * (FMath::Sqrt(2.f) - 1.f); }
+	inline float SideWallTangentX() { return FieldHalfLength - CornerCut - CornerTangentLength(); } // 3595,208
+	inline float EndWallTangentY() { return FieldHalfWidth - CornerCut - CornerTangentLength(); }  // 2571,208
 	// R2 (Nutzerfeedback Pfostenfuss wie RL-Referenz, eigene Modellierung):
 	// Torrahmen-Sichtmasse (BFArena.cpp BuildGoalFrameMesh/LedMesh) und
 	// Passung der Sicht-Rampe (BFArenaGeometry.cpp BuildVisualFloorWallRamps).
+	// P14: lichte Innenmasse des Rahmens = RL-Tormund (GoalHalfWidth x GoalHeight);
+	// das Band liegt jetzt vollstaendig ausserhalb der Oeffnung.
 	constexpr float GoalFrameBand = 90.f;              // Rahmenbreite
 	constexpr float GoalFrameCornerRadius = 130.f;     // innerer Eckenradius
-	constexpr float GoalFrameOuterY = GoalHalfWidth + 80.f;        // Wi(GoalHalfWidth-10) + Band 90 = 1106,66825
+	constexpr float GoalFrameOuterY = GoalHalfWidth + GoalFrameBand; // 982,755
 	constexpr float GoalFrameFootRadius = 130.f;       // Flare des Pfostenfusses nach aussen (Y-Z-Ebene)
-	constexpr float GoalFrameFootOuterY = GoalFrameOuterY + GoalFrameFootRadius; // 1236,66825
+	constexpr float GoalFrameFootOuterY = GoalFrameOuterY + GoalFrameFootRadius; // 1112,755
 	constexpr float GoalFrameToeRadius = 60.f;         // Front-Rundung nach vorn auf den Rasen (X), 60 uu
 	// RocketSim-Mutator: Tor-Erkennung an der Torlinie (FieldHalfLength + 4,25).
 	constexpr float GoalBaseThresholdY = FieldHalfLength + 4.25f; // 5124,25

@@ -54,6 +54,9 @@ namespace BFArena
 	// BFNightSky/Sun/Bounce/Fill/SkyLight/Flood/Fog; ohne Actors passiert nichts).
 	void ApplyLighting(UWorld* World, bool bNight);
 	void Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals);
+	// P15b: massive Wandteile (Actor-Tag BFWallFade), die von aussen zwischen
+	// Ballkamera und Auto/Ball stehen, werden durch dieses Glas ersetzt.
+	class UMaterialInterface* MakeWallFadeMaterial(UWorld* World);
 	void SetPadVisible(FBFPadVisual& Pad, bool Visible);
 	// Sanftes Pulsieren der Pad-Materialien (nur Optik, keine Simulation).
 	void PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds);

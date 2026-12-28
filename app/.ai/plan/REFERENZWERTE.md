@@ -3,9 +3,10 @@
 Einheiten: 1 uu = 1 cm. Koordinaten dieser Tabelle: wie RLBot/RocketSim (X = Breite, Y = Längsachse).
 Für Unreal drehen: `BF.X = RS.Y`, `BF.Y = -RS.X`.
 
-Quellen (abgerufen am 24.12.2026):
-- **W** = RLBot-Wiki, https://wiki.rlbot.org/v4/botmaking/useful-game-values/
+Quellen (abgerufen am 24.12.2026; R am 28.12.2026):
+- **W** = RLBot-Wiki, https://wiki.rlbot.org/v4/botmaking/useful-game-values/ (Abschnitt Basic Dimensions: „Corner wall length: 1629.174“, „corner planes intersect the axes at ±8064 at a 45 degree angle“, „curvature at the intersections is ignored“)
 - **S** = RocketSim `src/RLConst.h` und `src/Sim/Car/CarConfig/CarConfig.cpp`, Commit `c2baacb8`
+- **R** = rlrml/subtr-actor `src/domain/arena_geometry.rs` (Community-Messung aus Aufzeichnungen bzw. RL-Kollisionsmesh; `STANDARD_ARENA_CORNER_CUT` 1152, `STANDARD_ARENA_WALL_JOINT_RADIUS` 900 („fitted to recorded wall rides“, Kollisionsmesh innerhalb 30 uu), `STANDARD_ARENA_FLOOR_RAMP_RADIUS` 256, `STANDARD_ARENA_CEILING_RAMP_RADIUS` 512), https://raw.githubusercontent.com/rlrml/subtr-actor/master/src/domain/arena_geometry.rs
 
 ## Arena
 | Größe | Wert | Quelle |
@@ -13,10 +14,12 @@ Quellen (abgerufen am 24.12.2026):
 | Seitenwände | X = ±4096 | W, S |
 | Stirnwände | Y = ±5120 | W, S |
 | Decke | 2048 (Code bisher 2044) | W, S |
-| Eckebenen | 45°, \|X\|+\|Y\| = 8064 | W |
+| Eckebenen | 45°, \|X\|+\|Y\| = 8064; Eckwand 1629,174 = 1152·√2 lang (Krümmung an den Enden in der Länge ignoriert) | W |
+| Eck-Übergangsrundung (Seitenwand → Eckebene → Stirnwand) | Radius ca. 900 an beiden Enden (Kollisionsmesh innerhalb 30 uu) | R |
 | Rampe Boden–Wand | Radius ca. 256, in RL nicht kreisförmig | W |
-| Rampe Wand–Decke | **ungeprüft** | – |
-| Tor: halbe Breite / Höhe / Tiefe | 892,755 / 642,775 / 880 | W |
+| Rampe Wand–Decke | Radius 512 | R |
+| Tor: halbe Breite / Höhe / Tiefe (Öffnung) | 892,755 / 642,775 / 880 | W |
+| Torraum-Innenecken (eigene Modellierung, nicht vermessen) | Radius 130 | – |
 | Torlinie in RocketSim | Rinne bei 5124,25, wirksam ab Ballmitte 5215,5 (= 5124,25 + 91,25) | S |
 | Wand-Reibung / -Rückprall | 0,6 / 0,3 | S |
 
@@ -31,6 +34,8 @@ Quellen (abgerufen am 24.12.2026):
 | Gravitation | 650 nach unten | W, S |
 
 Die Kartenpakete der lokalen Analyse nennen −550; welcher Wert im Spiel wirkt, war dort nicht entscheidbar. Es gilt 650.
+
+**P14 (28.12.2026):** Blechfussball setzt die Arena-Form danach um: Ecken 45°-Ebenen mit Übergangsradius 900 (CornerJointRadius), Toröffnung in Kollision und Rahmen = 892,755 × 642,775 (der frühere 10-uu-Rahmenzug lag innen), Wand–Decke-Rampe Radius 512. Die Eck-Übergangsradien sind eine Messnäherung (R), kein exakter zugesicherter RL-Wert; der gerade Teil der Eckebene ist damit 1152·√2 − 2·900·tan(22,5°) = 883,6 uu lang.
 
 ## Auto (Octane)
 | Größe | Wert | Quelle |

@@ -19,4 +19,15 @@ public:
 	// P11-1: geglaetteter Ballkamera-Zustand (Gier, Hoehenwinkel, Abstand).
 	BFCameraRig::FBallCameraSmoothed BallCamState;
 	bool bLastBallCam = false;
+	// P15b Autokamera: geglaettete Hochachse und Bild-oben.
+	FVector CarCamUp = FVector::UpVector;
+	FVector CarCamViewUp = FVector::UpVector;
+private:
+	// P15b: Wandteile zwischen Kamera (ausserhalb) und Auto/Ball als Glas.
+	void UpdateWallFade(const FVector& CameraPos, const FVector& CarPos, const FVector& BallPos);
+	void ResetWallFade();
+	// Parallel gefuehrt; Original == nullptr heisst: Teil ist gerade massiv.
+	UPROPERTY() TArray<class UStaticMeshComponent*> FadeParts;
+	UPROPERTY() TArray<class UMaterialInterface*> FadeOriginals;
+	UPROPERTY() class UMaterialInterface* FadeGlass = nullptr;
 };

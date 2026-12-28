@@ -51,84 +51,104 @@ namespace
 		FVector2D Out;
 	};
 
-	// Bogenpunkt einer Ecke: C + R*(cos Theta, sin Theta), mit exakten
-	// Achsenpunkten bei Vielfachen von 90 Grad (Tangenzpunkte zur
-	// Seiten-/Stirnwand), damit Nachbarkanten exakt dieselben Punkte
-	// teilen (kein Float-Rest aus cos(pi/2)).
-	FVector2D CornerPoint(const FVector2D& Center, float ThetaRad)
+	// P14: Ecken = 45-Grad-Ebene |X|+|Y| = CornerSum mit zwei weichen
+	// Uebergaengen (Bogenradius CornerJointRadius = 900) tangential an
+	// Seitenwand, Eckebene und Stirnwand. Herleitung in der kanonischen
+	// Ecke (+,+), X zur Stirnwand, Y zur Seitenwand:
+	//   Seitenwand-Ende  Xs = FieldHalfLength - CornerCut - r*(sqrt2 - 1)
+	//   Stirnwand-Ende   Yt = FieldHalfWidth  - CornerCut - r*(sqrt2 - 1)
+	//   Bogen 1 (Seitenwand -> Eckebene): Mittelpunkt (Xs, FieldHalfWidth-r),
+	//           Winkel 90 -> 45 Grad, Out radial am Segmentmittelpunkt.
+	//   Bogen 2 (Eckebene -> Stirnwand):  Mittelpunkt (FieldHalfLength-r, Yt),
+	//           Winkel 45 -> 0 Grad.
+	// Die uebrigen Ecken entstehen durch Spiegeln (SX*X, SY*Y); fuer
+	// SX*SY < 0 wird die Laufrichtung umgekehrt, damit der Umlauf um den
+	// Grundriss ueberall im Uhrzeigersinn (von +Z) bleibt.
+	constexpr float kCornerInvSqrt2 = 0.70710678118654752f;
+
+	void AddCanonicalCornerSegments(TArray<FEdge>& Out)
 	{
-		float C = FMath::Cos(ThetaRad);
-		float S = FMath::Sin(ThetaRad);
-		if (FMath::Abs(C) < 1e-6f) C = 0.f;
-		if (FMath::Abs(S) < 1e-6f) S = 0.f;
-		// P11-6: Bei Vielfachen von 90 Grad die Wandkonstante direkt
-		// verwenden statt Center +- Radius: mit krummem CornerRadius
-		// rundet (FieldHalfLength - R) + R nicht exakt auf FieldHalfLength
-		// zurueck (1 ULP), die Tangenzpunkte wuerden sich dann von den
-		// geraden Kanten-Endpunkten unterscheiden (Dubletten im Export).
-		// Jeder Bogen spannt genau zwischen Seiten- und Stirnwand:
-		// der Achsenpunkt liegt immer auf der zugehoerigen Wand
-		// (Vorzeichen von C bzw. S), nicht auf der Innenseite.
-		if (S == 0.f) return FVector2D(C > 0.f ? FieldHalfLength : -FieldHalfLength, Center.Y);
-		if (C == 0.f) return FVector2D(Center.X, S > 0.f ? FieldHalfWidth : -FieldHalfWidth);
-		return Center + FVector2D(C, S) * BFConfig::CornerRadius;
+		const float r = BFConfig::CornerJointRadius;
+		const float Xs = BFConfig::SideWallTangentX();
+		const float Yt = BFConfig::EndWallTangentY();
+		const float Step = (UE_PI * 0.25f) / (float)CornerArcSegments;
+		const FVector2D C1(Xs, FieldHalfWidth - r);
+		const FVector2D C2(FieldHalfLength - r, Yt);
+		// Eckebenen-Endpunkte exakt (liegen auf |X|+|Y| = CornerSum).
+		const FVector2D T1(Xs + r * kCornerInvSqrt2, FieldHalfWidth - r + r * kCornerInvSqrt2);
+		const FVector2D T2(FieldHalfLength - r + r * kCornerInvSqrt2, Yt + r * kCornerInvSqrt2);
+		// Bogen 1: 90 -> 45 Grad.
+		FVector2D Prev(Xs, FieldHalfWidth); // exakter Wandpunkt
+		for (int32 k = 0; k < CornerArcSegments; ++k)
+		{
+			const float A0 = UE_HALF_PI - (float)k * Step;
+			const float A1 = UE_HALF_PI - (float)(k + 1) * Step;
+			const FVector2D Next = (k + 1 == CornerArcSegments)
+				? T1
+				: FVector2D(C1.X + r * FMath::Cos(A1), C1.Y + r * FMath::Sin(A1));
+			const float Am = 0.5f * (A0 + A1);
+			Out.Add(FEdge{ Prev, Next, FVector2D(FMath::Cos(Am), FMath::Sin(Am)) });
+			Prev = Next;
+		}
+		// 45-Grad-Ebene T1 -> T2.
+		Out.Add(FEdge{ T1, T2, FVector2D(kCornerInvSqrt2, kCornerInvSqrt2) });
+		// Bogen 2: 45 -> 0 Grad (UE_PI * 0.25f = 45 Grad).
+		Prev = T2;
+		for (int32 k = 0; k < CornerArcSegments; ++k)
+		{
+			const float A0 = UE_PI * 0.25f - (float)k * Step;
+			const float A1 = UE_PI * 0.25f - (float)(k + 1) * Step;
+			const FVector2D Next = (k + 1 == CornerArcSegments)
+				? FVector2D(FieldHalfLength, Yt) // exakter Wandpunkt
+				: FVector2D(C2.X + r * FMath::Cos(A1), C2.Y + r * FMath::Sin(A1));
+			const float Am = 0.5f * (A0 + A1);
+			Out.Add(FEdge{ Prev, Next, FVector2D(FMath::Cos(Am), FMath::Sin(Am)) });
+			Prev = Next;
+		}
+	}
+
+	void AddCornerEdges(TArray<FEdge>& Edges, float SX, float SY)
+	{
+		TArray<FEdge> Canon;
+		AddCanonicalCornerSegments(Canon);
+		auto MapPt = [SX, SY](const FVector2D& P) { return FVector2D(SX * P.X, SY * P.Y); };
+		auto MapOut = [SX, SY](const FVector2D& N) { return FVector2D(SX * N.X, SY * N.Y); };
+		if (SX * SY >= 0.f)
+		{
+			for (const FEdge& E : Canon)
+				Edges.Add(FEdge{ MapPt(E.A), MapPt(E.B), MapOut(E.Out) });
+		}
+		else
+		{
+			for (int32 i = Canon.Num() - 1; i >= 0; --i)
+			{
+				const FEdge& E = Canon[i];
+				Edges.Add(FEdge{ MapPt(E.B), MapPt(E.A), MapOut(E.Out) });
+			}
+		}
 	}
 
 	TArray<FEdge> WallEdges()
 	{
-		// P9-Feedback 10: runde Ecken statt 45-Grad-Flachwaenden. Je Ecke
-		// ein Viertelkreis Radius CornerRadius (P13: 1152), tangential an
-		// Seitenwand (Y = +-4096) und Stirnwand (X = +-5120), Kreismittel-
-		// punkt (SX*(FieldHalfLength-R), SY*(FieldHalfWidth-R))
-		// = (SX*3968, SY*2944). Die Seitenkanten laufen daher von X = -3968
-		// bis +3968, die Stirnkanten von Y = -2944 bis +2944. Die 4 Ecken
-		// werden je in CornerSegments Bogensegmente zerlegt, Winkel Theta
-		// von 90 Grad bis 0 Grad (je Ecke im Welt-System entsprechend
-		// versetzt, immer abnehmend), Punkt P(Theta) = C + R*(cos, sin);
-		// Out ist radial (cos, sin) am Segmentmittelpunkt - das ist auch
-		// D um +90 Grad bei uhrzeigersinnigem Umlauf (s. unten).
-		// Reihenfolge wie bisher: +Y-Seite, Eck ++, +X-Stirnwand, Eck +-,
-		// -Y-Seite, Eck --, -X-Stirnwand, Eck -+.
+		// Reihenfolge im Uhrzeigersinn von +Z: +Y-Seite, Ecke ++, +X-Stirnwand,
+		// Ecke +-, -Y-Seite, Ecke --, -X-Stirnwand, Ecke -+.
 		TArray<FEdge> Edges;
 		auto AddStraight = [](TArray<FEdge>& Edges, const FVector2D& A, const FVector2D& B)
 		{
 			const FVector2D D = (B - A).GetSafeNormal();
-			// Umlauf ist uhrzeigersinnig (von +Z gesehen): die nach
-			// aussen zeigende Normale ist D um +90 Grad gedreht.
+			// Uhrzeigersinn: nach aussen zeigende Normale = D um +90 Grad.
 			Edges.Add(FEdge{ A, B, FVector2D(-D.Y, D.X) });
 		};
-		auto AddCorner = [&Edges](float SX, float SY)
-		{
-			const FVector2D Center(SX * (FieldHalfLength - BFConfig::CornerRadius),
-				SY * (FieldHalfWidth - BFConfig::CornerRadius));
-			// Startwinkel (Welt-System): ++ 90 -> 0, +- 0 -> -90,
-			// -- -90 -> -180, -+ 180 -> 90 Grad (jeweils abnehmend).
-			float StartDeg = (SX > 0.f && SY > 0.f) ? 90.f
-				: (SX > 0.f && SY < 0.f) ? 0.f
-				: (SX < 0.f && SY < 0.f) ? -90.f : 180.f;
-			const float StepDeg = 90.f / (float)CornerSegments;
-			for (int32 i = 0; i < CornerSegments; ++i)
-			{
-				const float ThA = FMath::DegreesToRadians(StartDeg - (float)i * StepDeg);
-				const float ThB = FMath::DegreesToRadians(StartDeg - (float)(i + 1) * StepDeg);
-				const float ThM = 0.5f * (ThA + ThB);
-				const FVector2D A = CornerPoint(Center, ThA);
-				const FVector2D B = CornerPoint(Center, ThB);
-				// Radial am Segmentmittelpunkt (cos, sin).
-				Edges.Add(FEdge{ A, B, FVector2D(FMath::Cos(ThM), FMath::Sin(ThM)) });
-			}
-		};
-
-		const float Tx = FieldHalfLength - BFConfig::CornerRadius; // 3968: Seitenwand-Ende
-		const float Ty = FieldHalfWidth - BFConfig::CornerRadius;  // 2944: Stirnwand-Ende
-		AddStraight(Edges, FVector2D(-Tx, FieldHalfWidth), FVector2D(Tx, FieldHalfWidth));
-		AddCorner(1.f, 1.f);
-		AddStraight(Edges, FVector2D(FieldHalfLength, Ty), FVector2D(FieldHalfLength, -Ty));
-		AddCorner(1.f, -1.f);
-		AddStraight(Edges, FVector2D(Tx, -FieldHalfWidth), FVector2D(-Tx, -FieldHalfWidth));
-		AddCorner(-1.f, -1.f);
-		AddStraight(Edges, FVector2D(-FieldHalfLength, -Ty), FVector2D(-FieldHalfLength, Ty));
-		AddCorner(-1.f, 1.f);
+		const float Xs = BFConfig::SideWallTangentX();
+		const float Yt = BFConfig::EndWallTangentY();
+		AddStraight(Edges, FVector2D(-Xs, FieldHalfWidth), FVector2D(Xs, FieldHalfWidth));
+		AddCornerEdges(Edges, 1.f, 1.f);
+		AddStraight(Edges, FVector2D(FieldHalfLength, Yt), FVector2D(FieldHalfLength, -Yt));
+		AddCornerEdges(Edges, 1.f, -1.f);
+		AddStraight(Edges, FVector2D(Xs, -FieldHalfWidth), FVector2D(-Xs, -FieldHalfWidth));
+		AddCornerEdges(Edges, -1.f, -1.f);
+		AddStraight(Edges, FVector2D(-FieldHalfLength, -Yt), FVector2D(-FieldHalfLength, Yt));
+		AddCornerEdges(Edges, -1.f, 1.f);
 		return Edges;
 	}
 
@@ -390,7 +410,7 @@ namespace
 			{
 				FBFMesh& M = Set.EndWalls;
 				const float X = E.A.X;
-				const float CornerY = FMath::Abs(E.A.Y); // FieldHalfWidth - CornerRadius = 2944
+				const float CornerY = FMath::Abs(E.A.Y); // P14: EndWallTangentY = 2571,208 (gerade Stirnwand)
 				// P12j: Unterkante der Stirnwand folgt der Tor-Rampen-Anfasung
 				// (ab GoalHalfWidth + GoalRampTaper wieder auf ZLo = 256, zum
 				// Torpfosten hin bis Z = 0). Zellen an denselben Y-Stationen
@@ -473,7 +493,7 @@ namespace
 					else
 					{
 						// R2 (nur Sicht): Anfasung erst ab der Aussenkante des
-						// neuen Pfostenfusses (GoalFrameFootOuterY = GoalHalfWidth + 210),
+						// neuen Pfostenfusses (GoalFrameFootOuterY = GoalHalfWidth + 220, P14: 1112,755),
 						// Blend ueber 96 uu weich in den Kollisionsradius; fuer
 						// |Y| <= GoalFrameFootOuterY ist R = 0, ab +96 ist R = R_coll.
 						const float YClear = BFConfig::GoalFrameFootOuterY;
@@ -555,9 +575,10 @@ namespace
 	}
 
 	// G3: Torraum als abgerundeter Tunnel - Kollision passend zur Optik, damit
-	// das Auto die Rundungen fahren kann: Querschnitt = abgerundetes Rechteck
-	// (Wi = GoalHalfWidth - 10, Hi = GoalHeight - 10, innerer Eckenradius
-	// Ri = 130, 8 Segmente je Ecke wie das Sichtmodell), von X = 0 (Tormund) bis
+	// das Auto die Rundungen fahren kann: Querschnitt = abgerundetes Rechteck.
+	// P14: lichte Masse exakt RL-Tormund (Wi = GoalHalfWidth 892,755,
+	// Hi = GoalHeight 642,775; vorher je 10 uu schmaler), innerer Eckenradius
+	// Ri = 130, 8 Segmente je Ecke wie das Sichtmodell, von X = 0 (Tormund) bis
 	// Dt = GoalDepth gezogen; die letzten Rb = 100 laufen ueber eine Viertelrunde
 	// in die Rueckwand (Cap), die Unterkante steigt dabei an (unten gerundet).
 	// Boden kommt vom Arena-Boden; im geraden Ring wird die Unterkante (Z = 0)
@@ -565,8 +586,8 @@ namespace
 	void BuildGoals(FBFMesh& Mesh, const TArray<FEdge>& Edges)
 	{
 		(void)Edges;
-		const float Wi = GoalHalfWidth - 10.f;
-		const float Hi = GoalHeight - 10.f;
+		const float Wi = GoalHalfWidth;
+		const float Hi = GoalHeight;
 		const float Ri = 130.f;
 		const float Dt = GoalDepth;
 		const float Rb = 100.f;
@@ -677,6 +698,24 @@ FBFMesh BFArenaGeometry::BuildVisualFloorWallRamps()
 	return Mesh;
 }
 
+TArray<BFArenaGeometry::FBFWallOutlineEdge> BFArenaGeometry::BuildWallOutline()
+{
+	const auto Edges = WallEdges();
+	TArray<FBFWallOutlineEdge> Out;
+	Out.Reserve(Edges.Num());
+	for (const auto& E : Edges)
+	{
+		FBFWallOutlineEdge O;
+		O.A = E.A;
+		O.B = E.B;
+		O.Out = E.Out;
+		O.bSide = IsSideEdge(E);
+		O.bEnd = IsEndEdge(E);
+		Out.Add(O);
+	}
+	return Out;
+}
+
 bool BFArenaGeometry::ExportRocketSimMesh(const FString& TargetRootDir, FString& OutError)
 {
 	OutError.Reset();
@@ -724,7 +763,7 @@ bool BFArenaGeometry::ExportRocketSimMesh(const FString& TargetRootDir, FString&
 
 	const FString SoccarDir = FPaths::Combine(TargetRootDir, TEXT("soccar"));
 	IFileManager::Get().MakeDirectory(*SoccarDir, true);
-	const FString FilePath = FPaths::Combine(SoccarDir, TEXT("bf_arena_soccar_s100_h100.cmf")); // P13: Originalmass
+	const FString FilePath = FPaths::Combine(SoccarDir, TEXT("bf_arena_soccar_s100_h100_p14.cmf")); // P14: 45-Grad-Ecken, Tor exakt, Deckenrampe 512
 
 	// Binary-Buffer im little-endian Layout der .cmf-Datei (x86-Plattform).
 	TArray<uint8> Data;

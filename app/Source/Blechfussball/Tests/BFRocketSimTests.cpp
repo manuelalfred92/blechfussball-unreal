@@ -53,7 +53,7 @@ bool FBFRocketSimMeshExport::RunTest(const FString& Parameters)
 	FString Err;
 	TestTrue(TEXT("Export schlägt nicht fehl"), BFArenaGeometry::ExportRocketSimMesh(MeshRoot(), Err));
 	if (!Err.IsEmpty()) AddInfo(TEXT("Export-Fehler: ") + Err);
-	const FString File = FPaths::Combine(MeshRoot(), TEXT("soccar"), TEXT("bf_arena_soccar_s100_h100.cmf")); // P13: Originalmass
+	const FString File = FPaths::Combine(MeshRoot(), TEXT("soccar"), TEXT("bf_arena_soccar_s100_h100_p14.cmf")); // P14: 45-Grad-Ecken, Tor exakt, Deckenrampe 512
 	TestTrue(TEXT(".cmf-Datei existiert"), FPaths::FileExists(File));
 	FArchive* Reader = IFileManager::Get().CreateFileReader(*File);
 	TestNotNull(TEXT(".cmf lesbar"), Reader);
@@ -66,15 +66,13 @@ bool FBFRocketSimMeshExport::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("Dreiecke=%d Punkte=%d"), NumTris, NumVerts));
 		TestTrue(TEXT("Dreiecke > 0"), NumTris > 0);
 		TestTrue(TEXT("Punkte > 0"), NumVerts > 0);
-		// P9-Feedback 10: exakte Export-Zahl fuer runde Ecken (N=12 je Ecke,
-		// 52 Kanten, Rampen inkl. Eck-Patches). Deterministisch aus
-		// BFArenaGeometry::Build(); Aenderung hier = Geometrie-Aenderung.
-		// P12j: Tor-Rampen-Anfasung an der Stirnwand (GoalRampTaper 384,
-		// 6 Stationen) erhoeht die deterministische Zahl (vorher 3592/1912).
-		// G3: Torraum-Kollision als abgerundeter Tunnel (2 x 538 statt 2 x 14
-		// Dreiecke -> +1048) ergibt 5484/2922.
-		TestTrue(TEXT("Export-Dreiecke = 5484 (runde Ecken + Tor-Anfasung P12j + Tor-Tunnel G3)"), NumTris == 5484);
-		TestTrue(TEXT("Export-Punkte = 2922 (runde Ecken + Tor-Anfasung P12j + Tor-Tunnel G3)"), NumVerts == 2922);
+		// P14: exakte Export-Zahl fuer 45-Grad-Ecken mit zwei Uebergangs-
+		// boegen je Ecke (2*8+1 = 17 Kanten je Ecke -> 72 Kanten statt 52,
+		// Rampen inkl. Eck-Patches), Tor-Anfasung P12j und Tor-Tunnel G3.
+		// Deterministisch aus BFArenaGeometry::Build(); Aenderung hier =
+		// Geometrie-Aenderung (gemessen 28.12.2026: 6804 Dreiecke, 3622 Punkte).
+		TestTrue(FString::Printf(TEXT("Export-Dreiecke = 6804 (P14: 45-Grad-Ecken + Tor-Anfasung + Tor-Tunnel, Ist %d)"), NumTris), NumTris == 6804);
+		TestTrue(FString::Printf(TEXT("Export-Punkte = 3622 (P14: 45-Grad-Ecken + Tor-Anfasung + Tor-Tunnel, Ist %d)"), NumVerts), NumVerts == 3622);
 	}
 	return true;
 }
@@ -238,6 +236,36 @@ bool FBFRocketSimMeshCollision::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Decke: max z < 1984.85 (1954.85 + 30, nicht durch die Decke)"), MaxZ < 1984.85f);
 	TestTrue(TEXT("Decke: max z > 1924.85 (1954.85 - 30, Decke wurde erreicht)"), MaxZ > 1924.85f);
 	TestTrue(TEXT("Decke: Ball faellt zurueck (vel.z < 0)"), bCeilingReversed);
+
+	// 4) P14 Ecke: 45-Grad-Ebene |X|+|Y| = 8064 (BF; RS.x = -BF.Y, RS.y = BF.X).
+	//    Ball startet bei BF (2500, 2500) = RS (-2500, 2500) mit 3000 uu/s
+	//    schraeg in die (+,+)-Ecke; an der Ebene kehrt er um. Ballzentrum
+	//    erreicht |X|+|Y| = 8064 - 91,25*sqrt2 = 7934,95 (Toleranz +-55).
+	//    Der alte Viertelkreis (P9-P13) liess das Zentrum bis |X|+|Y| ~ 8541
+	//    in die Ecke; er wuerde diese Schranke reissen.
+	const float InvS2 = 0.70710678f;
+	BFRS::SetBallState(Arena, FVector(-2500.f, 2500.f, 93.15f), FQuat::Identity,
+		FVector(-3000.f * InvS2, 3000.f * InvS2, 0.f));
+	float MaxCornerSum = 0.f;
+	bool bCornerReversed = false;
+	for (int32 i = 0; i < 720; ++i)
+	{
+		BFRS::Step(Arena, 1);
+		BFRS::FBFRSBall Ball;
+		if (BFRS::GetBallState(Arena, Ball))
+		{
+			// BF: X = RS.y, Y = -RS.x.
+			const float BFx = Ball.Position.Y;
+			const float BFy = -Ball.Position.X;
+			MaxCornerSum = FMath::Max(MaxCornerSum, BFx + BFy);
+			const float OutSpeed = (-Ball.Velocity.X + Ball.Velocity.Y) * InvS2;
+			if (OutSpeed < -100.f) { bCornerReversed = true; break; }
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Ecke 45 Grad: max |X|+|Y|=%.2f (Soll 7934.95 +- 55), umkehrt=%s"), MaxCornerSum, bCornerReversed ? TEXT("ja") : TEXT("nein")));
+	TestTrue(FString::Printf(TEXT("Ecke 45 Grad: max |X|+|Y| < 7990 (nicht hinter der Eckebene, Ist %.1f)"), MaxCornerSum), MaxCornerSum < 7990.f);
+	TestTrue(FString::Printf(TEXT("Ecke 45 Grad: max |X|+|Y| > 7880 (Ecke erreicht, Ist %.1f)"), MaxCornerSum), MaxCornerSum > 7880.f);
+	TestTrue(TEXT("Ecke 45 Grad: Ball kehrt um (Geschwindigkeit nach innen)"), bCornerReversed);
 	BFRS::DestroyArena(Arena);
 	return true;
 }

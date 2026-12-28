@@ -9,6 +9,11 @@
 #include "BFGameState.h"
 #include "BFSettings.h"
 #include "BFSim.h"
+#include "BFArena.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
+#include "Materials/MaterialInterface.h"
 
 static void LookAtTarget(ABFCameraPawn* Pawn, const FVector& Target)
 {
@@ -55,6 +60,70 @@ ABFCameraPawn::ABFCameraPawn()
 	Cam->FieldOfView = G_BFSettings.CameraFov;
 }
 
+void ABFCameraPawn::ResetWallFade()
+{
+	for (int32 i = 0; i < FadeParts.Num(); ++i)
+	{
+		if (!FadeOriginals[i]) continue;
+		if (IsValid(FadeParts[i])) FadeParts[i]->SetMaterial(0, FadeOriginals[i]);
+		FadeOriginals[i] = nullptr;
+	}
+}
+
+void ABFCameraPawn::UpdateWallFade(const FVector& CameraPos, const FVector& CarPos, const FVector& BallPos)
+{
+	float WallDist = 0.f;
+	FVector2D WallNormal;
+	BFCameraRig::HorizontalWallFold(FMath::Abs(CameraPos.X), FMath::Abs(CameraPos.Y), WallDist, WallNormal);
+	if (WallDist > 0.f)
+	{
+		ResetWallFade(); // Kamera in der Arena: alle Waende massiv
+		return;
+	}
+	// Teile einmal sammeln; nach einem Neuaufbau der Arena erneut.
+	if (FadeParts.Num() == 0 || !IsValid(FadeParts[0]))
+	{
+		FadeParts.Reset();
+		FadeOriginals.Reset();
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("BFWallFade"))) continue;
+			FadeParts.Add(It->GetStaticMeshComponent());
+			FadeOriginals.Add(nullptr);
+		}
+	}
+	if (!FadeGlass) FadeGlass = BFArena::MakeWallFadeMaterial(GetWorld());
+	if (!FadeGlass) return;
+	for (int32 i = 0; i < FadeParts.Num(); ++i)
+	{
+		UStaticMeshComponent* Part = FadeParts[i];
+		if (!IsValid(Part)) continue;
+		// Engine-Wuerfel: lokal +-50, Skalierung steckt in der Transform. Der
+		// Zuschlag (Auto-/Ballgroesse) ist beim Zuruecksetzen groesser, damit
+		// ein Teil an der Grenze nicht flackert.
+		const FTransform& Xf = Part->GetComponentTransform();
+		const FVector Scale = Xf.GetScale3D().ComponentMax(FVector(0.01f));
+		const float Pad = FadeOriginals[i] ? 170.f : 120.f;
+		const FVector Half = FVector(50.f) + FVector(Pad) / Scale;
+		const FBox LocalBox(-Half, Half);
+		const FVector Start = Xf.InverseTransformPosition(CameraPos);
+		const FVector CarEnd = Xf.InverseTransformPosition(CarPos);
+		const FVector BallEnd = Xf.InverseTransformPosition(BallPos);
+		const bool bBlocks = FMath::LineBoxIntersection(LocalBox, Start, CarEnd, CarEnd - Start)
+			|| FMath::LineBoxIntersection(LocalBox, Start, BallEnd, BallEnd - Start);
+		if (bBlocks && !FadeOriginals[i])
+		{
+			FadeOriginals[i] = Part->GetMaterial(0);
+			Part->SetMaterial(0, FadeGlass);
+		}
+		else if (!bBlocks && FadeOriginals[i])
+		{
+			Part->SetMaterial(0, FadeOriginals[i]);
+			FadeOriginals[i] = nullptr;
+		}
+	}
+}
+
 void ABFCameraPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -72,6 +141,7 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 	if (!Car || CamState == 0)
 	{
 		// Menue-Orbit um die Arena
+		ResetWallFade();
 		MenuOrbitAngle += DeltaSeconds * 0.08f;
 		FVector Center(0, 0, 800);
 		FVector Desired = Center + FVector(FMath::Cos(MenuOrbitAngle) * 3400.f, FMath::Sin(MenuOrbitAngle) * 3400.f, 700.f);
@@ -97,6 +167,7 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 	if (bBallCamActive != bLastBallCam)
 	{
 		BallCamState.bValid = false; // Moduswechsel: ohne Schleppe neu ansetzen
+		CarCamUp = CarCamViewUp = FVector::UpVector;
 		bLastBallCam = bBallCamActive;
 	}
 	if (bBallCamActive)
@@ -120,12 +191,14 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 		const FVector LookDir = BFCameraRig::ComputeClampedLookDirection(Position, Center, BallPos,
 			G_BFSettings.CameraFov, Aspect);
 		SetActorLocation(Position);
-		// Position folgt der Wand (lokale Hochachse), die Sicht bleibt aber
-		// aufrecht in Welt-oben: die Wand darf nicht wie der Boden wirken.
+		// P15b (wie im Referenzvideo): Horizont bleibt aufrecht, die Kamera
+		// steht an der Wand notfalls draussen und sieht durch sie hindurch.
+		UpdateWallFade(Position, Center, BallPos);
 		SetCameraRotationFromLook(this, LookDir, FVector::UpVector);
 		if (Cam) Cam->FieldOfView = G_BFSettings.CameraFov;
 		return;
 	}
+	ResetWallFade();
 	// Blickziel knapp vor dem Auto (statt 1000 uu +120 hoch): Bei
 	// Abstand 650, Hoehe 260 und FOV 75 liegt die Blickachse ~15,4 deg
 	// unter der Horizontalen, das Auto selbst ~21,8 deg darunter -
@@ -137,13 +210,21 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 	// Hochachse U (Fahrzeug-Up, nur im Bodenkontakt), Blickziel
 	// Center + FwdPlane*150 + U*40 und Rotation aus U - kein
 	// Abstand 0, keine Position ausserhalb der Arena.
-	const FVector CarUp = Car->GetActorQuat().GetUpVector();
+	// P15b: an der Wand folgt die Kamera der echten Fahrtrichtung (auch
+	// senkrecht); auf ebener Fahrbahn bleibt es bei der waagrechten.
+	const FQuat CarRot = Car->GetActorQuat();
+	const float UpAlpha = 1.f - FMath::Exp(-8.f * DeltaSeconds);
+	CarCamUp = BFCameraRig::SmoothUp(CarCamUp, BFCameraRig::EffectiveUp(CarRot.GetUpVector(), Car->bSimGrounded),
+		UpAlpha, CarRot.GetRightVector());
+	const FVector CamFwd = BFCameraRig::CarCameraForward(CarRot.GetForwardVector(), Fwd, CarCamUp);
 	const BFCameraRig::FCarCameraResult Desired = BFCameraRig::ComputeCarCamera(
-		Center, Fwd, G_BFSettings.CameraDistance, G_BFSettings.CameraHeight, CarUp, Car->bSimGrounded, G_BFSettings.CameraAngle);
+		Center, CamFwd, G_BFSettings.CameraDistance, G_BFSettings.CameraHeight, CarCamUp, true, G_BFSettings.CameraAngle);
+	CarCamViewUp = BFCameraRig::SmoothUp(CarCamViewUp, BFCameraRig::CarCameraViewUp(Desired.ForwardPlane, CarCamUp),
+		UpAlpha, CarRot.GetRightVector());
 	SetActorLocation(FMath::Lerp(GetActorLocation(), Desired.Position, 1.f - FMath::Exp(-10.f * DeltaSeconds)));
 	FVector LookDir = Desired.LookTarget - GetActorLocation();
 	if (LookDir.SizeSquared() < 1.f) LookDir = Desired.ForwardPlane;
-	// Auch hier: Position lokal an der Wand, Sicht aufrecht in Welt-oben.
-	SetCameraRotationFromLook(this, LookDir, FVector::UpVector);
+	// Position lokal an der Wand, Horizont aufrecht (senkrechte Fahrt: s. o.).
+	SetCameraRotationFromLook(this, LookDir, CarCamViewUp);
 	if (Cam) Cam->FieldOfView = G_BFSettings.CameraFov;
 }

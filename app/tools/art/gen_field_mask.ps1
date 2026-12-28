@@ -82,11 +82,11 @@ foreach ($s in @(-1.0, 1.0)) {
     FillRect $gl $brush $xa $xb ($zoneY - 30) ($zoneY + 30)
     FillRect $gl $brush $xa $xb (-($zoneY + 30)) (-($zoneY - 30))
 }
-# Torlinie am Tormund (X = +-5120, Y +-(GoalHalfWidth - 10))
+# Torlinie am Tormund (X = +-5120, Y +-GoalHalfWidth; P14: Toroeffnung exakt)
 foreach ($s in @(-1.0, 1.0)) {
     $brush = if ($s -lt 0) { $ledBlue } else { $ledOrange }
     $x = $s * $FHL
-    FillRect $gl $brush ($x - 30) ($x + 30) (-($GHW - 10)) ($GHW - 10)
+    FillRect $gl $brush ($x - 30) ($x + 30) (-$GHW) $GHW
 }
 # Team-Seitenlinien (Y = +-(FieldHalfWidth - Inset) +-30, X -4960..0 blau / 0..4960 orange)
 foreach ($sy in @(-1.0, 1.0)) {

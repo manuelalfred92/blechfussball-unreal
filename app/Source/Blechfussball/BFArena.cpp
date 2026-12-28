@@ -276,6 +276,17 @@ static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FL
 	return A;
 }
 
+// P15b: massives Wandteil, das vor der Ballkamera zu Glas werden darf.
+static void TagWallFade(AActor* Actor)
+{
+	if (Actor) Actor->Tags.Add(TEXT("BFWallFade"));
+}
+
+UMaterialInterface* BFArena::MakeWallFadeMaterial(UWorld* World)
+{
+	return World ? Paint(World, FLinearColor(0.58f, 0.74f, 0.84f), 0.08f, EBFArenaSurface::Glass) : nullptr;
+}
+
 static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float Height, FLinearColor Col, float YawDeg = 0.f, float Rough = 0.4f, UMaterialInstanceDynamic** OutMat = nullptr, EBFArenaSurface Surface = EBFArenaSurface::Plain)
 {
 	static int32 Seq = 0;
@@ -348,8 +359,8 @@ static void AddOrientedQuad(BFArenaGeometry::FBFMesh& M, const FVector& A, const
 // BFArenaGeometry; Render-Windung wird beim Erzeugen getauscht).
 static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, float XBack)
 {
-	const float Wi = GoalHalfWidth - 10.f;  // lichte halbe Breite innen
-	const float Hi = GoalHeight - 10.f;     // lichte Hoehe innen
+	const float Wi = GoalHalfWidth;  // P14: lichte halbe Breite = RL-Tormund (war -10)
+	const float Hi = GoalHeight;     // P14: lichte Hoehe = RL-Tormund (war -10)
 	const float Ri = BFConfig::GoalFrameCornerRadius;
 	const float Band = BFConfig::GoalFrameBand;
 	const float FootR = BFConfig::GoalFrameFootRadius;
@@ -467,8 +478,8 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, floa
 // XPlane = Ebene vor der Rahmenfront (lokal, negativ = Feldseite).
 static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float XPlane, float Off0, float Off1)
 {
-	const float Wi = GoalHalfWidth - 10.f;
-	const float Hi = GoalHeight - 10.f;
+	const float Wi = GoalHalfWidth; // P14: RL-Tormund (war -10)
+	const float Hi = GoalHeight;
 	const float Ri = 130.f;
 	const int32 ArcN = 8;
 
@@ -530,8 +541,8 @@ static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float XPlane, f
 // Z-Fight mit dem Boden); Kontur unten geschlossen.
 static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaGeometry::FBFMesh& OutSolid)
 {
-	const float Wi = GoalHalfWidth - 10.f;
-	const float Hi = GoalHeight - 10.f;
+	const float Wi = GoalHalfWidth; // P14: RL-Tormund (war -10), deckungsgleich mit BuildGoals
+	const float Hi = GoalHeight;
 	const float Ri = 130.f;
 	const float Dt = GoalDepth; // = Kollisions-Cap (6000)
 	const float Rb = 100.f;
@@ -812,10 +823,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	// (M_BFField). Die frueheren Boxen/Cylinder (Z 5,2..13) sind entfallen.
 
 	// --- Seitenwaende (Y): helle Paneele + abwechselnde Akzentstreifen + Goldkante ---
-	// P9-Feedback 10: Seitenwand nur bis zur Bogen-Tangenz X (FieldHalfLength -
-	// CornerRadius = 3968, P13), nicht mehr bis FieldHalfLength - sonst
-	// stecken die Panels hinter dem Bogen. 8 Panels a SideTangencyX*2/8.
-	const float SideTangencyX = FieldHalfLength - BFConfig::CornerRadius;
+	// P14: Seitenwand nur bis zur Tangente der Eck-Uebergangsrundung
+	// (SideWallTangentX = 3595,208), nicht bis FieldHalfLength - sonst
+	// stecken die Panels hinter der Ecke. 8 Panels a SideTangencyX*2/8.
+	const float SideTangencyX = BFConfig::SideWallTangentX();
 	const float PanelW = SideTangencyX * 2.f / 8.f;
 	for (float Side : {-1.f, 1.f})
 	{
@@ -823,62 +834,48 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		{
 			float Cx = -SideTangencyX + PanelW * 0.5f + i * PanelW;
 			// G1b: solid 0..460, Glas 460..FieldHeight (gleiche Dicke/Position).
-			Box(World, FVector(Cx, Side * (FieldHalfWidth + 25), WallSolidTop * 0.5f), FVector(PanelW, 50, WallSolidTop), WallCol, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall);
+			TagWallFade(Box(World, FVector(Cx, Side * (FieldHalfWidth + 25), WallSolidTop * 0.5f), FVector(PanelW, 50, WallSolidTop), WallCol, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall));
 			Box(World, FVector(Cx, Side * (FieldHalfWidth + 25), GlassZ), FVector(PanelW, 50, GlassH), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
-			Box(World, FVector(Cx, Side * (FieldHalfWidth + 46), 420.f), FVector(PanelW, 60, 90), i % 2 == 0 ? BlueCol : OrangeCol, 0.f, 0.f, 0.f, 0.4f);
+			TagWallFade(Box(World, FVector(Cx, Side * (FieldHalfWidth + 46), 420.f), FVector(PanelW, 60, 90), i % 2 == 0 ? BlueCol : OrangeCol, 0.f, 0.f, 0.f, 0.4f));
 			if (i > 0)
 				// Dunkler Pfosten voller Hoehe (rahmt das Glas).
-				Box(World, FVector(Cx - PanelW * 0.5f, Side * (FieldHalfWidth + 46), FieldHeight * 0.5f), FVector(18, 60, FieldHeight), WallDark, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Metal);
+				TagWallFade(Box(World, FVector(Cx - PanelW * 0.5f, Side * (FieldHalfWidth + 46), FieldHeight * 0.5f), FVector(18, 60, FieldHeight), WallDark, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Metal));
 		}
 		Box(World, FVector(0, Side * (FieldHalfWidth + 46), FieldHeight - 35.f), FVector(SideTangencyX * 2, 70, 70), GoldCol, 0.f, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
 	}
-	// Runde Ecken + Goldkante: Bogen aus CornerSegments kleinen Wandsegmenten
-	// (gleiche Quelle wie BFArenaGeometry::Build). Je Segment: Mitte auf dem
-	// Bogen P(Theta) = C + R*(cos, sin) am Segmentmittelpunkt, um die halbe
-	// Dicke (25) radial nach aussen versetzt, damit die Innenflaeche auf
-	// dem Bogen liegt; Laenge = Bogenlaenge R*dTheta + kleiner Ueberlapp,
-	// Yaw = Theta - 90 Grad (Tangente, Weltwinkel des radialen Vektors).
-	// Theta laeuft je Ecke von 90 Grad bis 0 Grad (im lokalen, um SX/SY
-	// gespiegelten System); der Weltwinkel ergibt sich aus dem radialen
-	// Vektor (SX*cos, SY*sin).
+	// P14: Ecken = 45-Grad-Ebene mit zwei weichen Uebergangsrundungen (gleiche
+	// Quelle wie BFArenaGeometry::BuildWallOutline). Jede Eckkante (Bogen-
+	// oder Ebenensegment) wird ein Wandkasten: Mitte auf der Kante, um die
+	// halbe Dicke (25) nach aussen versetzt, Laenge = Kantenlaenge + kleiner
+	// Ueberlapp, Yaw entlang der Tangente D = (B - A).
 	{
-		const float R = BFConfig::CornerRadius;
-		const int32 N = BFArenaGeometry::CornerSegments;
-		const float StepRad = (UE_PI / 2.f) / (float)N;
-		const float SegLen = R * StepRad + 20.f;
-		for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
+		const TArray<BFArenaGeometry::FBFWallOutlineEdge> Outline = BFArenaGeometry::BuildWallOutline();
+		for (const BFArenaGeometry::FBFWallOutlineEdge& E : Outline)
 		{
-			const FVector2D Center(SX * (FieldHalfLength - R), SY * (FieldHalfWidth - R));
-			for (int32 i = 0; i < N; ++i)
-			{
-				const float ThLocal = UE_HALF_PI - ((float)i + 0.5f) * StepRad; // Segmentmittelpunkt
-				const FVector2D RadialLocal(FMath::Cos(ThLocal), FMath::Sin(ThLocal));
-				const FVector2D Radial(SX * RadialLocal.X, SY * RadialLocal.Y);
-				const FVector2D P = Center + Radial * R;
-				const FVector Mid(P.X + Radial.X * 25.f, P.Y + Radial.Y * 25.f, WallSolidTop * 0.5f);
-				const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Radial.Y, Radial.X)) - 90.f;
-				Box(World, Mid, FVector(SegLen, 50, WallSolidTop), WallCol, Yaw, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall);
-				Box(World, FVector(Mid.X, Mid.Y, GlassZ), FVector(SegLen, 50, GlassH), GlassCol, Yaw, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
-				Box(World, FVector(Mid.X, Mid.Y, FieldHeight - 35.f), FVector(SegLen, 70, 70), GoldCol, Yaw, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
-			}
+			if (E.bSide || E.bEnd) continue;
+			const FVector2D Mid2 = 0.5f * (E.A + E.B) + E.Out * 25.f;
+			const FVector2D D = (E.B - E.A).GetSafeNormal();
+			const float SegLen = (E.B - E.A).Size() + 6.f;
+			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+			TagWallFade(Box(World, FVector(Mid2.X, Mid2.Y, WallSolidTop * 0.5f), FVector(SegLen, 50, WallSolidTop), WallCol, Yaw, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall));
+			Box(World, FVector(Mid2.X, Mid2.Y, GlassZ), FVector(SegLen, 50, GlassH), GlassCol, Yaw, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
+			Box(World, FVector(Mid2.X, Mid2.Y, FieldHeight - 35.f), FVector(SegLen, 70, 70), GoldCol, Yaw, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
 		}
 	}
 	// Stirnwaende mit Toroeffnung + Akzentstreifen + Goldkante
 	for (float Side : {-1.f, 1.f})
 	{
 		FLinearColor TeamCol = Side > 0 ? OrangeCol : BlueCol;
-		// P9-Feedback 10/11: Stirnwand nur bis zur Bogen-Tangenz an der
-		// Stirnwand (CornerY = FieldHalfWidth - CornerRadius = 2944, P13), nicht
-		// bis FieldHalfWidth. Feedback 11: hier stand faelschlich
-		// FieldHalfLength - CornerRadius, die Sicht-Stirnwand war damit zu lang.
-		float CornerY = FieldHalfWidth - BFConfig::CornerRadius;
+		// P14: Stirnwand nur bis zur Tangente der Eck-Uebergangsrundung
+		// (EndWallTangentY = 2571,208), nicht bis FieldHalfWidth.
+		float CornerY = BFConfig::EndWallTangentY();
 		float SegW = CornerY - GoalHalfWidth;
 		for (float SZ : {-1.f, 1.f})
 		{
 			// G1b: solid 0..460, Glas 460..FieldHeight (gleiche Dicke/Position).
-			Box(World, FVector(Side * (FieldHalfLength + 25), SZ * (GoalHalfWidth + SegW * 0.5f), WallSolidTop * 0.5f), FVector(50, SegW, WallSolidTop), WallCol, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall);
+			TagWallFade(Box(World, FVector(Side * (FieldHalfLength + 25), SZ * (GoalHalfWidth + SegW * 0.5f), WallSolidTop * 0.5f), FVector(50, SegW, WallSolidTop), WallCol, 0.f, 0.f, 0.f, 0.55f, nullptr, EBFArenaSurface::Wall));
 			Box(World, FVector(Side * (FieldHalfLength + 25), SZ * (GoalHalfWidth + SegW * 0.5f), GlassZ), FVector(50, SegW, GlassH), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
-			Box(World, FVector(Side * (FieldHalfLength + 46), SZ * (GoalHalfWidth + SegW * 0.5f), 420.f), FVector(60, SegW, 90), TeamCol, 0.f, 0.f, 0.f, 0.4f);
+			TagWallFade(Box(World, FVector(Side * (FieldHalfLength + 46), SZ * (GoalHalfWidth + SegW * 0.5f), 420.f), FVector(60, SegW, 90), TeamCol, 0.f, 0.f, 0.f, 0.4f));
 		}
 		// Ueber der Toroeffnung (GoalHeight > 460): vollstaendig Glas.
 		Box(World, FVector(Side * (FieldHalfLength + 25), 0, GoalHeight + (FieldHeight - GoalHeight) * 0.5f), FVector(50, GoalHalfWidth * 2, FieldHeight - GoalHeight), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
@@ -1185,7 +1182,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// orange, Wand-Decke dunkles Blaugrau. Die Wandkuben reichen
 		// zwar bis Z=0, ihre Innenflaeche liegt aber exakt auf der
 		// Wandebene (Y=+-FieldHalfWidth / X=+-FieldHalfLength) - die Rampe liegt innen davon
-		// (256 uu davor am Boden, 256 uu an der Wand hoch) und wird
+		// (256 uu davor am Boden, P14: 512 uu an der Wand hoch zur Decke) und wird
 		// nicht verdeckt; die Deckenrampe lag bisher gar nicht vor.
 		// Physik unveraendert (nur Optik, NoCollision).
 		// Rampen-UV sind Welt/100 uu: UVTiling 100/275 ergibt ~275 uu pro Wandkachel.

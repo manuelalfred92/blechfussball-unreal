@@ -79,11 +79,12 @@ namespace
 	// gestartet werden (Mutex kann haengen bleiben). Validierungsfehler
 	// setzen diesen Merker NICHT - sie haben RocketSim::Init nie erreicht.
 	bool bInitFailed = false;
-	// P13: Aktives Arena-Mesh im Originalmass (5120 x 4096, Decke 2048).
+	// P14: Aktives Arena-Mesh (Originalmass 5120 x 4096, Decke 2048, Ecken
+	// 45 Grad mit Uebergangsrundungen, Tormund exakt, Deckenrampe 512).
 	// RocketSim::Init laedt ALLE .cmf im soccar-Ordner - alte Caches duerfen
 	// daher nicht mit. Init kopiert nur diese Datei in einen Staging-Ordner,
 	// leert ihn vorher und initialisiert mit dem.
-	const FString ActiveMeshFileName = TEXT("bf_arena_soccar_s100_h100.cmf");
+	const FString ActiveMeshFileName = TEXT("bf_arena_soccar_s100_h100_p14.cmf");
 
 	int32 CarIndexOf(const FArenaEntry& Entry, const RocketSim::Car* Car)
 	{
@@ -248,7 +249,7 @@ bool BFRS::ValidateMeshRoot(const FString& CollisionMeshesRoot, FString& OutErro
 		OutError = FString(TEXT("BFRocketSim: Ordner soccar fehlt: ")) + SoccarDir;
 		return false;
 	}
-	// Nur die versionierte Datei zaehlt (P13: Originalmass s100_h100):
+	// Nur die versionierte Datei zaehlt (P14: s100_h100_p14 mit RL-Eckenform):
 	// aeltere Caches im selben Ordner duerfen Init nicht vergiften, da
 	// RocketSim::Init alle .cmf laedt. Andere Dateien werden ignoriert.
 	const FString ActiveFile = FPaths::Combine(SoccarDir, ActiveMeshFileName);

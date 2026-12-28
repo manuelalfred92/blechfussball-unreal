@@ -9,17 +9,21 @@
 // UWorld, keine Komponenten, nur Punkte und Dreiecke in den Koordinaten
 // des Projekts (X = Laenge, Tore bei +-FieldHalfLength; Y = Breite; Z = Hoehe).
 //
-// Maße aus BFConfig (P13: Originalmass, ArenaHorizontalScale = 1,0):
-// Stirnwaende X = +-5120, Seitenwaende Y = +-4096, Decke 2048, Ecken:
-// Viertelkreis-Radius CornerRadius = 1152 (tangential an Seiten- und
-// Stirnwand, Mittelpunkt (SX*(FieldHalfLength-CornerRadius),
-// SY*(FieldHalfWidth-CornerRadius))), Tor: halbe Breite 892,755,
-// Hoehe 642,775, Tiefe 880.
-// BFConfig::CornerSum (|X|+|Y| = 8064) gilt nur noch fuer die Legacy-Physik
-// in BFSim::StepBall; die Arena-Geometrie benutzt den Rundungsbogen.
+// Maße aus BFConfig (P13: Originalmass, ArenaHorizontalScale = 1,0; P14:
+// RL-Form): Stirnwaende X = +-5120, Seitenwaende Y = +-4096, Decke 2048.
+// Ecken = 45-Grad-Ebenen |X|+|Y| = CornerSum (8064; Abschnitt CornerCut =
+// 1152 je Wand, RLBot-Wiki) mit weichen Uebergaengen: je Ecke zwei
+// 45-Grad-Boegen mit Radius CornerJointRadius = 900
+// (Seitenwand -> Eckebene und Eckebene -> Stirnwand, tangential). Der
+// gerade Teil der Eckebene ist 1152*sqrt2 - 2*900*tan(22,5 Grad) = 883,6
+// lang; tangentiale Endpunkte: Seitenwand |X| = 5120-1152-900*(sqrt2-1) =
+// 3595,2, Stirnwand |Y| = 4096-1152-900*(sqrt2-1) = 2571,2.
+// Tor: Oeffnung exakt RL-Tormund, halbe Breite 892,755, Hoehe 642,775,
+// Tiefe 880; Torraum-Tunnel mit gerader Innenbreite/-hoehe = Tormund und
+// innerem Eckenradius 130.
 // Die Rampe Boden-Wand hat Radius ca. 256 (in RL nicht kreisfoermig, hier
-// als Rundung mit Segmenten angenaehrt). Der Radius der Rampe Wand-Decke
-// ist UNGEPRUEFT und als benannter Parameter gefuehrt.
+// als Rundung mit Segmenten angenaehrt). Die Rampe Wand-Decke hat Radius
+// 512 (Messung aus dem RL-Kollisionsmesh, subtr-actor/rlrml).
 //
 // P5 exportiert spaeter die fuer RocketSim noetigen Teile aus den
 // einzelnen Abschnitten; die von RocketSim selbst als Ebenen gelieferten
@@ -33,13 +37,31 @@ namespace BFArenaGeometry
 {
 	// Benannte Parameter (REFERENZWERTE.md, s. o.)
 	constexpr float FloorWallRampRadius = 256.f;    // ca. 256, in RL nicht kreisfoermig
-	constexpr float WallCeilingRampRadius = 256.f; // UNGEPRUEFT (keine Quelle in REFERENZWERTE.md)
+	constexpr float WallCeilingRampRadius = 512.f;  // P14: 512 aus RL-Kollisionsmesh (War 256, ungeprueft)
 	constexpr int32 FloorWallRampSegments = 8;      // Rundungssegmente der Boden-Wand-Rampe
 	constexpr int32 WallCeilingRampSegments = 8;    // Rundungssegmente der Wand-Decke-Rampe
-	// P11-6: CornerRadius nur noch in BFConfig (1152) -
-	// hier kein Alias, damit `using namespace` beider Namespaces nicht
-	// mehrdeutig wird. Aufrufer nutzen BFConfig::CornerRadius.
-	constexpr int32 CornerSegments = 12;           // Bogensegmente je Ecke (Winkel 90 Grad -> 0 Grad)
+	// P14: Ecken = 45-Grad-Ebene mit zwei Uebergangsboegen (45 Grad je Bogen).
+	// CornerArcSegments = Segmente je Uebergangsbogen; der Fruehere 90-Grad-
+	// Viertelkreis (CornerSegments = 12) ist ersetzt.
+	constexpr int32 CornerArcSegments = 8;
+	constexpr int32 CornerSegments = 2 * CornerArcSegments + 1; // Kanten je Ecke (Bogen + Ebene + Bogen) = 17
+
+	// Wandfuss-Umriss (Grundriss) im Uhrzeigersinn von +Z gesehen (A -> B),
+	// wie die Ecken in WallEdges() aufeinanderfolgen. Out = normierte, nach
+	// aussen zeigende Normale.
+	// bSide = gerade Seitenwand (Y = +-FieldHalfWidth), bEnd = gerade
+	// Stirnwand (X = +-FieldHalfLength); alles andere sind Eckkanten
+	// (Uebergangsboegen und 45-Grad-Ebene). Eine gemeinsame Quelle fuer
+	// Geometrie, Sichtwaende (BFArena.cpp) und Kamera (BFCameraRig.h).
+	struct FBFWallOutlineEdge
+	{
+		FVector2D A;
+		FVector2D B;
+		FVector2D Out;
+		bool bSide = false;
+		bool bEnd = false;
+	};
+	TArray<FBFWallOutlineEdge> BuildWallOutline();
 
 	// Ein Mesh-Abschnitt: gemeinsame Eckpunkte (dedupliziert) + Indexliste
 	// (jeweils drei Indizes pro Dreieck, gegen den Uhrzeigersinn bezogen
@@ -55,14 +77,17 @@ namespace BFArenaGeometry
 
 	// Die Arena in benannten Abschnitten, damit P5 und G3 sie einzeln nutzen
 	// koennen. Floor/Ceiling: Grundflaeche inkl. Torauslaeufe bzw. Dach.
-	// SideWalls: Y = +-4096, X von -3968 bis +3968 (FieldHalfLength-CornerRadius).
-	// EndWalls: X = +-5120 mit Toroeffnung, Y von -2944 bis +2944 (FieldHalfWidth-CornerRadius).
-	// Corners: Viertelkreis-Boegen (CornerSegments je Ecke, Z Lo..GoalHeight
-	// und GoalHeight..ZHi wie die anderen Waende). FloorWallRamps:
+	// SideWalls: Y = +-4096, X von -3595,2 bis +3595,2 (FieldHalfLength -
+	// CornerCut - CornerJointRadius*(sqrt2-1)).
+	// EndWalls: X = +-5120 mit Toroeffnung (exakt +-GoalHalfWidth, Z < GoalHeight),
+	// Y von -2571,2 bis +2571,2 (FieldHalfWidth - CornerCut - ...).
+	// Corners: je Ecke zwei Uebergangsboegen (CornerArcSegments Segmente,
+	// Radius CornerJointRadius) und die 45-Grad-Ebene |X|+|Y| = CornerSum
+	// (Z Lo..GoalHeight und GoalHeight..ZHi wie die anderen Waende). FloorWallRamps:
 	// Boden-Wand-Rampen inkl.
 	// Eck-Patches. WallCeilingRamps: Wand-Decke-Rampen inkl. Eck-Patches.
-	// Goals: Torrueckwaende, -seiten, -decken und die End-Kappen der
-	// Boden-Wand-Rampen an der Toroeffnung.
+	// Goals: Torraum-Tunnel (Rueckwand-Cap, Seiten, Decke) mit Innenmassen
+	// = Tormund; End-Kappen der Boden-Wand-Rampen sind seit P12j entfallen.
 	struct FBFMeshSet
 	{
 		FBFMesh Floor;
@@ -92,16 +117,16 @@ namespace BFArenaGeometry
 
 	// R (Nutzerfeedback Uebergang am Torpfosten): Nur-Sicht-Variante der
 	// Boden-Wand-Rampen. Wie Build().FloorWallRamps, aber die Tor-Anfasung
-	// beginnt erst an der Aussenkante des Torrahmens (|Y| = GoalHalfWidth + 80)
-	// und blendet ueber 64 uu weich in den Kollisionsradius ein; der
-	// Rahmen-/LED-Fuss wird nicht mehr durchdrungen. Kollision/Export bleiben
-	// unveraendert (Build().FloorWallRamps).
+	// beginnt erst an der Aussenkante des Torrahmens (BFConfig::
+	// GoalFrameFootOuterY, P14 1112,755) und blendet ueber 96 uu weich in
+	// den Kollisionsradius ein; der Rahmen-/LED-Fuss wird nicht mehr
+	// durchdrungen. Kollision/Export bleiben unveraendert (Build().FloorWallRamps).
 	FBFMesh BuildVisualFloorWallRamps();
 
 	// P5a: Exportiert die fuer RocketSim noetigen Abschnitte (EndWalls,
 	// Corners, FloorWallRamps, WallCeilingRamps, Goals) als eine .cmf-Datei
-	// nach <TargetRootDir>\soccar\bf_arena_soccar_s100_h100.cmf (P13:
-	// versionierter Name, damit alte Caches nicht faelschlich geladen werden).
+	// nach <TargetRootDir>\soccar\bf_arena_soccar_s100_h100_p14.cmf (P14:
+	// versionierter Name, damit der P13-Cache mit runden Ecken nicht geladen wird).
 	// Boden, Decke und die Seitenwaende (RS: X = +-4096, Z = 0 / FieldHeight)
 	// liefert RocketSim als
 	// Ebenen und werden nicht exportiert. Format wie

@@ -39,7 +39,8 @@ public:
 	void ShowBots();
 	void ShowTraining();
 	void ShowControls();
-	void ShowSettings();
+	// bFromPause: "Speichern und zurueck" fuehrt in die Pause (sonst Hauptmenue).
+	void ShowSettings(bool bFromPause = false);
 	// Belegung Tastatur (bGamepad=false) oder Controller (bGamepad=true);
 	// ReturnTarget: 0 = Einstellungen, 1 = Pause, 2 = Steuerung.
 	void ShowKeyPanel(bool bGamepad, int32 ReturnTarget);
@@ -103,6 +104,15 @@ public:
 	UPROPERTY() USlider* CamHeightSlider = nullptr;
 	UPROPERTY() USlider* FovSlider = nullptr;
 	UPROPERTY() USlider* CamAngleSlider = nullptr;
+	UPROPERTY() UTextBlock* MasterVolumeLabel = nullptr;
+	UPROPERTY() UTextBlock* SfxVolumeLabel = nullptr;
+	UPROPERTY() UTextBlock* MusicVolumeLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraDistanceLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraHeightLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraFovLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraAngleLabel = nullptr;
+	// USlider::OnValueChanged (dynamischer Delegate, Bindung in BuildTree).
+	UFUNCTION() void HandleSettingsSliderChanged(float Value);
 	int32 SelectedFormat = 2;
 	int32 SelectedDifficulty = 1;
 	int32 SelectedTraining = 0;
@@ -115,6 +125,12 @@ private:
 	UPROPERTY() TArray<UBFButtonHandler*> ButtonHandlers;
 	UButton* MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width = 340.f, UTextBlock** OutLabel = nullptr);
 	void RefreshDevModeLabel();
+	void RefreshSettingsLabels();
+	// Reglerwert auf den festen Schritt des jeweiligen Reglers runden und
+	// auf dessen Bereich klemmen; Anzeige und Speichern nutzen dieselbe
+	// Funktion, damit beide uebereinstimmen.
+	float SnapSettingsSliderValue(USlider* Slider, float Value) const;
+	int32 SettingsReturnTarget = 0; // 0 = Hauptmenue, 1 = Pause
 	void RefreshNightLabels();
 	void RefreshCarLabels();
 	void CycleCarModel();
