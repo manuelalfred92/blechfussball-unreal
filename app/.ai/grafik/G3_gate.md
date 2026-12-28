@@ -4,6 +4,14 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 7 28.12.2026 - Nutzerfeedback: Pad-Strahlen kuerzer/glasiger, Einsammeln = Leuchten aus statt verschwinden
+
+Nutzerfeedback: „pads leuchten zu hoch (die strahlen), sie sollten auch glasiger sein. und ich möchte beim einsammeln der boost pads nicht das sie verschwinden sondern nicht mehr leuchten".
+
+- **Gluehsaeulen kuerzer und glasiger:** grosse Mittelsaeule Hoehe 250 -> 130, Radius R*0,95 -> R*0,88, Deckung 0,55 -> 0,30; Ecksaeulen 130 -> 65, Radius R*0,30 -> R*0,28, Deckung 0,45 -> 0,22; kleine Mittelsaeule 170 -> 95, R*0,80 -> R*0,72, Deckung 0,50 -> 0,28; Seitensaeulen 85 -> 48, R*0,28 -> R*0,24, Deckung 0,45 -> 0,20; Intensitaet 1,5 -> 1,3 (auch im Puls).
+- **Einsammeln: nicht mehr verschwinden, nur nicht mehr leuchten:** neues Feld `FBFPadVisual::bGlowing`; `BFArena::SetPadVisible(FBFPadVisual&, bool)` versteckt Gehaeuse und LED-Scheiben nicht mehr, sondern setzt bei eingesammelten Pads die LED-Farben auf dunkel (Pad 0,045/0,045/0,050; Ring 0,055/0,055/0,060) und blendet nur die Gluehsaeulen aus; beim Respawn werden BaseColor/RingColor wiederhergestellt und die Saeulen eingeblendet. `PulsePads` ueberspringt dunkle Pads (`!bGlowing`) statt auf `IsHidden` zu pruefen.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 146,83), Bilder `G3_after_kickoff.png`, `G3_after_drive.png` neu (kurze, transparente Strahlen). Checks siehe unten.
+
 ## Nachtrag 6 28.12.2026 - Nutzerfeedback: Pads ueber allen Feldlagen, Leuchten wie die Referenz (Gluehsaeulen)
 
 Nutzerfeedback: „die boost pads sollten über allen anderen lagen zu sehen sein ... [RL-Beispiele grosses/kleines Pad] Nicht nachmachen aber ich will das leuchten nachahmen".
@@ -95,6 +103,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 4 (Kollisions-Tunnel, getoente Glasrueckwand, Team-Markierungen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Legacy-Messwerte unveraendert, RocketSim-Messwerte siehe Nachtrag 4), `Arena.Dimensions/Normals/Seams/Determinism` gruen; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 5 (Team-Rahmen, blauer Torraum sichtbar, LED-Pads) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 6 (Pads ueber Feldlagen, Gluehsaeulen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 7 (kurze/glasige Strahlen, Einsammeln = Leuchten aus) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 

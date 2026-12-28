@@ -18,12 +18,14 @@ struct FBFPadVisual
 	// G3: Gluehsaeulen ueber dem Pad (nur Optik) + Material der Hauptsaeule
 	TArray<class AActor*> GlowActors;
 	UMaterialInstanceDynamic* GlowMat = nullptr;
+	// G3: leuchtet der Pad gerade? (eingesammelt = sichtbar, aber dunkel)
+	bool bGlowing = true;
 };
 
 namespace BFArena
 {
 	void Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals);
-	void SetPadVisible(const FBFPadVisual& Pad, bool Visible);
+	void SetPadVisible(FBFPadVisual& Pad, bool Visible);
 	// Sanftes Pulsieren der Pad-Materialien (nur Optik, keine Simulation).
 	void PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds);
 }

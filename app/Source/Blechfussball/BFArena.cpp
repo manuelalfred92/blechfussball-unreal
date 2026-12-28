@@ -1104,7 +1104,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		if (GM)
 		{
 			GM->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.32f, 0.02f));
-			GM->SetScalarParameterValue(TEXT("Intensity"), 1.5f);
+			GM->SetScalarParameterValue(TEXT("Intensity"), 1.3f);
 			GM->SetScalarParameterValue(TEXT("Height"), Height);
 			GM->SetScalarParameterValue(TEXT("Opacity"), Opacity);
 		}
@@ -1135,9 +1135,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			V.HousingActor = Cylinder(World, P + FVector(0, 0, 3.5f), R * 1.48f, 7.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
 			V.RingActor = Cylinder(World, P + FVector(0, 0, 6.9f), R * 1.27f, 1.6f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
 			V.Actor = Cylinder(World, P + FVector(0, 0, 6.9f), R * 0.32f, 1.6f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
-			AddPadGlow(V, P, R * 0.95f, 250.f, 0.55f);
+			// G3-Feedback: Strahlen kuerzer und glasiger (Hoehe halbiert, Deckung ~ halbiert)
+			AddPadGlow(V, P, R * 0.88f, 130.f, 0.30f);
 			for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
-				AddPadGlow(V, P + FVector(SX * R * 0.98f, SY * R * 0.98f, 0.f), R * 0.30f, 130.f, 0.45f);
+				AddPadGlow(V, P + FVector(SX * R * 0.98f, SY * R * 0.98f, 0.f), R * 0.28f, 65.f, 0.22f);
 			OutPadVisuals.Add(V);
 		}
 		else
@@ -1149,19 +1150,31 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.75f), R * 1.55f, 5.5f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
 			V.RingActor = Cylinder(World, P + FVector(0, 0, 5.6f), R * 1.28f, 1.4f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
 			V.Actor = Cylinder(World, P + FVector(0, 0, 5.6f), R * 0.34f, 1.4f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
-			AddPadGlow(V, P, R * 0.80f, 170.f, 0.50f);
+			AddPadGlow(V, P, R * 0.72f, 95.f, 0.28f);
 			for (float SX : {-1.f, 1.f})
-				AddPadGlow(V, P + FVector(SX * R * 1.32f, 0.f, 0.f), R * 0.28f, 85.f, 0.45f);
+				AddPadGlow(V, P + FVector(SX * R * 1.32f, 0.f, 0.f), R * 0.24f, 48.f, 0.20f);
 			OutPadVisuals.Add(V);
 		}
 	}
 }
 
-void BFArena::SetPadVisible(const FBFPadVisual& Pad, bool Visible)
+void BFArena::SetPadVisible(FBFPadVisual& Pad, bool Visible)
 {
-	if (Pad.Actor) Pad.Actor->SetActorHiddenInGame(!Visible);
-	if (Pad.RingActor) Pad.RingActor->SetActorHiddenInGame(!Visible);
-	if (Pad.HousingActor) Pad.HousingActor->SetActorHiddenInGame(!Visible);
+	// G3-Feedback: eingesammelte Pads verschwinden NICHT mehr - Gehaeuse und LED-
+	// Scheiben bleiben sichtbar, aber die LEDs gehen aus (dunkel) und die
+	// Gluehsaeulen werden ausgeblendet. Beim Respawn leuchten sie wieder.
+	if (Pad.bGlowing == Visible) return;
+	Pad.bGlowing = Visible;
+	if (Visible)
+	{
+		if (Pad.PadMat) Pad.PadMat->SetVectorParameterValue(TEXT("Color"), Pad.BaseColor);
+		if (Pad.RingMat) Pad.RingMat->SetVectorParameterValue(TEXT("Color"), Pad.RingColor);
+	}
+	else
+	{
+		if (Pad.PadMat) Pad.PadMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.045f, 0.045f, 0.050f));
+		if (Pad.RingMat) Pad.RingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.055f, 0.055f, 0.060f));
+	}
 	for (AActor* Glow : Pad.GlowActors) if (Glow) Glow->SetActorHiddenInGame(!Visible);
 }
 
@@ -1169,11 +1182,11 @@ void BFArena::PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds)
 {
 	for (const FBFPadVisual& P : Pads)
 	{
-		if (!P.Actor || P.Actor->IsHidden()) continue;
+		if (!P.Actor || !P.bGlowing) continue; // dunkle Pads nicht mitpulsieren
 		float Pulse = 0.9f + 0.1f * FMath::Sin(TimeSeconds * 2.5f + P.Phase);
 		if (P.PadMat) P.PadMat->SetVectorParameterValue(TEXT("Color"), P.BaseColor * (0.85f + 0.3f * Pulse));
 		if (P.RingMat) P.RingMat->SetVectorParameterValue(TEXT("Color"), P.RingColor * (0.9f + 0.2f * FMath::Sin(TimeSeconds * 3.0f + P.Phase)));
 		// G3: Gluehsaeulen atmen mit (Intensitaet ca. 1,2..1,8)
-		if (P.GlowMat) P.GlowMat->SetScalarParameterValue(TEXT("Intensity"), 1.5f * (0.85f + 0.3f * Pulse));
+		if (P.GlowMat) P.GlowMat->SetScalarParameterValue(TEXT("Intensity"), 1.3f * (0.85f + 0.3f * Pulse));
 	}
 }
