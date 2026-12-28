@@ -1,4 +1,5 @@
 ﻿#include "BFArena.h"
+#include "BFSettings.h"
 #include "Engine/World.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -835,6 +836,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	// M_BFSky tastet die Cube-Map in Blickrichtung ab; ohne HDRI/Material
 	// bleibt die bisherige HDR-Tuerkis-Flaeche (SkyCol) als Fallback.
 	AActor* SkyBox = Box(World, FVector(0, 0, 3400.f), FVector(120000, 120000, 40), SkyCol, 0.f, 0.f, 0.f, 1.0f);
+	if (SkyBox != nullptr) SkyBox->Tags.Add(TEXT("BFNightSky"));
 	UTextureCube* SkyCube = GetSkyCubemap();
 	UMaterialInterface* SkyParent = GetSkyParentMaterial();
 	bool bSkyHDRI = false;
@@ -934,6 +936,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// -> gelbe Engine-Warnung "Multiple directional lights are competing".
 		C->SetForwardShadingPriority(1);
 	}
+	if (Sun) Sun->Tags.Add(TEXT("BFNightSun"));
 	// Bounce-Fill von unten: ein nach oben gerichteter Fuell-Sun beleuchtet alle
 	// Unterseiten (Himmelsebene, Dachtraeger, Tribuehnen) gleichmaessig. Punktlichter
 	// allein haben nur 60 m Radius und erreichen die ferne Himmelsflaeche nicht.
@@ -946,6 +949,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		C->SetCastShadows(false);
 		C->SetForwardShadingPriority(0);
 	}
+	if (Bounce) Bounce->Tags.Add(TEXT("BFNightBounce"));
 	// Zwei schraege Fuell-Lichter fuer die vertikalen Waende/Tribuehnenfronten
 	// (steigen nach oben, treffen also nicht den Boden).
 	for (float Yaw : {35.f, 215.f})
@@ -959,6 +963,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetCastShadows(false);
 			C->SetForwardShadingPriority(0);
 		}
+		if (Fill) Fill->Tags.Add(TEXT("BFNightFill"));
 	}
 	ASkyLight* Sky = World->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform(FRotator(0, 0, 0), FVector(0, 0, 4000), FVector::OneVector));
 	if (Sky) if (auto* C = Sky->GetComponentByClass<USkyLightComponent>())
@@ -983,6 +988,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetLightColor(FLinearColor(0.85f, 0.95f, 1.0f));
 		}
 	}
+	if (Sky) Sky->Tags.Add(TEXT("BFNightSkyLight"));
 	// Unter der Decke (Z=2044), sonst beleuchten sie nur das Dach.
 	// P11-6: Punktlichter mit der Arena horizontal skaliert (5175 / 4025).
 	for (auto& P : {FVector(-4500.f * ArenaHorizontalScale, -3500.f * ArenaHorizontalScale, 1700), FVector(4500.f * ArenaHorizontalScale, -3500.f * ArenaHorizontalScale, 1700), FVector(-4500.f * ArenaHorizontalScale, 3500.f * ArenaHorizontalScale, 1700), FVector(4500.f * ArenaHorizontalScale, 3500.f * ArenaHorizontalScale, 1700)})
@@ -996,6 +1002,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetAttenuationRadius(6500.f);
 			C->SetLightColor(FLinearColor(0.93f, 0.96f, 1.0f));
 		}
+		if (L) L->Tags.Add(TEXT("BFNightFlood"));
 	}
 	// G3: sichtbare Flutlicht-Baenke ueber den vier Punktlichtern (reine Optik,
 	// NoCollision): dunkles Metallgehaeuse + 6 leuchtende Lampenfelder (HDR-
@@ -1028,6 +1035,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetDirectionalInscatteringStartDistance(2500.f);
 		}
 	}
+	if (Fog) Fog->Tags.Add(TEXT("BFNightFog"));
 	// Subtiles Bloom + etwas dunklere Belichtung (kein Auswaschen).
 	if (APostProcessVolume* PPV = World->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FTransform::Identity))
 	{
@@ -1218,6 +1226,108 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			OutPadVisuals.Add(V);
 		}
 	}
+	ApplyLighting(World, BFResolveNightMode());
+}
+
+const FBFLightPreset& BFArena::GetLightPreset(bool bNight)
+{
+	// Tag: exakt die bisherigen Werte aus Build() (G2). Nacht: erste Fassung,
+	// am Autoshot-Bild abgestimmt.
+	static FBFLightPreset Day;
+	static FBFLightPreset Night;
+	static bool bInit = false;
+	if (!bInit)
+	{
+		bInit = true;
+		Night.SunIntensity = 0.12f;
+		Night.SunColor = FLinearColor(0.55f, 0.68f, 1.0f);
+		Night.BounceIntensity = 0.04f;
+		Night.BounceColor = FLinearColor(0.35f, 0.45f, 0.70f);
+		Night.FillIntensity = 0.06f;
+		Night.FillColor = FLinearColor(0.45f, 0.55f, 0.80f);
+		Night.SkyLightIntensity = 0.10f;
+		Night.SkyLightColor = FLinearColor(0.60f, 0.70f, 1.0f);
+		Night.SkyLightLowerHemisphere = FLinearColor(0.02f, 0.025f, 0.04f);
+		Night.SkyIntensity = 0.07f;
+		Night.SkyTint = FLinearColor(0.16f, 0.24f, 0.50f);
+		Night.FloodIntensity = 28000.f;
+		Night.FloodRadius = 11000.f;
+		Night.FloodColor = FLinearColor(1.0f, 0.98f, 0.94f);
+		Night.FogDensity = 0.0040f;
+		Night.FogInscatter = FLinearColor(0.015f, 0.025f, 0.055f);
+		Night.FogDirectional = FLinearColor(0.10f, 0.14f, 0.28f);
+	}
+	return bNight ? Night : Day;
+}
+
+void BFArena::ApplyLighting(UWorld* World, bool bNight)
+{
+	if (!World) return;
+	const FBFLightPreset& P = GetLightPreset(bNight);
+	int32 Count = 0;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		if (A->ActorHasTag(TEXT("BFNightSky")))
+		{
+			if (UStaticMeshComponent* M = A->FindComponentByClass<UStaticMeshComponent>())
+			{
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(M->GetMaterial(0)))
+				{
+					MID->SetScalarParameterValue(TEXT("Intensity"), P.SkyIntensity);
+					MID->SetVectorParameterValue(TEXT("Tint"), P.SkyTint);
+				}
+			}
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightSun")))
+		{
+			if (UDirectionalLightComponent* C = A->GetComponentByClass<UDirectionalLightComponent>()) { C->SetIntensity(P.SunIntensity); C->SetLightColor(P.SunColor); }
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightBounce")))
+		{
+			if (UDirectionalLightComponent* C = A->GetComponentByClass<UDirectionalLightComponent>()) { C->SetIntensity(P.BounceIntensity); C->SetLightColor(P.BounceColor); }
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightFill")))
+		{
+			if (UDirectionalLightComponent* C = A->GetComponentByClass<UDirectionalLightComponent>()) { C->SetIntensity(P.FillIntensity); C->SetLightColor(P.FillColor); }
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightSkyLight")))
+		{
+			if (USkyLightComponent* C = A->GetComponentByClass<USkyLightComponent>())
+			{
+				C->SetIntensity(P.SkyLightIntensity);
+				C->SetLightColor(P.SkyLightColor);
+				C->LowerHemisphereColor = P.SkyLightLowerHemisphere;
+				C->RecaptureSky();
+			}
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightFlood")))
+		{
+			if (UPointLightComponent* C = A->GetComponentByClass<UPointLightComponent>())
+			{
+				C->SetIntensity(P.FloodIntensity);
+				C->SetAttenuationRadius(P.FloodRadius);
+				C->SetLightColor(P.FloodColor);
+			}
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightFog")))
+		{
+			if (UExponentialHeightFogComponent* C = A->GetComponentByClass<UExponentialHeightFogComponent>())
+			{
+				C->SetFogDensity(P.FogDensity);
+				C->SetFogInscatteringColor(P.FogInscatter);
+				C->SetDirectionalInscatteringColor(P.FogDirectional);
+			}
+			++Count;
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("G4-Nacht: Lichtpreset %s (%d Actors)"), bNight ? TEXT("NACHT") : TEXT("TAG"), Count);
 }
 
 void BFArena::SetPadVisible(FBFPadVisual& Pad, bool Visible)

@@ -22,8 +22,34 @@ struct FBFPadVisual
 	bool bGlowing = true;
 };
 
+// N1: Lichtpresets Tag/Nacht. Tag = bisherige G2-Werte (unveraendert).
+struct FBFLightPreset
+{
+	float SunIntensity = 3.2f;
+	FLinearColor SunColor = FLinearColor(1.0f, 0.97f, 0.90f);
+	float BounceIntensity = 1.5f;
+	FLinearColor BounceColor = FLinearColor(0.78f, 0.95f, 1.0f);
+	float FillIntensity = 0.95f;
+	FLinearColor FillColor = FLinearColor(0.82f, 0.93f, 1.0f);
+	float SkyLightIntensity = 1.25f;
+	FLinearColor SkyLightColor = FLinearColor(1.0f, 1.0f, 1.0f);
+	FLinearColor SkyLightLowerHemisphere = FLinearColor(0.20f, 0.26f, 0.16f);
+	float SkyIntensity = 1.12f;
+	FLinearColor SkyTint = FLinearColor(1.0f, 1.0f, 1.0f);
+	float FloodIntensity = 10000.f;
+	float FloodRadius = 6500.f;
+	FLinearColor FloodColor = FLinearColor(0.93f, 0.96f, 1.0f);
+	float FogDensity = 0.0025f;
+	FLinearColor FogInscatter = FLinearColor(0.36f, 0.50f, 0.66f);
+	FLinearColor FogDirectional = FLinearColor(1.0f, 0.94f, 0.84f);
+};
+
 namespace BFArena
 {
+	const FBFLightPreset& GetLightPreset(bool bNight);
+	// Wendet das Lichtpreset auf die Arena-Actors an (findet sie ueber Actor-Tags
+	// BFNightSky/Sun/Bounce/Fill/SkyLight/Flood/Fog; ohne Actors passiert nichts).
+	void ApplyLighting(UWorld* World, bool bNight);
 	void Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals);
 	void SetPadVisible(FBFPadVisual& Pad, bool Visible);
 	// Sanftes Pulsieren der Pad-Materialien (nur Optik, keine Simulation).

@@ -65,6 +65,9 @@ public:
 	UPROPERTY() UTextBlock* StatusText = nullptr;
 	UPROPERTY() UTextBlock* LobbyInfoText = nullptr;
 	UPROPERTY() UTextBlock* ResultsText = nullptr;
+	UPROPERTY() UTextBlock* DevModeLabel = nullptr;
+	UPROPERTY() UTextBlock* NightLabelPause = nullptr;
+	UPROPERTY() UTextBlock* NightLabelSettings = nullptr;
 	UPROPERTY() UVerticalBox* LobbyListBox = nullptr;
 	UPROPERTY() UButton* StartMatchButton = nullptr;
 	UPROPERTY() UButton* ReadyButton = nullptr;
@@ -88,7 +91,9 @@ private:
 	TArray<UVerticalBox*> PanelBoxes;
 	TArray<UBorder*> PanelBackdrops;
 	UPROPERTY() TArray<UBFButtonHandler*> ButtonHandlers;
-	UButton* MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width = 340.f);
+	UButton* MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width = 340.f, UTextBlock** OutLabel = nullptr);
+	void RefreshDevModeLabel();
+	void RefreshNightLabels();
 	UTextBlock* MakeText(UPanelWidget* Parent, const FString& Label, float Size = 20.f, FLinearColor Col = FLinearColor::White);
 	UEditableTextBox* MakeEdit(UPanelWidget* Parent, const FString& Initial, float Width = 340.f);
 	UVerticalBox* PanelWithTitle(UWidget* Parent, const FString& Title);

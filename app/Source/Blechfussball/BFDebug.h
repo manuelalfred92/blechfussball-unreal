@@ -16,6 +16,13 @@ extern TAutoConsoleVariable<int32> CVar_BFShowHitbox;
 bool BFShowHitboxEnabled();
 void BFParseShowHitboxFromCommandLine();
 
+// D1: Dev-Modus aus dem Pausenmenue (nur Optik, nicht gespeichert, Start AUS).
+// Solange aktiv, zeigt bf.ShowHitbox die Hitboxen unabhaengig vom CVar.
+extern bool G_BFDevMode;
+bool GetBFDevMode();
+void SetBFDevMode(bool bEnabled);
+void ToggleBFDevMode();
+
 // P11-2: Dreh-/Angelpunkt des Sicht-Autos, -bf.CarPivot=0|1 (Standard 1,
 // reine Optik). 0 = Actor-Ursprung Sichtmitte in Welt-Hochachse
 // (P9-Feedback 11), 1 = Actor-Ursprung = angezeigte SimPos mit lokalem

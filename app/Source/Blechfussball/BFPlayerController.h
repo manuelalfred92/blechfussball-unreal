@@ -40,6 +40,7 @@ public:
 	void Rematch();
 	void ReturnToLobby();
 	void TogglePause();
+	void ApplyArenaLighting();
 	void ToggleBallCam();
 	void TogglePlayerList();
 	void ResetBallTraining();

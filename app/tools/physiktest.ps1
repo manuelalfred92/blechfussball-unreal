@@ -58,7 +58,7 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (78 Tests, zuletzt + Camera.AngleSetting Kamerawinkel) - abgeleitet aus den
+# Vollstaendige erwartete Liste (79 Tests, zuletzt + Settings.NightMode Nachtmodus) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
@@ -92,6 +92,7 @@ $Expected = @(
     "Blechfussball.Physics.WallJump",
     "Blechfussball.Camera.AngleSetting", "Blechfussball.Camera.BallCamFraming", "Blechfussball.Camera.GoalCamera", "Blechfussball.Camera.OrbitCenter", "Blechfussball.Camera.RLCameraFraming", "Blechfussball.Camera.RenderInterp", "Blechfussball.Camera.WallCamera",
     "Blechfussball.Profile.Contact", "Blechfussball.Profile.RLNah",
+    "Blechfussball.Settings.NightMode",
     "Blechfussball.Input.Cadence60", "Blechfussball.Input.GamepadMapping",
     "Blechfussball.Input.JumpEdgeAndHold",
     "Blechfussball.RocketSim.AirRoll", "Blechfussball.RocketSim.CarBallReference",

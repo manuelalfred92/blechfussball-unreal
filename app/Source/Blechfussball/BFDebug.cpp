@@ -14,9 +14,14 @@ TAutoConsoleVariable<int32> CVar_BFShowHitbox(
 		 "die vier Octane-Raeder und Ballringe (r=91.25)."),
 	ECVF_Cheat);
 
+bool G_BFDevMode = false;
+bool GetBFDevMode() { return G_BFDevMode; }
+void SetBFDevMode(bool bEnabled) { G_BFDevMode = bEnabled; }
+void ToggleBFDevMode() { G_BFDevMode = !G_BFDevMode; }
+
 bool BFShowHitboxEnabled()
 {
-	return CVar_BFShowHitbox.GetValueOnGameThread() != 0;
+	return G_BFDevMode || CVar_BFShowHitbox.GetValueOnGameThread() != 0;
 }
 
 void BFParseShowHitboxFromCommandLine()

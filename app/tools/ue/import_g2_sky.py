@@ -11,7 +11,7 @@ Ziele:
   Radiance-HDR direkt als Wuerfelkarte)
 - /Game/Arena/Materials/M_BFSky   (UNLIT, TwoSided; Emissive =
   SkyCube blickt in -CameraVectorWS, skaliert mit Intensity)
-  Parameter: SkyCube (TextureSampleParameterCube), Intensity (Scalar 1.0).
+  Parameter: SkyCube (TextureSampleParameterCube), Intensity (Scalar 1.0), Tint.
   Die Himmelsflaeche (Box ueber der Arena) tastet die Cube-Map in Blick-
   richtung ab (Skybox-Trick); dieselbe Cube-Map nutzt die SkyLight in
   BFArena.cpp als Specified-Cubemap fuer Umgebungslicht und Reflexionen.
@@ -122,7 +122,20 @@ def create_sky_material(cube):
     mul_emis = expr(unreal.MaterialExpressionMultiply, -50, 60)
     mel.connect_material_expressions(sample, "RGB", mul_emis, "A")
     mel.connect_material_expressions(intensity, "", mul_emis, "B")
-    mel.connect_material_property(mul_emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    tint = expr(unreal.MaterialExpressionVectorParameter, -350, 380)
+    tint.set_editor_property("ParameterName", "Tint")
+    tint.set_editor_property("DefaultValue", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    tint_mask = expr(unreal.MaterialExpressionComponentMask, -150, 420)
+    tint_mask.set_editor_property("R", True)
+    tint_mask.set_editor_property("G", True)
+    tint_mask.set_editor_property("B", True)
+    tint_mask.set_editor_property("A", False)
+    mel.connect_material_expressions(tint, "", tint_mask, "")
+    mul_tint = expr(unreal.MaterialExpressionMultiply, 150, 120)
+    mel.connect_material_expressions(mul_emis, "", mul_tint, "A")
+    mel.connect_material_expressions(tint_mask, "", mul_tint, "B")
+    mel.connect_material_property(mul_tint, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     try:
         mel.recompile_material(mat)

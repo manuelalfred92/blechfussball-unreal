@@ -1,4 +1,5 @@
 ﻿#include "BFMenuWidget.h"
+#include "BFDebug.h"
 #include "BFPlayerController.h"
 #include "BFGameMode.h"
 #include "BFGameState.h"
@@ -57,6 +58,14 @@ void UBFMenuWidget::BuildTree()
 		MakeText(P, TEXT("BLECHFUSSBALL"), 24.f, FLinearColor(0.35f, 0.9f, 1.0f));
 		MakeText(P, Title, 30.f, FLinearColor(1.f, 0.85f, 0.3f));
 		return P;
+	};
+
+	auto ToggleNight = [this]()
+	{
+		G_BFSettings.bNightMode = !BFResolveNightMode();
+		G_BFSettings.Save();
+		if (auto* PC = PCOf(this)) PC->ApplyArenaLighting();
+		RefreshNightLabels();
 	};
 
 	// --- Hauptmenue ---
@@ -147,6 +156,7 @@ void UBFMenuWidget::BuildTree()
 	FovSlider = NewObject<USlider>(this); FovSlider->SetMinValue(60.f); FovSlider->SetMaxValue(120.f); FovSlider->SetValue(G_BFSettings.CameraFov); SettingsPanel->AddChild(FovSlider);
 	MakeText(SettingsPanel, TEXT("Kamera-Winkel (+ = steiler, - = flacher)"), 18.f);
 	CamAngleSlider = NewObject<USlider>(this); CamAngleSlider->SetMinValue(-15.f); CamAngleSlider->SetMaxValue(15.f); CamAngleSlider->SetValue(G_BFSettings.CameraAngle); SettingsPanel->AddChild(CamAngleSlider);
+	MakeButton(SettingsPanel, TEXT("Arena: TAG"), [ToggleNight](){ ToggleNight(); }, 340.f, &NightLabelSettings);
 	MakeButton(SettingsPanel, TEXT("Stummschalten umschalten"), [this](){ G_BFSettings.bMuted = !G_BFSettings.bMuted; G_BFSettings.Save(); SetStatus(G_BFSettings.bMuted ? TEXT("Stumm") : TEXT("Ton an")); });
 	MakeButton(SettingsPanel, TEXT("Speichern und zurück"), [this]()
 	{
@@ -180,6 +190,8 @@ void UBFMenuWidget::BuildTree()
 	// --- Pause ---
 	PausePanel = MakePanel(TEXT("PAUSE"));
 	MakeButton(PausePanel, TEXT("Weiter"), [this](){ if (auto* PC = PCOf(this)) PC->TogglePause(); });
+	MakeButton(PausePanel, TEXT("Dev-Modus: AUS"), [this](){ ToggleBFDevMode(); RefreshDevModeLabel(); }, 340.f, &DevModeLabel);
+	MakeButton(PausePanel, TEXT("Arena: TAG"), [ToggleNight](){ ToggleNight(); }, 340.f, &NightLabelPause);
 	MakeButton(PausePanel, TEXT("Zurück ins Menü"), [this](){ if (auto* PC = PCOf(this)) PC->LeaveToMenu(); });
 
 	// --- Ergebnis ---
@@ -192,6 +204,7 @@ void UBFMenuWidget::BuildTree()
 	StatusText = MakeText(RootCanvas, TEXT(""), 18.f, FLinearColor(1.f, 0.9f, 0.4f));
 	if (auto* CSlot = Cast<UCanvasPanelSlot>(StatusText->Slot)) { CSlot->SetAnchors(FAnchors(0.5f, 0.92f, 0.5f, 0.92f)); CSlot->SetAlignment(FVector2D(0.5f, 0.5f)); }
 
+	RefreshNightLabels();
 	ShowMain();
 }
 
@@ -208,7 +221,7 @@ void UBFMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 }
 
-UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width)
+UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width, UTextBlock** OutLabel)
 {
 	(void)Width;
 	UButton* Btn = NewObject<UButton>(this);
@@ -222,6 +235,7 @@ UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, T
 		Parent->AddChild(Btn);
 	}
 	UTextBlock* T = NewObject<UTextBlock>(Btn);
+	if (OutLabel) *OutLabel = T;
 	T->SetText(FText::FromString(Label));
 	T->SetFontSize(18);
 	T->SetColorAndOpacity(FLinearColor(0.85f, 0.97f, 1.0f));
@@ -232,6 +246,19 @@ UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, T
 	Btn->OnClicked.AddUniqueDynamic(HandlerObj, &UBFButtonHandler::HandleClick);
 	return Btn;
 }
+
+void UBFMenuWidget::RefreshDevModeLabel()
+{
+	if (DevModeLabel) DevModeLabel->SetText(FText::FromString(FString::Printf(TEXT("Dev-Modus: %s"), GetBFDevMode() ? TEXT("AN") : TEXT("AUS"))));
+}
+
+void UBFMenuWidget::RefreshNightLabels()
+{
+	const FText Label = FText::FromString(FString::Printf(TEXT("Arena: %s"), BFResolveNightMode() ? TEXT("NACHT") : TEXT("TAG")));
+	if (NightLabelPause) NightLabelPause->SetText(Label);
+	if (NightLabelSettings) NightLabelSettings->SetText(Label);
+}
+
 UTextBlock* UBFMenuWidget::MakeText(UPanelWidget* Parent, const FString& Label, float Size, FLinearColor Col)
 {
 	UTextBlock* T = NewObject<UTextBlock>(this);
@@ -274,9 +301,14 @@ void UBFMenuWidget::ShowJoin() { SetOnlyVisible(JoinPanel); }
 void UBFMenuWidget::ShowBots() { SetOnlyVisible(BotsPanel); }
 void UBFMenuWidget::ShowTraining() { SetOnlyVisible(TrainingPanel); }
 void UBFMenuWidget::ShowControls() { SetOnlyVisible(ControlsPanel); }
-void UBFMenuWidget::ShowSettings() { SetOnlyVisible(SettingsPanel); }
+void UBFMenuWidget::ShowSettings() { RefreshNightLabels(); SetOnlyVisible(SettingsPanel); }
 void UBFMenuWidget::ShowLobby() { SetOnlyVisible(LobbyPanel); RefreshLobby(); }
-void UBFMenuWidget::ShowPause(bool bShow) { if (bShow) SetOnlyVisible(PausePanel); else HideAll(); }
+void UBFMenuWidget::ShowPause(bool bShow)
+{
+	if (bShow) RefreshDevModeLabel();
+	if (bShow) RefreshNightLabels();
+	if (bShow) SetOnlyVisible(PausePanel); else HideAll();
+}
 void UBFMenuWidget::ShowResults(bool bShow)
 {
 	if (!bShow) { HideAll(); return; }

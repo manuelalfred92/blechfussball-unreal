@@ -17,6 +17,7 @@
 #include "BFInputMapping.h"
 #include "BFDebug.h"
 #include "BFProfile.h"
+#include "BFArena.h"
 #include "GameFramework/PlayerInput.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -223,6 +224,7 @@ void ABFPlayerController::BeginPlay()
 	CamHeight = G_BFSettings.CameraHeight;
 	CamFov = G_BFSettings.CameraFov;
 	CamAngle = G_BFSettings.CameraAngle;
+	ApplyArenaLighting();
 
 	// Kommandozeilen-Flags (auch nach ServerTravel erneut ausgewertet).
 	// P8: -bf.ShowHitbox=1 explizit setzen (CVAR selbst auch per Exec).
@@ -801,6 +803,12 @@ void ABFPlayerController::ReturnToLobby()
 	if (MenuWidget) MenuWidget->ShowLobby();
 	SetInputMode(FInputModeGameAndUI());
 	SetShowMouseCursor(true);
+}
+
+void ABFPlayerController::ApplyArenaLighting()
+{
+	if (!GetWorld()) return;
+	BFArena::ApplyLighting(GetWorld(), BFResolveNightMode());
 }
 
 void ABFPlayerController::TogglePause()

@@ -16,8 +16,14 @@ struct BFSettingsData
 	float CameraAngle = 0.f;
 	FString Profile = TEXT("rl_nah");
 	int32 CameraRev = 0; // P12-2: Merker der Profil-Kamera-Defaults (Migration)
+	bool bNightMode = false; // N2: Arena-Nachtmodus (Standard false = Tag)
 	float Sensitivity = 1.0f;
 	void Load();
 	void Save() const;
 };
 extern BFSettingsData G_BFSettings;
+// N2: -bf.Night=0|1 (token-genau): Rueckgabe -1 = kein Token, sonst 0/1.
+int32 BFParseNightModeFromCommandLine(const FString& CommandLine);
+// Vorrang: CLI-Token > Autoshot (ohne Token immer Tag) > gespeicherte Einstellung.
+bool BFResolveNightModeValue(int32 CommandLineNight, bool bAutoShot, bool bSavedNight);
+bool BFResolveNightMode();
