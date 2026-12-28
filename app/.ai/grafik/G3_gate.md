@@ -4,6 +4,15 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 9 28.12.2026 - Nutzerfeedback: Flackern im Video (weisse Linien auf Team-Flaeche), LED-Band im Torrahmen
+
+Nutzerfeedback: „siehst du das flackern? [Video] Und setze ein LED Band in den jeweiligen Torrahmen mit der jeweiligen Farbe".
+
+- **Flackern (Video-Analyse):** 400 Frames des Videos (3838x2090, 30 fps, Blender VSE -> PNG) frame-weise differenziert. Statische Kamera; das Flackern sitzt als duenne horizontale Streifen auf den weissen Linien, die ueber die eingefaerbte Torraum-Flaeche laufen (Torraum-Linien, Torlinie, Rand-Stirnlinien) - im Vordergrund auch auf der Rand-Stirnlinie ueber der blauen Flaeche. Ursache: Tiefenstreit (Z-Fight) - Linien-Oberkante 5,5 vs. Fuellung 4,8 = nur 0,7 uu Abstand, aus ~40-50 m im flachen Winkel zu wenig. (Die pulsierenden Pad-Saeulen erscheinen im Diff schwach mit - gewollter Puls, kein Fehler.)
+  - Fix: Fuellung angehoben auf Oberkante 5,2 (Zentrum 2,6, Hoehe 5,2; Abstand zum Mahdstreifen 4,0 = 1,2 uu); die betroffenen weissen Linien (Torraum-Quer-/Seitenlinien, Torlinie am Tormund, beide Rand-Stirnlinien) auf Z = 7,5 (Oberkante 9,0) -> Abstand zur Fuellung 3,8 uu. Uebrige Linien (Mittellinie, Mittelkreis, Rand-Seitenlinien) unveraendert.
+- **LED-Band im Torrahmen (teamfarben):** `BuildGoalFrameLedMesh()` in `BFArena.cpp`: 22 uu breites Band (Offset 30..52 von der Rahmen-Innenkante) entlang derselben abgerundeten Kontur, 1,5 uu vor der Rahmenfront (lokal X = -21,5); Actor `BFArenaGoalFrameMeshLedP/M` mit M_BFBase/Glow, Farben Orange +X (1,80/0,50/0,02) bzw. Blau -X (0,10/0,40/2,00) - leuchtet wie die Pad-LEDs (Bloom).
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 145,70), Bilder `G3_after_kickoff.png`, `G3_after_drive.png` und Zoom `G3_goal_crop.png` neu (oranges LED-Band im Rahmen). Checks siehe unten.
+
 ## Nachtrag 8 28.12.2026 - Fehlerbericht: Pad wurde bei 100 Boost eingesammelt (Leuchten aus)
 
 - **Ursache:** RocketSim `BoostPad::_PostTickUpdate` sammelte ohne Boost-Pruefung ein (auch bei 100 Boost); der Legacy-Messstand `FBFSim::StepPads` hat `if (C.Boost >= BoostMax) continue;` korrekt.
@@ -111,6 +120,8 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 5 (Team-Rahmen, blauer Torraum sichtbar, LED-Pads) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 6 (Pads ueber Feldlagen, Gluehsaeulen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 7 (kurze/glasige Strahlen, Einsammeln = Leuchten aus) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 8 (P12l Pad-Pickup bei 100 Boost) erneut geprueft:** `physiktest.ps1` **78/78** (PadPickup-Wache: 100 Boost -> 0 Ereignisse, Pad aktiv; 33 Boost -> Pickup); `assetgate.ps1` OK; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 9 (Linien-Flackern behoben, LED-Band im Torrahmen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 

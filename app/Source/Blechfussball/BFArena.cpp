@@ -392,6 +392,57 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, floa
 	}
 }
 
+// G3: LED-Band im Torrahmen (teamfarben leuchtend, wie die Pad-LEDs): schmales
+// Band auf der Rahmen-Vorderseite entlang derselben abgerundeten Kontur.
+// Off0/Off1 = Abstand des Bandes von der Rahmen-Innenkante (nach aussen),
+// XPlane = Ebene vor der Rahmenfront (lokal, negativ = Feldseite).
+static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float XPlane, float Off0, float Off1)
+{
+	const float Wi = GoalHalfWidth - 10.f;
+	const float Hi = GoalHeight - 10.f;
+	const float Ri = 130.f;
+	const int32 ArcN = 8;
+
+	struct FSeg { FVector2D A0, A1, B0, B1; };
+	TArray<FSeg> Segs;
+	auto AddStraight = [&Segs, Off0, Off1](const FVector2D& P0, const FVector2D& P1, const FVector2D& OutN)
+	{
+		FSeg S;
+		S.A0 = P0 + OutN * Off0; S.A1 = P1 + OutN * Off0;
+		S.B0 = P0 + OutN * Off1; S.B1 = P1 + OutN * Off1;
+		Segs.Add(S);
+	};
+	auto AddArc = [&Segs, Ri, ArcN, Off0, Off1](const FVector2D& C, float A0, float A1)
+	{
+		const float r0 = Ri + Off0;
+		const float r1 = Ri + Off1;
+		for (int32 i = 0; i < ArcN; ++i)
+		{
+			const float a0 = A0 + (A1 - A0) * (float)i / (float)ArcN;
+			const float a1 = A0 + (A1 - A0) * (float)(i + 1) / (float)ArcN;
+			const FVector2D d0(FMath::Cos(a0), FMath::Sin(a0));
+			const FVector2D d1(FMath::Cos(a1), FMath::Sin(a1));
+			FSeg S;
+			S.A0 = C + d0 * r0; S.A1 = C + d1 * r0;
+			S.B0 = C + d0 * r1; S.B1 = C + d1 * r1;
+			Segs.Add(S);
+		}
+	};
+	// Kontur wie beim Rahmen (Wi/Hi/Ri; der Eckenradius waechst mit dem Offset mit).
+	AddStraight(FVector2D(-(Wi - Ri), 0.f), FVector2D(Wi - Ri, 0.f), FVector2D(0.f, -1.f));
+	AddArc(FVector2D(Wi - Ri, Ri), -UE_HALF_PI, 0.f);
+	AddStraight(FVector2D(Wi, Ri), FVector2D(Wi, Hi - Ri), FVector2D(1.f, 0.f));
+	AddArc(FVector2D(Wi - Ri, Hi - Ri), 0.f, UE_HALF_PI);
+	AddStraight(FVector2D(Wi - Ri, Hi), FVector2D(-(Wi - Ri), Hi), FVector2D(0.f, 1.f));
+	AddArc(FVector2D(-(Wi - Ri), Hi - Ri), UE_HALF_PI, UE_PI);
+	AddStraight(FVector2D(-Wi, Hi - Ri), FVector2D(-Wi, Ri), FVector2D(-1.f, 0.f));
+	AddArc(FVector2D(-(Wi - Ri), Ri), UE_PI, 1.5f * UE_PI);
+
+	auto V3 = [](const FVector2D& P, float X) { return FVector(X, (float)P.X, (float)P.Y); };
+	for (const FSeg& S : Segs)
+		AddOrientedQuad(Out, V3(S.A0, XPlane), V3(S.A1, XPlane), V3(S.B1, XPlane), V3(S.B0, XPlane), FVector(-1.f, 0.f, 0.f));
+}
+
 // G3: Torraum innen: Seiten/Dach als durchsichtiger Tunnel (OutGlass, Material
 // M_ArenaGlass) und die abgerundete Rueckwand in Teamfarbe (OutSolid). Der
 // Querschnitt ist ein abgerundetes Rechteck wie die Rahmen-Innenkante (Wi/Hi
@@ -664,9 +715,11 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	for (float Side : {-1.f, 1.f})
 	{
 		const FLinearColor ZoneCol = Side < 0 ? BlueField : OrangeField;
-		// G3: Oberkante 4,8 ueber den Mahdstreifen (top 4) - vorher lag die
+		// G3: Oberkante 5,2 ueber den Mahdstreifen (top 4) - vorher lag die
 		// -X-Fuellung unter Streifen 0 und war unsichtbar (nur +X war orange).
-		Box(World, FVector(Side * (FieldHalfLength - 500.f), 0, 2.4f), FVector(1000.f, GoalHalfWidth * 2 + 600, 4.8f), ZoneCol, 0.f, 0.f, 0.f, 0.8f);
+		// Die weissen Linien darueber liegen jetzt hoeher (siehe unten), damit
+		// aus der Distanz kein Tiefenstreit (Flackern) entsteht.
+		Box(World, FVector(Side * (FieldHalfLength - 500.f), 0, 2.6f), FVector(1000.f, GoalHalfWidth * 2 + 600, 5.2f), ZoneCol, 0.f, 0.f, 0.f, 0.8f);
 	}
 
 	// --- Weiss Linien: Rand, Mittellinie, Mittelkreis, Torraaeume ---
@@ -681,8 +734,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			Box(World, FVector(HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 4.f), FVector(HalfLine, 60, 3), OrangeField, 0.f, 0.f, 0.f, 0.6f);
 		}
 	}
-	Box(World, FVector(-(FieldHalfLength - Inset), 0, 4.f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-	Box(World, FVector(FieldHalfLength - Inset, 0, 4.f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+	// G3: Rand-Stirnlinien auf Z = 7,5 (Oberkante 9,0) - sie kreuzen die eingefaerbte
+	// Torraum-Flaeche (Oberkante 5,2); mit 0,7 uu Abstand flackerten sie (Z-Fight).
+	Box(World, FVector(-(FieldHalfLength - Inset), 0, 7.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+	Box(World, FVector(FieldHalfLength - Inset, 0, 7.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	// Mittelkreis: weisser Ring (Aussenscheibe + innere Gruenscheibe)
 	Cylinder(World, FVector(0, 0, 3.f), 1230.f, 3.f, WhiteCol, 0.f, 0.6f);
 	Cylinder(World, FVector(0, 0, 4.f), 1170.f, 4.f, GrassStripe, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
@@ -690,10 +745,12 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	// Torraum-Linien (je Seite: Querlinie + zwei Seitenlinien)
 	for (float Side : {-1.f, 1.f})
 	{
+		// G3: auf Z = 7,5 (Oberkante 9,0) - ueber der Team-Fuellung (5,2) statt 0,7 uu
+		// Abstand, sonst Tiefenstreit/Flackern aus der Distanz.
 		float Lx = Side * (FieldHalfLength - 1000.f);
-		Box(World, FVector(Lx, 0, 4.f), FVector(60, GoalHalfWidth * 2 + 600, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-		Box(World, FVector(Side * (FieldHalfLength - 500), -(GoalHalfWidth + 300), 4.f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-		Box(World, FVector(Side * (FieldHalfLength - 500), GoalHalfWidth + 300, 4.f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Lx, 0, 7.5f), FVector(60, GoalHalfWidth * 2 + 600, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Side * (FieldHalfLength - 500), -(GoalHalfWidth + 300), 7.5f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Side * (FieldHalfLength - 500), GoalHalfWidth + 300, 7.5f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	}
 
 	// --- Seitenwaende (Y): helle Paneele + abwechselnde Akzentstreifen + Goldkante ---
@@ -771,7 +828,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// G3: Torraum-Boxen entfallen - der Innenraum entsteht weiter unten als
 		// ProzeduralMesh (Seiten/Dach durchsichtig, Rueckwand abgerundet in
 		// Teamfarbe). Weisse Torlinie am Tormund.
-		Box(World, FVector(Side * FieldHalfLength, 0, 4.f), FVector(60, GoalHalfWidth * 2 - 20, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Side * FieldHalfLength, 0, 7.5f), FVector(60, GoalHalfWidth * 2 - 20, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 		// G3: Torrahmen (abgerundet) - die Rahmen-Actoren entstehen weiter unten
 		// nach dem Aufraeumen (BFArenaGoalFrameMesh*). Kein Netz mehr: das
 		// Masken-Netz flackerte stark und wurde nach Nutzerfeedback entfernt,
@@ -1023,6 +1080,9 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		{
 			BFArenaGeometry::FBFMesh FrameMesh;
 			BuildGoalFrameMesh(FrameMesh, -20.f, 40.f);
+			// G3: LED-Band im Rahmen (22 uu breit, 1,5 uu vor der Rahmenfront)
+			BFArenaGeometry::FBFMesh FrameLedMesh;
+			BuildGoalFrameLedMesh(FrameLedMesh, -21.5f, 30.f, 52.f);
 			BFArenaGeometry::FBFMesh InteriorGlass, InteriorSolid;
 			BuildGoalInteriorMeshes(InteriorGlass, InteriorSolid);
 			for (float Side : {-1.f, 1.f})
@@ -1034,6 +1094,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 				const FLinearColor FrameTint = Side > 0.f ? FLinearColor(2.30f, 1.10f, 0.10f) : FLinearColor(0.30f, 0.80f, 2.30f);
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM"),
 					Side, FrameMesh, FrameTint, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
+				// G3: LED-Band im Torrahmen (teamfarben leuchtend: Orange +X, Blau -X)
+				const FLinearColor FrameLedCol = Side > 0.f ? FLinearColor(1.80f, 0.50f, 0.02f) : FLinearColor(0.10f, 0.40f, 2.00f);
+				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshLedP") : TEXT("BFArenaGoalFrameMeshLedM"),
+					Side, FrameLedMesh, FrameLedCol, 0.3f, EBFArenaSurface::Glow, FVector2D(1.f, 1.f));
 				// G3: Torraum - Seiten/Dach durchsichtig (Glas wie die Arenawaende),
 				// Rueckwand abgerundet in Teamfarbe.
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorGlassP") : TEXT("BFArenaGoalInteriorGlassM"),
