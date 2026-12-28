@@ -8,14 +8,14 @@ Eigenständiges 3D-Blechfußball-Spiel mit Godot 4.8 (GDScript): klassischer Sta
 
 ## Download (Alpha)
 
-**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.3-alpha/Blechfussball-Alpha-Win64.zip) (ca. 276 MB) – entpacken und `Blechfussball.exe` starten.
-**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.3-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 378 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
-**Linux – Debian/Ubuntu (amd64):** [blechfussball_0.1.3-alpha1_amd64.deb](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.3-alpha/blechfussball_0.1.3-alpha1_amd64.deb) (ca. 343 MB) – `sudo apt install ./blechfussball_0.1.3-alpha1_amd64.deb`, Start über `blechfussball` oder „Blechfussball“ im Anwendungsmenü.
-**Linux – AppImage (x86_64):** [Blechfussball-Alpha-x86_64.AppImage](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.3-alpha/Blechfussball-Alpha-x86_64.AppImage) (ca. 361 MB) – `chmod +x` und starten (braucht FUSE; sonst `--appimage-extract-and-run` anhängen).
+**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.4-alpha/Blechfussball-Alpha-Win64.zip) (ca. 277 MB) – entpacken und `Blechfussball.exe` starten.
+**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.4-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 396 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
+**Linux – Debian/Ubuntu (amd64):** [blechfussball_0.1.4-alpha1_amd64.deb](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.4-alpha/blechfussball_0.1.4-alpha1_amd64.deb) (ca. 359 MB) – `sudo apt install ./blechfussball_0.1.4-alpha1_amd64.deb`, Start über `blechfussball` oder „Blechfussball“ im Anwendungsmenü.
+**Linux – AppImage (x86_64):** [Blechfussball-Alpha-x86_64.AppImage](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.4-alpha/Blechfussball-Alpha-x86_64.AppImage) (ca. 379 MB) – `chmod +x` und starten (braucht FUSE; sonst `--appimage-extract-and-run` anhängen).
 
 Alle Builds: [Releases](https://github.com/manuelalfred92/blechfussball-unreal/releases).
 
-- Neu in v0.1.3-alpha: wählbare Autos (8 zusätzliche Sichtmodelle), Tastatur- **und** Controller-Belegung mit Mehrfachbelegung, Freeroll links/rechts; außerdem Tastenbelegung im Menü/Pausenmenü.
+- Neu in v0.1.4-alpha: Arena wieder auf Originalmaß (Rocket League) mit 45°-Ecken und exaktem Tor; Ball-/Wandkamera mit sichtbaren Kamerawerten, Kamera-Untermenü (Steifheit, Schwenk, Übergang, Wackeln), Kamera ohne Versatz bei Tempo und Flips; rechter Stick schwenkt die Kamera, Air-Roll auf X; Mausbelegung (#1), Zerstörung umschaltbar (#2), Namensschild-Größe (#3).
 - Die Alpha-Builds sind das Unreal-Engine-5.9-Projekt in `app/` (Physik auf RocketSim-Basis). Der Linux-Build wird auf Windows cross-kompiliert (x86_64); Startprobe in WSL (Ubuntu): 20 s ohne Absturz für tar.gz, entpacktes .deb und AppImage (`--appimage-extract-and-run`). Kein Test auf einem echten Linux-Desktop.
 - Die übrige README beschreibt das Godot-4.8-Referenzprojekt im Wurzelverzeichnis (`src/`).
 
