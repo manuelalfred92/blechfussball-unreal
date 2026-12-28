@@ -4,7 +4,16 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
-## Umsetzung
+## Nachtrag 28.12.2026 - Nutzerfeedback: Netz/Balken raus, Torrahmen abgerundet
+
+Nutzerfeedback: „balken im Tor stört und das netz flackert extrem -> weglassen. Das tor könnte in allen ecken abgerundet sein".
+
+- **Netz verworfen/entfernt:** Masken-Mesh `BFArenaGoalNetMeshP/M`, Material `M_BFNet` (`Content\Arena\Materials\M_BFNet.uasset`), `Source\Blechfussball\BFGoalNetData.h`, `tools\ue\import_g3_net.py`, `tools\ue\gen_goal_net_embedded.ps1` und die alten Balken-Netzlinien sind wieder entfernt; `tools\art\gen_goal_net.py`, `verify_goal_net.py` und `out\bf_goal_net.*` auf den Stand vor G3 zurueckgerollt. Ursache Flackern: 1,5-cm-Maskenfaeden (12,5-cm-Maschen) sind auf Distanz subpixel und flimmern/TAA-flackern stark.
+- **Abgerundeter Torrahmen (ersetzt die 3 Balken):** `BFArena.cpp`: `BuildGoalFrameMesh()` + `CreateGoalFrameActor()` erzeugt je Tor ein ProceduralMesh-Band in der Torlinien-Ebene (Tiefe 60, Feldseite lokal X = -20..+40): lichte Innenmasse Wi = GoalHalfWidth - 10 = 1016,67, Hi = GoalHeight - 10 = 632,78; innerer Eckenradius 130, Bandbreite 90 (aussen Ro 220) -> in allen vier Ecken abgerundet, die unteren Ecken laufen in den Boden. Das Band deckt die Eckluecken der rechteckigen Wandoeffnung ab (Wand-Ecke |Y| = 1026,67, Z = 642,78 liegt innerhalb Ro). Material M_BFBase/Metal mit FrameCol wie die frueheren Balken (Pixeltest Post-Farbe vorher (83,94,103) ~ nachher (82,96,101)); NoCollision, CastShadow aus; Actor-Namen `BFArenaGoalFrameMeshP/M` (werden bei erneutem Build() mit aufgeraeumt).
+- **Unveraendert:** Torraum-Wand in Teamfarbe, Kollision/Physik (rechteckige Oeffnung bleibt), Flutlicht-Baenke, Tribuenen.
+- **Pruefung Nachtrag:** Build Succeeded; Autoshot Exit 0 (FPS 145,04); Bilder `G3_after_kickoff.png`, `G3_after_drive.png` und `G3_goal_crop.png` neu (kein Netz/Balken, Rahmen gerundet). Checks siehe unten.
+
+## Umsetzung (erster Stand - Netzteile durch den Nachtrag oben verworfen)
 
 - **Tornetz-Mesh:** `tools\art\gen_goal_net.py` v2 auf die Arena-Masse (P11-6 x1,15: `GoalHalfWidth` 1026,66825, `GoalHeight` 642,775, `GoalDepth` 1012). Die Panel-Ebenen sind um `BULGE = 30` nach innen gerueckt und woelben sich nach aussen bis genau an die Torraum-Grenzen; Raster 50 cm (nur fuer die Woelbung), UV = Rasterzelle (i, j). Ausgabe `tools\art\out\bf_goal_net.obj`: 1.940 Punkte, 3.520 Dreiecke; `tools\art\verify_goal_net.py` alle Checks OK (bbox X 0..1012, Y +-1026,668, Z 0..642,775). Eingebettete Fallback-Kopie `Source\Blechfussball\BFGoalNetData.h` (`tools\ue\gen_goal_net_embedded.ps1`).
 - **Material `M_BFNet`** (`tools\ue\import_g3_net.py` → `/Game/Arena/Materials/M_BFNet`): BLEND_MASKED, TwoSided, DefaultLit; BaseColor = Color (0,80/0,82/0,85), Roughness 0,55, Specular 0,35. OpacityMask prozedural ohne Textur: TexCoord × Tiles (4,0) → Frac → |x−0,5| je Kanal → Max → `saturate((m − (0,5 − Thread)) × Sharpness)` mit Thread 0,06, Sharpness 60 → Faden an den Zellraendern, Loch in der Zelle (≈ 12,5-cm-Maschen).
@@ -31,6 +40,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - `tools\physiktest.ps1`: Build Succeeded, **78/78 Tests**, 31 Messwerte unveraendert, PHYSIKTEST PASS
 - `tools\nettest.ps1 -Port 7778`: NETTEST PASS (inkl. 3D-Nachweis, Ablehnungsgrund)
 - Headless-Smoke `-game -autotrain -nullrhi -nosound`: Exit 0, Log `G3: Tornetz BFArenaGoalNetMeshM/P geladen ... 3520 Dreiecke, 1940 Punkte`, keine Fatal/Assert
+- **Nachtrag (Torrahmen, ohne Netz) erneut geprueft:** `assetgate.ps1` ASSETGATE OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1 -Port 7778` NETTEST PASS; Headless-Smoke Exit 0, keine Fatal/Assert
 
 ## Offen
 

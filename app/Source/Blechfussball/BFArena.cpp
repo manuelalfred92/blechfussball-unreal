@@ -22,11 +22,6 @@
 #include "ProceduralMeshComponent.h"
 #include "EngineUtils.h"
 #include "UObject/StrongObjectPtr.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
-#include "Misc/Paths.h"
-#include "Misc/FileHelper.h"
-#include "BFGoalNetData.h"
 
 using namespace BFConfig;
 
@@ -91,20 +86,6 @@ static UTextureCube* GetSkyCubemap()
 			Cube.Reset(Loaded);
 	}
 	return Cube.IsValid() ? Cube.Get() : nullptr;
-}
-
-// G3: Tornetz-Material (Masked, Maschen per OpacityMask procedural).
-static UMaterialInterface* GetNetParentMaterial()
-{
-	static TStrongObjectPtr<UMaterialInterface> Parent;
-	static bool bLoaded = false;
-	if (!bLoaded)
-	{
-		bLoaded = true;
-		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_BFNet")))
-			Parent.Reset(Loaded);
-	}
-	return Parent.IsValid() ? Parent.Get() : nullptr;
 }
 
 struct FBFArenaSurfaceTextures
@@ -282,113 +263,123 @@ static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float H
 	return A;
 }
 
-// G3: Tornetz - OBJ aus tools/art/gen_goal_net.py (v/vt 1:1, Dreiecke), als
-// Prozedural-Mesh mit UVs; M_BFNet erzeugt die feinen Maschen per OpacityMask.
-// Eingebettete Fallback-Kopie BFGoalNetData.h (gen_goal_net_embedded.ps1).
-struct FBFGoalNetMesh
+// G3: abgerundeter Torrahmen (Nutzerfeedback: statt Balken und flackerndem
+// Netz): flaches Band entlang eines Rechtecks mit vier gerundeten Ecken in der
+// Torlinien-Ebene (Y,Z), Tiefe X von XFront (Feldseite) bis XBack. Goal-Lokal:
+// +X ins Tor. Wi/Hi = lichte Innenmasse, Ri = innerer Eckenradius, Band =
+// Rahmenbreite nach aussen; die unteren Ecken laufen in den Boden (Band unten
+// unter Z=0). Algebraische Normalen zeigen zur sichtbaren Seite (wie
+// BFArenaGeometry; Render-Windung wird beim Erzeugen getauscht).
+static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, float XBack)
 {
-	TArray<FVector> Verts;
-	TArray<FVector2D> UVs;
-	TArray<FVector> Normals;
-	TArray<int32> Indices;
-};
+	const float Wi = GoalHalfWidth - 10.f;  // lichte halbe Breite innen
+	const float Hi = GoalHeight - 10.f;     // lichte Hoehe innen
+	const float Ri = 130.f;                 // innerer Eckenradius
+	const float Band = 90.f;                // Rahmenbreite
+	const int32 ArcN = 8;
+	const float Ro = Ri + Band;
 
-static bool LoadGoalNetObjText(FString& OutText, FString& OutSource)
-{
-	const FString ExecDir = FPaths::GetPath(FPlatformProcess::ExecutablePath());
-	const TArray<FString> Candidates = {
-		FPaths::ProjectDir() / TEXT("tools/art/out/bf_goal_net.obj"),
-		FPaths::ProjectContentDir() / TEXT("Art/bf_goal_net.obj"),
-		ExecDir / TEXT("bf_goal_net.obj"),
+	struct FSeg { FVector2D P0, P1, Q0, Q1, OutN; };
+	TArray<FSeg> Segs;
+
+	auto AddStraight = [&Segs, Band](const FVector2D& A, const FVector2D& B, const FVector2D& OutN)
+	{
+		FSeg S; S.P0 = A; S.P1 = B; S.OutN = OutN;
+		S.Q0 = A + OutN * Band; S.Q1 = B + OutN * Band;
+		Segs.Add(S);
 	};
-	for (const FString& Path : Candidates)
+	auto AddArc = [&Segs, Ri, Ro, ArcN](const FVector2D& C, float A0, float A1)
 	{
-		if (IFileManager::Get().FileExists(*Path) && FFileHelper::LoadFileToString(OutText, *Path))
+		for (int32 i = 0; i < ArcN; ++i)
 		{
-			OutSource = Path;
-			return true;
+			const float a0 = A0 + (A1 - A0) * (float)i / (float)ArcN;
+			const float a1 = A0 + (A1 - A0) * (float)(i + 1) / (float)ArcN;
+			const FVector2D d0(FMath::Cos(a0), FMath::Sin(a0));
+			const FVector2D d1(FMath::Cos(a1), FMath::Sin(a1));
+			FSeg S;
+			S.P0 = C + d0 * Ri; S.P1 = C + d1 * Ri;
+			S.Q0 = C + d0 * Ro; S.Q1 = C + d1 * Ro;
+			const float am = 0.5f * (a0 + a1);
+			S.OutN = FVector2D(FMath::Cos(am), FMath::Sin(am));
+			Segs.Add(S);
 		}
+	};
+	// Kontur: unten, rechts unten, rechte Seite, rechts oben, oben, links
+	// oben, linke Seite, links unten.
+	AddStraight(FVector2D(-(Wi - Ri), 0.f), FVector2D(Wi - Ri, 0.f), FVector2D(0.f, -1.f));
+	AddArc(FVector2D(Wi - Ri, Ri), -UE_HALF_PI, 0.f);
+	AddStraight(FVector2D(Wi, Ri), FVector2D(Wi, Hi - Ri), FVector2D(1.f, 0.f));
+	AddArc(FVector2D(Wi - Ri, Hi - Ri), 0.f, UE_HALF_PI);
+	AddStraight(FVector2D(Wi - Ri, Hi), FVector2D(-(Wi - Ri), Hi), FVector2D(0.f, 1.f));
+	AddArc(FVector2D(-(Wi - Ri), Hi - Ri), UE_HALF_PI, UE_PI);
+	AddStraight(FVector2D(-Wi, Hi - Ri), FVector2D(-Wi, Ri), FVector2D(-1.f, 0.f));
+	AddArc(FVector2D(-(Wi - Ri), Ri), UE_PI, 1.5f * UE_PI);
+
+	auto V3 = [](const FVector2D& P, float X) { return FVector(X, (float)P.X, (float)P.Y); };
+	auto AddQuad = [&Out](const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& Normal)
+	{
+		FVector Bb = B, Dd = D;
+		if ((B - A).Cross(C - A).Dot(Normal) < 0.f) { Bb = D; Dd = B; }
+		const int32 I0 = Out.Vertices.Add(A);
+		const int32 I1 = Out.Vertices.Add(Bb);
+		const int32 I2 = Out.Vertices.Add(C);
+		const int32 I3 = Out.Vertices.Add(Dd);
+		Out.Indices.Add(I0); Out.Indices.Add(I1); Out.Indices.Add(I2);
+		Out.Indices.Add(I0); Out.Indices.Add(I2); Out.Indices.Add(I3);
+	};
+	for (const FSeg& S : Segs)
+	{
+		const FVector OutN3(0.f, (float)S.OutN.X, (float)S.OutN.Y);
+		// Vorderseite (Feldseite, X = XFront): Normale -X
+		AddQuad(V3(S.P0, XFront), V3(S.P1, XFront), V3(S.Q1, XFront), V3(S.Q0, XFront), FVector(-1.f, 0.f, 0.f));
+		// Rueckseite (Torseite, X = XBack): Normale +X
+		AddQuad(V3(S.P0, XBack), V3(S.P1, XBack), V3(S.Q1, XBack), V3(S.Q0, XBack), FVector(1.f, 0.f, 0.f));
+		// Innenflaeche (zur Oeffnung): Normale -OutN
+		AddQuad(V3(S.P0, XFront), V3(S.P1, XFront), V3(S.P1, XBack), V3(S.P0, XBack), -OutN3);
+		// Aussenflaeche: Normale +OutN
+		AddQuad(V3(S.Q0, XFront), V3(S.Q1, XFront), V3(S.Q1, XBack), V3(S.Q0, XBack), OutN3);
 	}
-	OutText = BFGoalNetObjText();
-	OutSource = TEXT("<eingebettet: BFGoalNetData.h>");
-	return !OutText.IsEmpty();
 }
 
-static bool ParseGoalNetObj(const FString& Text, FBFGoalNetMesh& Out)
+// Erzeugt den Torrahmen-Actor fuer ein Tor (Side +1 = +X-Tor, -1 = -X-Tor,
+// um 180 Grad gedreht). NoCollision, CastShadow aus (nur Optik).
+static void CreateGoalFrameActor(UWorld* World, float Side, const BFArenaGeometry::FBFMesh& Frame, FLinearColor Col, float Rough)
 {
-	Out = FBFGoalNetMesh();
-	TArray<FVector> AllV;
-	TArray<FVector2D> AllVT;
-	TArray<FString> Lines;
-	Text.ParseIntoArray(Lines, TEXT("\n"), false);
-	for (const FString& RawLine : Lines)
+	if (!World || Frame.IsEmpty()) return;
+	TArray<FVector> Normals;
+	Normals.SetNumZeroed(Frame.Vertices.Num());
+	for (int32 i = 0; i + 2 < Frame.Indices.Num(); i += 3)
 	{
-		FString Line = RawLine.TrimStartAndEnd();
-		if (Line.IsEmpty() || Line.StartsWith(TEXT("#"))) continue;
-		TArray<FString> Tok;
-		Line.ParseIntoArrayWS(Tok, nullptr, true);
-		if (Tok.Num() < 2) continue;
-		if (Tok[0] == TEXT("v") && Tok.Num() >= 4)
-			AllV.Add(FVector(FCString::Atod(*Tok[1]), FCString::Atod(*Tok[2]), FCString::Atod(*Tok[3])));
-		else if (Tok[0] == TEXT("vt") && Tok.Num() >= 3)
-			AllVT.Add(FVector2D(FCString::Atod(*Tok[1]), FCString::Atod(*Tok[2])));
-		else if (Tok[0] == TEXT("f") && Tok.Num() >= 4)
-		{
-			// Generator schreibt "f a/a b/b c/c" (v-Index == vt-Index).
-			TArray<int32> Corner;
-			for (int32 i = 1; i < Tok.Num(); ++i)
-			{
-				const int32 Slash = Tok[i].Find(TEXT("/"), ESearchCase::IgnoreCase);
-				const FString Head = Slash >= 0 ? Tok[i].Left(Slash) : Tok[i];
-				const int32 Idx = FCString::Atoi(*Head) - 1;
-				if (Idx >= 0 && Idx < AllV.Num()) Corner.Add(Idx);
-			}
-			for (int32 i = 1; i + 1 < Corner.Num(); ++i)
-			{
-				Out.Indices.Add(Corner[0]);
-				Out.Indices.Add(Corner[i]);
-				Out.Indices.Add(Corner[i + 1]);
-			}
-		}
+		const FVector& A = Frame.Vertices[Frame.Indices[i]];
+		const FVector& B = Frame.Vertices[Frame.Indices[i + 1]];
+		const FVector& C = Frame.Vertices[Frame.Indices[i + 2]];
+		const FVector N = (B - A).Cross(C - A).GetSafeNormal();
+		Normals[Frame.Indices[i]] += N;
+		Normals[Frame.Indices[i + 1]] += N;
+		Normals[Frame.Indices[i + 2]] += N;
 	}
-	if (AllV.Num() == 0 || Out.Indices.Num() < 3) return false;
-	Out.Verts = AllV;
-	Out.UVs.SetNum(AllV.Num());
-	for (int32 i = 0; i < AllV.Num(); ++i)
-		Out.UVs[i] = i < AllVT.Num() ? AllVT[i] : FVector2D::ZeroVector;
-	// Flaechennormale je Vertex (Lit-Material; die Maske ist TwoSided).
-	Out.Normals.SetNumZeroed(AllV.Num());
-	for (int32 i = 0; i + 2 < Out.Indices.Num(); i += 3)
+	for (FVector& N : Normals) N = N.SizeSquared() > 0.f ? N.GetSafeNormal() : FVector(0, 0, 1);
+	TArray<FVector2D> UVs;
+	UVs.SetNum(Frame.Vertices.Num());
+	for (int32 i = 0; i < Frame.Vertices.Num(); ++i)
 	{
-		const FVector& A = Out.Verts[Out.Indices[i]];
-		const FVector& B = Out.Verts[Out.Indices[i + 1]];
-		const FVector& C = Out.Verts[Out.Indices[i + 2]];
-		const FVector N = (B - A).Cross(C - A);
-		Out.Normals[Out.Indices[i]] += N;
-		Out.Normals[Out.Indices[i + 1]] += N;
-		Out.Normals[Out.Indices[i + 2]] += N;
+		const FVector& P = Frame.Vertices[i];
+		const FVector& N = Normals[i];
+		UVs[i] = FMath::Abs(N.X) > 0.5f ? FVector2D(P.Y / 100.f, P.Z / 100.f) : FVector2D(P.X / 100.f, (P.Y + P.Z) / 175.f);
 	}
-	for (FVector& N : Out.Normals) N = N.SizeSquared() > 0.f ? N.GetSafeNormal() : FVector(0, 0, 1);
-	return true;
-}
-
-// Erzeugt den Tornetz-Actor fuer ein Tor (Side +1 = +X-Tor, -1 = -X-Tor,
-// um 180 Grad gedreht). Lokale Mesh-Koordinaten: Torlinienmitte am Boden,
-// +X ins Tor. NoCollision, CastShadow aus (nur Optik).
-static bool CreateGoalNetActor(UWorld* World, float Side, UMaterialInterface* NetMaterial)
-{
-	FString Text, Source;
-	FBFGoalNetMesh Net;
-	if (!LoadGoalNetObjText(Text, Source) || !ParseGoalNetObj(Text, Net))
+	TArray<int32> RenderIndices;
+	RenderIndices.Reserve(Frame.Indices.Num());
+	for (int32 i = 0; i + 2 < Frame.Indices.Num(); i += 3)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("G3: Tornetz-OBJ nicht ladbar/ungueltig"));
-		return false;
+		RenderIndices.Add(Frame.Indices[i]);
+		RenderIndices.Add(Frame.Indices[i + 2]);
+		RenderIndices.Add(Frame.Indices[i + 1]);
 	}
-	const FString Name = Side > 0.f ? TEXT("BFArenaGoalNetMeshP") : TEXT("BFArenaGoalNetMeshM");
+	const FString Name = Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM");
 	FActorSpawnParameters SP;
 	SP.Name = FName(*Name);
 	AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SP);
-	if (!Actor) return false;
+	if (!Actor) return;
 	UProceduralMeshComponent* PMC = NewObject<UProceduralMeshComponent>(Actor, *Name);
 	Actor->SetRootComponent(PMC);
 	Actor->AddOwnedComponent(PMC);
@@ -396,13 +387,12 @@ static bool CreateGoalNetActor(UWorld* World, float Side, UMaterialInterface* Ne
 	PMC->SetMobility(EComponentMobility::Movable);
 	PMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PMC->CastShadow = false;
-	PMC->CreateMeshSection(0, Net.Verts, Net.Indices, Net.Normals, Net.UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
-	if (NetMaterial) PMC->SetMaterial(0, NetMaterial);
+	PMC->CreateMeshSection(0, Frame.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	// UV = Welt/100 uu -> UVTiling 100/175 ergibt ~175 uu pro Metallkachel.
+	PMC->SetMaterial(0, Paint(World, Col, Rough, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f)));
 	const FVector Loc(Side * FieldHalfLength, 0.f, 0.f);
 	const FRotator Rot(0.f, Side > 0.f ? 0.f : 180.f, 0.f);
 	Actor->SetActorLocationAndRotation(Loc, Rot);
-	UE_LOG(LogTemp, Log, TEXT("G3: Tornetz %s geladen aus %s: %d Dreiecke, %d Punkte"), *Name, *Source, Net.Indices.Num() / 3, Net.Verts.Num());
-	return true;
 }
 
 // P9: eine Rampenflaeche (FloorWallRamps bzw. WallCeilingRamps aus
@@ -477,7 +467,6 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	const FLinearColor WhiteCol(0.95f, 0.95f, 0.95f);
 	const FLinearColor GoldCol(1.8f, 1.3f, 0.28f);       // HDR: leuchtende Goldkante
 	const FLinearColor FrameCol(1.75f, 1.80f, 1.88f);     // heller Stahl-Torrahmen (G2)
-	const FLinearColor NetCol(0.16f, 0.18f, 0.22f);
 	const FLinearColor SkyCol(0.20f, 2.05f, 2.70f);       // HDR-Tuerkis: niedriger Rotanteil haelt die Farbe nach dem Tonemapping saettigt
 
 	// --- Boden: Rasen mit Mahdstreifen (zwei Gruentoeone) ---
@@ -601,24 +590,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), -(GoalHalfWidth + 25), GoalHeight * 0.5f), FVector(GoalDepth, 50, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
 		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), GoalHalfWidth + 25, GoalHeight * 0.5f), FVector(GoalDepth, 50, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
 		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), 0, GoalHeight + 25), FVector(GoalDepth, GoalHalfWidth * 2, 50), GoalCol, 0.f, 0.f, 0.f, 0.5f);
-		// Heller Torrahmen
-		Box(World, FVector(Side * (FieldHalfLength + 10), -GoalHalfWidth, GoalHeight * 0.5f), FVector(60, 60, GoalHeight), FrameCol, 0.f, 0.f, 0.f, 0.3f, nullptr, EBFArenaSurface::Metal);
-		Box(World, FVector(Side * (FieldHalfLength + 10), GoalHalfWidth, GoalHeight * 0.5f), FVector(60, 60, GoalHeight), FrameCol, 0.f, 0.f, 0.f, 0.3f, nullptr, EBFArenaSurface::Metal);
-		Box(World, FVector(Side * (FieldHalfLength + 10), 0, GoalHeight + 30), FVector(60, GoalHalfWidth * 2 + 60, 60), FrameCol, 0.f, 0.f, 0.f, 0.3f, nullptr, EBFArenaSurface::Metal);
-		// G3: feines Tornetz (bf_goal_net.obj aus tools/art/gen_goal_net.py,
-		// Masken-Material M_BFNet) - der Actor entsteht weiter unten nach dem
-		// Aufraeumen (BFArenaGoalNetMesh*). Nur falls das Material fehlt,
-		// bleiben die alten Balken-Netzlinien als Fallback.
-		if (!GetNetParentMaterial())
-		{
-			float Nx = Side * (FieldHalfLength + GoalDepth - 15.f);
-			for (float Ny = -GoalHalfWidth + 180.f; Ny < GoalHalfWidth; Ny += 180.f)
-				Box(World, FVector(Nx, Ny, GoalHeight * 0.5f), FVector(12, 12, GoalHeight), NetCol, 0.f, 0.f, 0.f, 0.7f);
-			for (float Nz = 160.f; Nz < GoalHeight; Nz += 160.f)
-				Box(World, FVector(Nx, 0, Nz), FVector(12, GoalHalfWidth * 2, 12), NetCol, 0.f, 0.f, 0.f, 0.7f);
-			for (float Tx = Side * (FieldHalfLength + 220.f); Tx < Side * (FieldHalfLength + GoalDepth - 100.f); Tx += Side * 220.f)
-				Box(World, FVector(Tx, 0, GoalHeight - 15.f), FVector(12, GoalHalfWidth * 2, 12), NetCol, 0.f, 0.f, 0.f, 0.7f);
-		}
+		// G3: Torrahmen (abgerundet) - die Rahmen-Actoren entstehen weiter unten
+		// nach dem Aufraeumen (BFArenaGoalFrameMesh*). Kein Netz mehr: das
+		// Masken-Netz flackerte stark und wurde nach Nutzerfeedback entfernt,
+		// ebenso die alten Balken-Netzlinien.
 	}
 
 	// --- Himmel + offenes Dach aus hellen Traegern (Licht + Himmel sichtbar) ---
@@ -837,27 +812,18 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			if (It->GetName().StartsWith(TEXT("BFArenaRampMesh")) || It->GetName().StartsWith(TEXT("BFArenaCeilRampMesh"))
-				|| It->GetName().StartsWith(TEXT("BFArenaGoalCapMesh")) || It->GetName().StartsWith(TEXT("BFArenaGoalNetMesh"))) OldRamps.Add(*It);
+				|| It->GetName().StartsWith(TEXT("BFArenaGoalCapMesh")) || It->GetName().StartsWith(TEXT("BFArenaGoalFrameMesh"))) OldRamps.Add(*It);
 		}
 		for (AActor* Old : OldRamps) Old->Destroy();
 
-		// G3: Tornetz-Actoren je Tor, erst nach dem Aufraeumen (kein Namens-
-		// konflikt bei mehrfachem Build()). Fallback-Balkennetz siehe Tor-Schleife.
-		if (UMaterialInterface* NetParent = GetNetParentMaterial())
+		// G3: abgerundeter Torrahmen je Tor, erst nach dem Aufraeumen (kein
+		// Namenskonflikt bei mehrfachem Build()). Band in der Torlinien-Ebene,
+		// Tiefe 60 wie die frueheren Balken (Feldseite lokal X=-20..+40).
 		{
+			BFArenaGeometry::FBFMesh FrameMesh;
+			BuildGoalFrameMesh(FrameMesh, -20.f, 40.f);
 			for (float Side : {-1.f, 1.f})
-			{
-				if (UMaterialInstanceDynamic* NetMID = UMaterialInstanceDynamic::Create(NetParent, World))
-				{
-					NetMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.80f, 0.82f, 0.85f));
-					NetMID->SetScalarParameterValue(TEXT("Tiles"), 4.0f);
-					CreateGoalNetActor(World, Side, NetMID);
-				}
-			}
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("G3: Tornetz-Material M_BFNet fehlt - Balkennetz-Fallback aktiv"));
+				CreateGoalFrameActor(World, Side, FrameMesh, FrameCol, 0.3f);
 		}
 
 		const BFArenaGeometry::FBFMeshSet Geom = BFArenaGeometry::Build();
