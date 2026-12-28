@@ -739,9 +739,13 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	Box(World, FVector(-(FieldHalfLength - Inset), 0, 7.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	Box(World, FVector(FieldHalfLength - Inset, 0, 7.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	// Mittelkreis: weisser Ring (Aussenscheibe + innere Gruenscheibe)
-	Cylinder(World, FVector(0, 0, 3.f), 1230.f, 3.f, WhiteCol, 0.f, 0.6f);
-	Cylinder(World, FVector(0, 0, 4.f), 1170.f, 4.f, GrassStripe, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
-	Cylinder(World, FVector(0, 0, 4.f), 90.f, 4.f, WhiteCol, 0.f, 0.6f);
+	// G3: gestaffelt anheben (Flacker-Fix Video 2): der weisse Ring lag mit
+	// Oberkante 4,5 nur 0,5 uu ueber dem Mahdstreifen (4,0), der Mittelpunkt
+	// (6,0) exakt deckungsgleich mit der inneren Gruenscheibe (6,0) -> Z-Fight.
+	// Jetzt: Ring 4..7, innere Gruenscheibe 6..10, Mittelpunkt 9..13 (Abstand 3).
+	Cylinder(World, FVector(0, 0, 5.5f), 1230.f, 3.f, WhiteCol, 0.f, 0.6f);
+	Cylinder(World, FVector(0, 0, 8.f), 1170.f, 4.f, GrassStripe, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
+	Cylinder(World, FVector(0, 0, 11.f), 90.f, 4.f, WhiteCol, 0.f, 0.6f);
 	// Torraum-Linien (je Seite: Querlinie + zwei Seitenlinien)
 	for (float Side : {-1.f, 1.f})
 	{

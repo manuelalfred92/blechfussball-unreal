@@ -4,6 +4,13 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 10 28.12.2026 - Video 2: Flackern ist der Mittelkreis (Z-Fight), Video-Analysewerkzeuge
+
+- **Analyse Video 2** (3836x2152, 308 Frames, 30 fps): Frames ueber Blender-VSE exportiert (960 breit + 3 Full-Res-Frames), Frame-Diff, Zeilen- und Blockprofil. Hotspot nur im Band y_top 1086..1119 ueber die Breite des Mittelkreises. Ursache: Mittelkreis-Aufbau - die weisse Aussenscheibe (Radius 1230) hatte Oberkante 4,5, nur 0,5 uu ueber dem Mahdstreifen (Oberkante 4,0); der weisse Mittelpunkt (Oberkante 6,0) war exakt deckungsgleich mit der inneren Gruenscheibe (Oberkante 6,0) -> Z-Fight beim flachen Blick ueber das Feld.
+- **Fix `BFArena.cpp`:** Mittelkreis gestaffelt angehoben - weisser Ring 4..7 (Zentrum 5,5, Hoehe 3), innere Gruenscheibe 6..10 (Zentrum 8, Hoehe 4), Mittelpunkt 9..13 (Zentrum 11, Hoehe 4); Abstaende 3,0/3,0. Optik von oben unveraendert. (Hinweis: Der erste Flacker-Fix aus Nachtrag 9 - Linien ueber der Team-Flaeche - blieb bestehen.)
+- **Werkzeuge fuer Video-Analyse:** Blender VSE zum Frame-Export (`sequence_editor.strips.new_movie` -> PNG-Sequenz), numpy fuer Frame-Diffs/Flacker-Heatmaps (hier genutzt); Standardwerkzeuge waeren ffmpeg/ffprobe (nicht installiert; `tblend`, `framemd5`, Kontaktboegen); Kontaktbogen hier ueber PowerShell/System.Drawing.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 147,66), Bilder `G3_after_kickoff.png`, `G3_after_drive.png` neu. Checks siehe unten.
+
 ## Nachtrag 9 28.12.2026 - Nutzerfeedback: Flackern im Video (weisse Linien auf Team-Flaeche), LED-Band im Torrahmen
 
 Nutzerfeedback: „siehst du das flackern? [Video] Und setze ein LED Band in den jeweiligen Torrahmen mit der jeweiligen Farbe".
@@ -122,6 +129,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 7 (kurze/glasige Strahlen, Einsammeln = Leuchten aus) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 8 (P12l Pad-Pickup bei 100 Boost) erneut geprueft:** `physiktest.ps1` **78/78** (PadPickup-Wache: 100 Boost -> 0 Ereignisse, Pad aktiv; 33 Boost -> Pickup); `assetgate.ps1` OK; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 9 (Linien-Flackern behoben, LED-Band im Torrahmen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 10 (Mittelkreis-Flackern behoben) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 
