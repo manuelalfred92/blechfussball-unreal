@@ -53,7 +53,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 ## Eigene Erzeugnisse
 - Platzhalter-Meshes: `tools/art/gen_assets.py` (Auto v1, Ball), `gen_car_v2.py` (Karosserie v2), `gen_goal_net.py` (Tornetz), `gen_stadium.py` (Tribüne, Lichtmast, Bande).
 - G3 (28.12.2026): Abgerundeter Torrahmen und abgerundeter Torraum innen (ProceduralMesh `BuildGoalFrameMesh`/`BuildGoalInteriorMesh` in `BFArena.cpp`) sowie Flutlicht-Bänke (Engine-Boxen) – eigene Erzeugnisse, keine Fremddateien. Ein erster Tornetz-Versuch (Masken-Mesh + `M_BFNet`) wurde nach Nutzerfeedback (Flackern) wieder entfernt.
-- G3-Nachtrag 12 (28.12.2026): Feldtexturen `T_FieldMask`/`T_FieldStripe` (`tools/art/gen_field_mask.ps1`, eigene erzeugte Texturen) und Bodenmaterial `M_BFField` (`tools/ue/import_g3_field.py`) – alle Bodenmarkierungen und Mähstreifen als Textur auf der Bodenplatte, keine Fremddateien.
+- G3-Nachtrag 12 (28.12.2026): Feldtexturen `T_FieldMask`/`T_FieldStripe` (`tools/art/gen_field_mask.ps1`, eigene erzeugte Texturen) und Bodenmaterial `M_BFField` (`tools/ue/import_g3_field.py`) – alle Bodenmarkierungen und Mähstreifen als Textur auf der Bodenplatte, keine Fremddateien. Nachtrag 28.12.2026: `T_FieldLed` (eigene erzeugte LED-Maske für die Feldlinien) ergänzt, `T_FieldMask` enthält nur noch die Torraum-Flächen.
 - Übriger Code und alle übrigen Assets: eigenes Projekt.
 
 ## Unreal Engine

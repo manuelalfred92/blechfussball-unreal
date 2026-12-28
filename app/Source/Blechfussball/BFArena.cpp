@@ -26,6 +26,8 @@
 
 using namespace BFConfig;
 
+static float G_BFPadBoost = 1.0f; // L2: wird in ApplyLighting aus dem Preset gesetzt
+
 // G1b: Oberflaechen fuer M_BFBase (CC0-PBR: Color/Normal/Rough) und
 // M_ArenaGlass (transparente Waende). Plain = Master-Defaults
 // (T_White / T_FlatNormal / T_White), Roughness wie uebergeben.
@@ -574,10 +576,10 @@ static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaG
 // Erzeugt einen Tor-Prozeduralmesh-Actor (Side +1 = +X-Tor, -1 = -X-Tor, um
 // 180 Grad gedreht): Normale/UV/Render-Windung wie CreateArenaRampMesh,
 // NoCollision, CastShadow aus (nur Optik). Material via Paint().
-static void SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, const BFArenaGeometry::FBFMesh& Mesh,
+static AActor* SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, const BFArenaGeometry::FBFMesh& Mesh,
 	FLinearColor Col, float Rough, EBFArenaSurface Surface, const FVector2D& Tiling, float GlassOpacity = -1.f)
 {
-	if (!World || Mesh.IsEmpty()) return;
+	if (!World || Mesh.IsEmpty()) return nullptr;
 	TArray<FVector> Normals;
 	Normals.SetNumZeroed(Mesh.Vertices.Num());
 	for (int32 i = 0; i + 2 < Mesh.Indices.Num(); i += 3)
@@ -610,7 +612,7 @@ static void SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, co
 	FActorSpawnParameters SP;
 	SP.Name = FName(*Name);
 	AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SP);
-	if (!Actor) return;
+	if (!Actor) return nullptr;
 	UProceduralMeshComponent* PMC = NewObject<UProceduralMeshComponent>(Actor, *Name);
 	Actor->SetRootComponent(PMC);
 	Actor->AddOwnedComponent(PMC);
@@ -629,6 +631,7 @@ static void SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, co
 	const FVector Loc(Side * FieldHalfLength, 0.f, 0.f);
 	const FRotator Rot(0.f, Side > 0.f ? 0.f : 180.f, 0.f);
 	Actor->SetActorLocationAndRotation(Loc, Rot);
+	return Actor;
 }
 
 // P9: eine Rampenflaeche (FloorWallRamps bzw. WallCeilingRamps aus
@@ -712,6 +715,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	const float FloorY = FieldHalfWidth * 2 + 400.f;
 	if (AActor* FloorActor = Box(World, FVector(0, 0, -25), FVector(FloorX, FloorY, 50), GrassBase, 0.f, 0.f, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass))
 	{
+		FloorActor->Tags.Add(TEXT("BFNightField"));
 		if (UMaterialInterface* FieldParent = GetFieldParentMaterial())
 		{
 			if (UStaticMeshComponent* FMC = FloorActor->FindComponentByClass<UStaticMeshComponent>())
@@ -1099,8 +1103,11 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 					Side, FrameMesh, FrameTint, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
 				// G3: LED-Band im Torrahmen (teamfarben leuchtend: Orange +X, Blau -X)
 				const FLinearColor FrameLedCol = Side > 0.f ? FLinearColor(1.80f, 0.50f, 0.02f) : FLinearColor(0.10f, 0.40f, 2.00f);
-				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshLedP") : TEXT("BFArenaGoalFrameMeshLedM"),
-					Side, FrameLedMesh, FrameLedCol, 0.3f, EBFArenaSurface::Glow, FVector2D(1.f, 1.f));
+				if (AActor* GoalLedActor = SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshLedP") : TEXT("BFArenaGoalFrameMeshLedM"),
+					Side, FrameLedMesh, FrameLedCol, 0.3f, EBFArenaSurface::Glow, FVector2D(1.f, 1.f)))
+				{
+					GoalLedActor->Tags.Add(TEXT("BFNightGoalLed"));
+				}
 				// G3: Torraum - Seiten/Dach durchsichtig (Glas wie die Arenawaende),
 				// Rueckwand abgerundet in Teamfarbe.
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorGlassP") : TEXT("BFArenaGoalInteriorGlassM"),
@@ -1256,6 +1263,9 @@ const FBFLightPreset& BFArena::GetLightPreset(bool bNight)
 		Night.FogDensity = 0.0025f;
 		Night.FogInscatter = FLinearColor(0.02f, 0.035f, 0.07f);
 		Night.FogDirectional = FLinearColor(0.10f, 0.14f, 0.28f);
+		Night.LedIntensity = 14.0f;
+		Night.PadBoost = 2.4f;
+		Night.GoalLedBoost = 2.5f;
 	}
 	return bNight ? Night : Day;
 }
@@ -1264,6 +1274,7 @@ void BFArena::ApplyLighting(UWorld* World, bool bNight)
 {
 	if (!World) return;
 	const FBFLightPreset& P = GetLightPreset(bNight);
+	G_BFPadBoost = P.PadBoost;
 	int32 Count = 0;
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
@@ -1326,6 +1337,27 @@ void BFArena::ApplyLighting(UWorld* World, bool bNight)
 			}
 			++Count;
 		}
+		else if (A->ActorHasTag(TEXT("BFNightField")))
+		{
+			if (UStaticMeshComponent* M = A->FindComponentByClass<UStaticMeshComponent>())
+			{
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(M->GetMaterial(0)))
+					MID->SetScalarParameterValue(TEXT("LedIntensity"), P.LedIntensity);
+			}
+			++Count;
+		}
+		else if (A->ActorHasTag(TEXT("BFNightGoalLed")))
+		{
+			if (UProceduralMeshComponent* PMC = A->FindComponentByClass<UProceduralMeshComponent>())
+			{
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(PMC->GetMaterial(0)))
+				{
+					const FLinearColor Base = A->GetActorLocation().X > 0.f ? FLinearColor(1.80f, 0.50f, 0.02f) : FLinearColor(0.10f, 0.40f, 2.00f);
+					MID->SetVectorParameterValue(TEXT("Color"), Base * P.GoalLedBoost);
+				}
+			}
+			++Count;
+		}
 	}
 	UE_LOG(LogTemp, Log, TEXT("G4-Nacht: Lichtpreset %s (%d Actors)"), bNight ? TEXT("NACHT") : TEXT("TAG"), Count);
 }
@@ -1339,8 +1371,8 @@ void BFArena::SetPadVisible(FBFPadVisual& Pad, bool Visible)
 	Pad.bGlowing = Visible;
 	if (Visible)
 	{
-		if (Pad.PadMat) Pad.PadMat->SetVectorParameterValue(TEXT("Color"), Pad.BaseColor);
-		if (Pad.RingMat) Pad.RingMat->SetVectorParameterValue(TEXT("Color"), Pad.RingColor);
+		if (Pad.PadMat) Pad.PadMat->SetVectorParameterValue(TEXT("Color"), Pad.BaseColor * G_BFPadBoost);
+		if (Pad.RingMat) Pad.RingMat->SetVectorParameterValue(TEXT("Color"), Pad.RingColor * G_BFPadBoost);
 	}
 	else
 	{
@@ -1356,9 +1388,10 @@ void BFArena::PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds)
 	{
 		if (!P.Actor || !P.bGlowing) continue; // dunkle Pads nicht mitpulsieren
 		float Pulse = 0.9f + 0.1f * FMath::Sin(TimeSeconds * 2.5f + P.Phase);
-		if (P.PadMat) P.PadMat->SetVectorParameterValue(TEXT("Color"), P.BaseColor * (0.85f + 0.3f * Pulse));
-		if (P.RingMat) P.RingMat->SetVectorParameterValue(TEXT("Color"), P.RingColor * (0.9f + 0.2f * FMath::Sin(TimeSeconds * 3.0f + P.Phase)));
+		const float Boost = G_BFPadBoost;
+		if (P.PadMat) P.PadMat->SetVectorParameterValue(TEXT("Color"), P.BaseColor * ((0.85f + 0.3f * Pulse) * Boost));
+		if (P.RingMat) P.RingMat->SetVectorParameterValue(TEXT("Color"), P.RingColor * ((0.9f + 0.2f * FMath::Sin(TimeSeconds * 3.0f + P.Phase)) * Boost));
 		// G3: Gluehsaeulen atmen mit (Intensitaet ca. 1,2..1,8)
-		if (P.GlowMat) P.GlowMat->SetScalarParameterValue(TEXT("Intensity"), 1.3f * (0.85f + 0.3f * Pulse));
+		if (P.GlowMat) P.GlowMat->SetScalarParameterValue(TEXT("Intensity"), 1.3f * Boost * (0.85f + 0.3f * Pulse));
 	}
 }

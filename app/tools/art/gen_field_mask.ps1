@@ -1,6 +1,8 @@
 # G3-Nachtrag 12: Feldmaske fuer das Bodenmaterial M_BFField erzeugen.
-# T_FieldMask.png (RGBA, sRGB): RGB = Zielfarbe (Weiss / Team-Blau / Team-Orange),
-#   A = Deckung. T_FieldStripe.png (Graustufen): helle Mähstreifen (1.0) = Aufhellung.
+# T_FieldMask.png (RGBA, sRGB): nur die beiden Torraum-Fuellungen (blau links, orange rechts),
+#   A = Deckung. T_FieldLed.png (RGBA, sRGB): RGB = LED-Farbe, A = 255 auf den Linien, sonst 0
+#   (eingelassene LED-Streifen in Teamfarben). T_FieldStripe.png (Graustufen):
+#   helle Mähstreifen (1.0) = Aufhellung.
 # Rechteck = Feld + 256 uu Saum: X -6144..6144, Y -4966.4..4966.4; 3 uu/px
 # (4096 x 3311). Ausserhalb des Feldes transparent (Saum). Quelle der Masse:
 # BFConfig (FieldHalfLength 5888, FieldHalfWidth 4710.4, GoalHalfWidth 1026.66825,
@@ -48,48 +50,64 @@ $zoneY = $GHW + 300.0
 FillRect $gm $blue (-$FHL) (-($FHL - 1000.0)) (-$zoneY) $zoneY
 FillRect $gm $orange ($FHL - 1000.0) $FHL (-$zoneY) $zoneY
 
-# 2) Weisse Linien (60 breit)
+$mask.Save((Join-Path $outDir 'T_FieldMask.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$gm.Dispose(); $mask.Dispose()
+
+# 2) LED-Linien: eingelassene LED-Streifen in Teamfarben (links/-X blau, rechts/+X orange).
+#    RGB = LED-Farbe, A = 255 auf den Linien, sonst 0 (transparent).
+$ledBlue = MakeBrush 25 50 255 255
+$ledOrange = MakeBrush 255 56 10 255
+
+$led = New-Object System.Drawing.Bitmap($W, $H, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$gl = [System.Drawing.Graphics]::FromImage($led)
+$gl.Clear([System.Drawing.Color]::FromArgb(0, 0, 0, 0))
+$gl.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+
 $lineInsetY = $FHW - $Inset   # 4550.4
-# Mittellinie
-FillRect $gm $white -30 30 (-$FHW) $FHW
-# Rand-Stirnlinien (X = +-(FieldHalfLength - Inset) = +-5728)
-FillRect $gm $white (-($FHL - $Inset) - 30) (-($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
-FillRect $gm $white (($FHL - $Inset) - 30) (($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
+# Mittellinie (60 breit)
+FillRect $gl $ledBlue (-30) 0 (-$FHW) $FHW
+FillRect $gl $ledOrange 0 30 (-$FHW) $FHW
+# Rand-Stirnlinien (X = +-(FieldHalfLength - Inset) = +-5728, Y = +-(FieldHalfWidth - Inset))
+FillRect $gl $ledBlue (-($FHL - $Inset) - 30) (-($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
+FillRect $gl $ledOrange (($FHL - $Inset) - 30) (($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
 # Torraum-Querlinien (X = +-(FieldHalfLength - 1000) = +-4888)
 $xq = $FHL - 1000.0
-FillRect $gm $white ($xq - 30) ($xq + 30) (-$zoneY) $zoneY
-FillRect $gm $white (-$xq - 30) (-$xq + 30) (-$zoneY) $zoneY
+FillRect $gl $ledBlue (-$xq - 30) (-$xq + 30) (-$zoneY) $zoneY
+FillRect $gl $ledOrange ($xq - 30) ($xq + 30) (-$zoneY) $zoneY
 # Torraum-Seitenlinien (X 4888..5888, Y = +-(GoalHalfWidth + 300))
 foreach ($s in @(-1.0, 1.0)) {
+    $brush = if ($s -lt 0) { $ledBlue } else { $ledOrange }
     $xa = $s * ($FHL - 1000.0); $xb = $s * $FHL
-    FillRect $gm $white $xa $xb ($zoneY - 30) ($zoneY + 30)
-    FillRect $gm $white $xa $xb (-($zoneY + 30)) (-($zoneY - 30))
+    FillRect $gl $brush $xa $xb ($zoneY - 30) ($zoneY + 30)
+    FillRect $gl $brush $xa $xb (-($zoneY + 30)) (-($zoneY - 30))
 }
 # Torlinie am Tormund (X = +-5888, Y +-(GoalHalfWidth - 10))
 foreach ($s in @(-1.0, 1.0)) {
+    $brush = if ($s -lt 0) { $ledBlue } else { $ledOrange }
     $x = $s * $FHL
-    FillRect $gm $white ($x - 30) ($x + 30) (-($GHW - 10)) ($GHW - 10)
+    FillRect $gl $brush ($x - 30) ($x + 30) (-($GHW - 10)) ($GHW - 10)
 }
-
-# 3) Team-Seitenlinien (Y = +-(FieldHalfWidth - Inset) +-30, X -5728..0 blau / 0..5728 orange)
+# Team-Seitenlinien (Y = +-(FieldHalfWidth - Inset) +-30, X -5728..0 blau / 0..5728 orange)
 foreach ($sy in @(-1.0, 1.0)) {
     $y = $sy * $lineInsetY
-    FillRect $gm $blue (-($FHL - $Inset)) 0 ($y - 30) ($y + 30)
-    FillRect $gm $orange 0 ($FHL - $Inset) ($y - 30) ($y + 30)
+    FillRect $gl $ledBlue (-($FHL - $Inset)) 0 ($y - 30) ($y + 30)
+    FillRect $gl $ledOrange 0 ($FHL - $Inset) ($y - 30) ($y + 30)
 }
-
-# 4) Mittelkreis: weisser Ring 1170..1230 und Mittelpunkt r 90 (Flaeche innen bleibt Rasen)
+# Mittelkreis: Ring (Radius 1200, Breite 60) und Mittelpunkt r 90
 $cx = ($HalfX) / $PPU          # 2048
 $cy = ($HalfY) / $PPU          # 1655.4667
-$ringPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 250, 250, 250), [single](60.0 / $PPU))
-$ringPen.Alignment = [System.Drawing.Drawing2D.PenAlignment]::Center
 $ringR = 1200.0 / $PPU         # 400 px; Pen 20 px -> 1170..1230 uu
-$gm.DrawEllipse($ringPen, [single]($cx - $ringR), [single]($cy - $ringR), [single](2.0 * $ringR), [single](2.0 * $ringR))
-$dotR = 90.0 / $PPU            # 30 px
-$gm.FillEllipse($white, [single]($cx - $dotR), [single]($cy - $dotR), [single](2.0 * $dotR), [single](2.0 * $dotR))
+$ledBluePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 25, 50, 255), [single](60.0 / $PPU))
+$ledBluePen.Alignment = [System.Drawing.Drawing2D.PenAlignment]::Center
+$ledOrangePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 255, 56, 10), [single](60.0 / $PPU))
+$ledOrangePen.Alignment = [System.Drawing.Drawing2D.PenAlignment]::Center
+$gl.DrawArc($ledBluePen, [single]($cx - $ringR), [single]($cy - $ringR), [single](2.0 * $ringR), [single](2.0 * $ringR), 90, 180)
+$gl.DrawArc($ledOrangePen, [single]($cx - $ringR), [single]($cy - $ringR), [single](2.0 * $ringR), [single](2.0 * $ringR), 270, 180)
+$gl.FillPie($ledBlue, [single]($cx - 30), [single]($cy - 30), 60, 60, 90, 180)
+$gl.FillPie($ledOrange, [single]($cx - 30), [single]($cy - 30), 60, 60, 270, 180)
 
-$mask.Save((Join-Path $outDir 'T_FieldMask.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-$gm.Dispose(); $mask.Dispose(); $ringPen.Dispose()
+$led.Save((Join-Path $outDir 'T_FieldLed.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+$ledBluePen.Dispose(); $ledOrangePen.Dispose(); $gl.Dispose(); $led.Dispose()
 
 # 5) Mähstreifen (helle Streifen i = 0,2,4,6,8; Breite 1177.6 = 1024*1.15; ab -5888)
 $stripe = New-Object System.Drawing.Bitmap($W, $H, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
@@ -107,5 +125,6 @@ $stripe.Save((Join-Path $outDir 'T_FieldStripe.png'), [System.Drawing.Imaging.Im
 $gs.Dispose(); $stripe.Dispose()
 
 $f1 = Get-Item (Join-Path $outDir 'T_FieldMask.png')
-$f2 = Get-Item (Join-Path $outDir 'T_FieldStripe.png')
-Write-Host ("FELDMASKE OK: {0} ({1} Bytes), {2} ({3} Bytes), {4}x{5} px, {6} uu/px" -f $f1.Name, $f1.Length, $f2.Name, $f2.Length, $W, $H, $PPU)
+$f2 = Get-Item (Join-Path $outDir 'T_FieldLed.png')
+$f3 = Get-Item (Join-Path $outDir 'T_FieldStripe.png')
+Write-Host ("FELDMASKE OK: {0} ({1} Bytes), {2} ({3} Bytes), {4} ({5} Bytes), {6}x{7} px, {8} uu/px" -f $f1.Name, $f1.Length, $f2.Name, $f2.Length, $f3.Name, $f3.Length, $W, $H, $PPU)

@@ -5,14 +5,16 @@ Headless-Aufruf (UE 5.9):
 
 Quellen (eigene erzeugte Texturen, tools/art/gen_field_mask.ps1):
   tools/art/out/g3/T_FieldMask.png   RGBA sRGB (RGB = Zielfarbe, A = Deckung)
+  tools/art/out/g3/T_FieldLed.png    RGBA sRGB (RGB = LED-Farbe, A = LED-Maske)
   tools/art/out/g3/T_FieldStripe.png Graustufen (helle Mähstreifen)
 
 M_BFField: wie M_BFBase (Color * Tex.RGB, NormalTex, Roughness, Specular,
 UVTiling) plus Feldmaske in Weltkoordinaten:
   UV2 = (WorldXY - FieldOrigin.xy) * FieldScale.xy
-  BaseColor = lerp(Gras * (1 + StripeBoost * FieldStripe.R), FieldMask.RGB, FieldMask.A)
+  BaseColor = lerp(lerp(Gras*(1+StripeBoost*FieldStripe.R), FieldMask.RGB, FieldMask.A), LedMask.RGB, LedMask.A)
+  Emissive = LedMask.RGB * LedMask.A * LedIntensity
 Parameter: Color, Roughness, Specular, UVTiling, Tex, NormalTex, FieldMask,
-  FieldStripe, FieldOrigin, FieldScale, StripeBoost.
+  FieldStripe, LedMask, LedIntensity, FieldOrigin, FieldScale, StripeBoost.
 Fehler -> Exception + Exitcode != 0.
 """
 import os
@@ -25,6 +27,7 @@ MAT_DEST = "/Game/Arena/Materials"
 
 TEXTURES = [
     ("T_FieldMask", "g3/T_FieldMask.png", "Mask"),
+    ("T_FieldLed", "g3/T_FieldLed.png", "Mask"),
     ("T_FieldStripe", "g3/T_FieldStripe.png", "Stripe"),
 ]
 
@@ -206,6 +209,16 @@ def create_field_material():
         field_stripe.set_editor_property("Texture", unreal.load_asset(f"{TEX_DEST}/T_FieldStripe"))
     mel.connect_material_expressions(uv2, "", field_stripe, "Coordinates")
 
+    led_mask = expr(unreal.MaterialExpressionTextureSampleParameter2D, -1650, 700)
+    led_mask.set_editor_property("ParameterName", "LedMask")
+    if unreal.load_asset(f"{TEX_DEST}/T_FieldLed") is not None:
+        led_mask.set_editor_property("Texture", unreal.load_asset(f"{TEX_DEST}/T_FieldLed"))
+    mel.connect_material_expressions(uv2, "", led_mask, "Coordinates")
+
+    led_intensity = expr(unreal.MaterialExpressionScalarParameter, -1450, 850)
+    led_intensity.set_editor_property("ParameterName", "LedIntensity")
+    led_intensity.set_editor_property("DefaultValue", 3.0)
+
     stripe_boost = expr(unreal.MaterialExpressionScalarParameter, -1450, 650)
     stripe_boost.set_editor_property("ParameterName", "StripeBoost")
     stripe_boost.set_editor_property("DefaultValue", 0.17)
@@ -226,12 +239,25 @@ def create_field_material():
     mel.connect_material_expressions(mul_col, "", gras_stripe, "A")
     mel.connect_material_expressions(stripe_add, "", gras_stripe, "B")
 
-    # BaseColor = lerp(Gras+Streifen, FieldMask.RGB, FieldMask.A)
-    lerp = expr(unreal.MaterialExpressionLinearInterpolate, -450, -100)
-    mel.connect_material_expressions(gras_stripe, "", lerp, "A")
-    mel.connect_material_expressions(field_mask, "RGB", lerp, "B")
-    mel.connect_material_expressions(field_mask, "A", lerp, "Alpha")
-    mel.connect_material_property(lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    # BaseColor = lerp(lerp(Gras+Streifen, FieldMask.RGB, FieldMask.A), LedMask.RGB, LedMask.A)
+    lerp_fill = expr(unreal.MaterialExpressionLinearInterpolate, -650, -100)
+    mel.connect_material_expressions(gras_stripe, "", lerp_fill, "A")
+    mel.connect_material_expressions(field_mask, "RGB", lerp_fill, "B")
+    mel.connect_material_expressions(field_mask, "A", lerp_fill, "Alpha")
+    lerp_led = expr(unreal.MaterialExpressionLinearInterpolate, -400, -100)
+    mel.connect_material_expressions(lerp_fill, "", lerp_led, "A")
+    mel.connect_material_expressions(led_mask, "RGB", lerp_led, "B")
+    mel.connect_material_expressions(led_mask, "A", lerp_led, "Alpha")
+    mel.connect_material_property(lerp_led, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    # Emissive = LedMask.RGB * LedMask.A * LedIntensity
+    led_rgb_a = expr(unreal.MaterialExpressionMultiply, -900, 700)
+    mel.connect_material_expressions(led_mask, "RGB", led_rgb_a, "A")
+    mel.connect_material_expressions(led_mask, "A", led_rgb_a, "B")
+    led_emis = expr(unreal.MaterialExpressionMultiply, -650, 750)
+    mel.connect_material_expressions(led_rgb_a, "", led_emis, "A")
+    mel.connect_material_expressions(led_intensity, "", led_emis, "B")
+    mel.connect_material_property(led_emis, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
     mel.connect_material_property(normal_tex, "RGB", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
@@ -259,7 +285,7 @@ def main():
         unreal.log(f"G3: OK {pkg} ({os.path.getsize(disk)} Bytes)")
     if unreal.load_asset(f"{MAT_DEST}/M_BFField") is None:
         raise RuntimeError("G3: Material nach dem Speichern nicht ladbar: M_BFField")
-    unreal.log(f"G3: OK M_BFField + Feldtexturen ({len(imported)}/2)")
+    unreal.log(f"G3: OK M_BFField + Feldtexturen ({len(imported)}/3)")
     unreal.log("G3: Feld-Import abgeschlossen")
 
 

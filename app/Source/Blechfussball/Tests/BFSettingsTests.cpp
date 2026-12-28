@@ -31,5 +31,7 @@ bool FBFSettingsNightMode::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Tag: Flutlicht 10000/6500"), FMath::Abs(Day.FloodIntensity - 10000.f) < 1e-3f && FMath::Abs(Day.FloodRadius - 6500.f) < 1e-3f);
 	TestTrue(TEXT("Tag: Nebel 0.0025"), FMath::Abs(Day.FogDensity - 0.0025f) < 1e-6f);
 	TestTrue(TEXT("Nacht: dunkler Himmel/Sonne, staerkeres Flutlicht"), Night.SkyIntensity < Day.SkyIntensity && Night.SunIntensity < Day.SunIntensity && Night.FloodIntensity > Day.FloodIntensity && Night.FloodRadius > Day.FloodRadius);
+	TestTrue(TEXT("Tag: LED 3.0 / PadBoost 1.0 / GoalLedBoost 1.0"), FMath::Abs(Day.LedIntensity - 3.0f) < 1e-4f && FMath::Abs(Day.PadBoost - 1.0f) < 1e-4f && FMath::Abs(Day.GoalLedBoost - 1.0f) < 1e-4f);
+	TestTrue(TEXT("Nacht: LEDs/Pads/Torrahmen deutlich heller"), Night.LedIntensity > Day.LedIntensity * 2.f && Night.PadBoost > Day.PadBoost * 1.5f && Night.GoalLedBoost > Day.GoalLedBoost * 1.5f);
 	return true;
 }

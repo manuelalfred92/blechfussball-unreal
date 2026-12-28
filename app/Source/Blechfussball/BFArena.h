@@ -42,6 +42,9 @@ struct FBFLightPreset
 	float FogDensity = 0.0025f;
 	FLinearColor FogInscatter = FLinearColor(0.36f, 0.50f, 0.66f);
 	FLinearColor FogDirectional = FLinearColor(1.0f, 0.94f, 0.84f);
+	float LedIntensity = 3.0f;   // L2: Feld-LED-Streifen (Emissive)
+	float PadBoost = 1.0f;       // L2: Boost-Pad-LEDs + Gluehsaeulen (Nacht heller)
+	float GoalLedBoost = 1.0f;   // L2: LED-Band im Torrahmen (Nacht heller)
 };
 
 namespace BFArena
