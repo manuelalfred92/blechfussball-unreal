@@ -4,6 +4,16 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 3 28.12.2026 - Nutzerfeedback: Torraum durchsichtig, Rueckwand unten gerundet, Torlinie, Flackern
+
+Nutzerfeedback (mit Screenshot und eingezeichneter Graskante): „im tor die untere Kante ist nicht abgerundet. Ist die Weisse Linie die Torlinie? oder die markierte Linie (die uebrigens flackert). Bitte mache das Tor innen links, rechts und oben durchsichtig".
+
+- **Linien-Klarstellung:** Die weisse Linie auf dem Feld ist die Spielfeld-Begrenzung (`Inset = 160 uu = 1,6 m` vor der Wand), nicht die Torlinie. Die Torlinie ist die Tormund-Ebene bei `X = ±FieldHalfLength` (die eingezeichnete Gras-/Rasenkante). Neu: weisse Torlinie am Tormund (`Box` 60 breit, `Z` 2,5..5,5, ueber die Torbreite `GoalHalfWidth*2 - 20`).
+- **Flackern an der markierten Linie (Z-Fight):** Die untere Gerade des Torrahmens hatte ihre Innenflaeche exakt auf `Z = 0` (Rasenebene) -> flackerte an der Torlinie. Die untere Gerade ist entfernt (die unteren Eckbogen des Rahmens enden am Boden); die Unterkante des Torraum-Tunnels liegt jetzt auf `Z = -3` (unter dem Rasen), die Boegen schneiden den Rasen steil -> kein Z-Fight.
+- **Torraum links/rechts/oben durchsichtig:** `BuildGoalInteriorMeshes(OutGlass, OutSolid)` (ersetzt `BuildGoalInteriorMesh`): Ring 0 (X 40..910, Seiten/Dach/Bodenboegen) -> `BFArenaGoalInteriorGlassP/M` mit `M_ArenaGlass` (`GlassCol`, Opacity 0,05, Fresnel; durchsichtig). Die vier alten Torraum-Boxen sind entfernt.
+- **Rueckwand abgerundet (auch unten):** Ringe 1..6 + Cap (`BFArenaGoalInteriorBackP/M`, Teamfarbe Orange +X / Blau -X) laufen ueber `Rb = 100` ein; dabei rueckt die gesamte Kontur ein - auch die Unterkante steigt um `Rb` an (Viertelrunde in den Rasen). Cap-Unterkante `Z = 97`, untere Eckenradius 30, `Zb = -3 + Off`. Damit ist die Rueckwand in allen vier Ecken gerundet.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 143,93); Bilder `G3_after_kickoff.png`, `G3_after_drive.png`, `G3_goal_crop.png` neu. Checks siehe unten.
+
 ## Nachtrag 2 28.12.2026 - Nutzerfeedback: grauer Balken im Tor weg, Torraum innen abgerundet
 
 Nutzerfeedback (mit Screenshot): „immer noch balken, innendrin nicht abgerundet".
@@ -52,6 +62,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - Headless-Smoke `-game -autotrain -nullrhi -nosound`: Exit 0, Log `G3: Tornetz BFArenaGoalNetMeshM/P geladen ... 3520 Dreiecke, 1940 Punkte`, keine Fatal/Assert
 - **Nachtrag (Torrahmen, ohne Netz) erneut geprueft:** `assetgate.ps1` ASSETGATE OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1 -Port 7778` NETTEST PASS; Headless-Smoke Exit 0, keine Fatal/Assert
 - **Nachtrag 2 (Tribuenen-Korridor, runder Torraum) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 3 (Glas-Torraum, Rueckwand unten gerundet, Torlinie, Z-Fight-Fix) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 

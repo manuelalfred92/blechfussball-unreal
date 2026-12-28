@@ -325,7 +325,8 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, floa
 	};
 	// Kontur: unten, rechts unten, rechte Seite, rechts oben, oben, links
 	// oben, linke Seite, links unten.
-	AddStraight(FVector2D(-(Wi - Ri), 0.f), FVector2D(Wi - Ri, 0.f), FVector2D(0.f, -1.f));
+	// G3: KEINE untere Gerade mehr - ihre Innenflaeche lag auf Z = 0 (Rasenebene)
+	// und flackerte an der Torlinie (Z-Fight); die unteren Eckbogen enden am Boden.
 	AddArc(FVector2D(Wi - Ri, Ri), -UE_HALF_PI, 0.f);
 	AddStraight(FVector2D(Wi, Ri), FVector2D(Wi, Hi - Ri), FVector2D(1.f, 0.f));
 	AddArc(FVector2D(Wi - Ri, Hi - Ri), 0.f, UE_HALF_PI);
@@ -353,35 +354,39 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, floa
 	}
 }
 
-// G3: Torraum innen (Teamfarbe) als abgerundeter Tunnel statt eckiger Kasten:
-// Querschnitt = abgerundetes Rechteck wie die Innenkante des Rahmens (Wi/Hi wie
-// BuildGoalFrameMesh, Eckenradius Ri, 8 Segmente = deckungsgleich mit dem
-// Rahmen); entlang X (ins Tor) gezogen, hinten laeuft der Querschnitt ueber
-// Rb = 100 in die Rueckwand ein (hinten ebenfalls gerundet, Cap bei X = Dt).
-// Nur Innenflaeche (Normalen zum Tunnelinneren); die untere Kante fehlt (Boden
-// bleibt Rasen), die alten Kasten-Boxen bleiben als Aussenhaut.
-static void BuildGoalInteriorMesh(BFArenaGeometry::FBFMesh& Out)
+// G3: Torraum innen: Seiten/Dach als durchsichtiger Tunnel (OutGlass, Material
+// M_ArenaGlass) und die abgerundete Rueckwand in Teamfarbe (OutSolid). Der
+// Querschnitt ist ein abgerundetes Rechteck wie die Rahmen-Innenkante (Wi/Hi
+// wie BuildGoalFrameMesh, Eckenradius Ri, 8 Segmente deckungsgleich); entlang X
+// gezogen, hinten laeuft die gesamte Kontur ueber Rb = 100 ein (Cap bei X = Dt)
+// - auch die Unterkante steigt dabei an, so ist die Rueckwand auch unten
+// abgerundet. Unterkante bei Off = 0 auf Z = -3 (unter dem Rasen -> kein
+// Z-Fight mit dem Boden); Kontur unten geschlossen.
+static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaGeometry::FBFMesh& OutSolid)
 {
 	const float Wi = GoalHalfWidth - 10.f;
 	const float Hi = GoalHeight - 10.f;
 	const float Ri = 130.f;
 	const float Dt = GoalDepth - 2.f;
 	const float Rb = 100.f;
-	const float StartX = 40.f; // = Rueckseite des Rahmens (XBack), kein Ueberlapp mit dessen Innenflaeche
+	const float StartX = 40.f; // Rueckseite des Rahmens (XBack), kein Ueberlapp
+	const float ZSink = 3.f;
 	const int32 ArcN = 8;
 	const int32 BackN = 6;
 
-	auto MakeSection = [Wi, Hi, Ri, ArcN](float Off, TArray<FVector2D>& Pts)
+	auto MakeSection = [Wi, Hi, Ri, ArcN, ZSink](float Off, TArray<FVector2D>& Pts)
 	{
 		Pts.Reset();
 		const float W = Wi - Off;
 		const float H = Hi - Off;
 		const float R = FMath::Max(1.f, Ri - Off);
-		// rechts unten: Bogen -90..0 Grad um (W-R, R), beginnt am Boden
+		const float Zb = -ZSink + Off;
+		const float Zc = Zb + R;
+		// rechts unten: -90..0 Grad um (W-R, Zc)
 		for (int32 i = 0; i <= ArcN; ++i)
 		{
 			const float a = -UE_HALF_PI + UE_HALF_PI * (float)i / (float)ArcN;
-			Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), R + R * FMath::Sin(a)));
+			Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), Zc + R * FMath::Sin(a)));
 		}
 		// rechte Seite hoch
 		Pts.Add(FVector2D(W, H - R));
@@ -391,6 +396,8 @@ static void BuildGoalInteriorMesh(BFArenaGeometry::FBFMesh& Out)
 			const float a = UE_HALF_PI * (float)i / (float)ArcN;
 			Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), (H - R) + R * FMath::Sin(a)));
 		}
+		// oben nach links
+		Pts.Add(FVector2D(-(W - R), H));
 		// oben links: 90..180 Grad um (-(W-R), H-R)
 		for (int32 i = 1; i <= ArcN; ++i)
 		{
@@ -398,12 +405,12 @@ static void BuildGoalInteriorMesh(BFArenaGeometry::FBFMesh& Out)
 			Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), (H - R) + R * FMath::Sin(a)));
 		}
 		// linke Seite runter
-		Pts.Add(FVector2D(-W, R));
-		// links unten: 180..270 Grad um (-(W-R), R), endet am Boden
+		Pts.Add(FVector2D(-W, Zc));
+		// links unten: 180..270 Grad um (-(W-R), Zc); Unterkante schliesst ueber k1 = (k+1)%N
 		for (int32 i = 1; i <= ArcN; ++i)
 		{
 			const float a = UE_PI + UE_HALF_PI * (float)i / (float)ArcN;
-			Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), R + R * FMath::Sin(a)));
+			Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), Zc + R * FMath::Sin(a)));
 		}
 	};
 
@@ -424,30 +431,36 @@ static void BuildGoalInteriorMesh(BFArenaGeometry::FBFMesh& Out)
 		MakeSection(Offs[s], P);
 		Secs.Add(P);
 	}
+	// Ring 0 (StartX -> Dt-Rb): durchsichtige Seiten/Dach; Ringe 1..BackN:
+	// abgerundete Rueckwand in Teamfarbe.
 	for (int32 s = 0; s + 1 < Xs.Num(); ++s)
 	{
+		BFArenaGeometry::FBFMesh& Out = (s == 0) ? OutGlass : OutSolid;
 		const TArray<FVector2D>& A = Secs[s];
 		const TArray<FVector2D>& B = Secs[s + 1];
 		const int32 N = FMath::Min(A.Num(), B.Num());
-		for (int32 k = 0; k + 1 < N; ++k)
+		for (int32 k = 0; k < N; ++k)
 		{
+			const int32 k1 = (k + 1) % N; // geschlossene Kontur (Unterkante zu)
 			const FVector VA(Xs[s], A[k].X, A[k].Y);
-			const FVector VB(Xs[s], A[k + 1].X, A[k + 1].Y);
-			const FVector VC(Xs[s + 1], B[k + 1].X, B[k + 1].Y);
+			const FVector VB(Xs[s], A[k1].X, A[k1].Y);
+			const FVector VC(Xs[s + 1], B[k1].X, B[k1].Y);
 			const FVector VD(Xs[s + 1], B[k].X, B[k].Y);
 			const FVector Mid = (VA + VB + VC + VD) * 0.25f;
 			const FVector Center(0.5f * (Xs[s] + Xs[s + 1]), 0.f, 0.5f * Hi);
 			AddOrientedQuad(Out, VA, VB, VC, VD, Center - Mid);
 		}
 	}
-	// Rueckwand-Cap: Faecher ab Mitte, sichtbare Seite zeigt zum Feld (-X).
+	// Rueckwand-Cap (Teamfarbe): Faecher ab Mitte, sichtbare Seite zeigt zum Feld (-X).
 	{
 		const TArray<FVector2D>& A = Secs.Last();
 		const float Xc = Xs.Last();
 		const FVector CapCenter(Xc, 0.f, Hi * 0.5f);
-		for (int32 k = 0; k + 1 < A.Num(); ++k)
+		const int32 N = A.Num();
+		for (int32 k = 0; k < N; ++k)
 		{
-			AddOrientedTri(Out, CapCenter, FVector(Xc, A[k].X, A[k].Y), FVector(Xc, A[k + 1].X, A[k + 1].Y), FVector(-1.f, 0.f, 0.f));
+			const int32 k1 = (k + 1) % N;
+			AddOrientedTri(OutSolid, CapCenter, FVector(Xc, A[k].X, A[k].Y), FVector(Xc, A[k1].X, A[k1].Y), FVector(-1.f, 0.f, 0.f));
 		}
 	}
 }
@@ -695,12 +708,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// Ueber der Toroeffnung (GoalHeight > 460): vollstaendig Glas.
 		Box(World, FVector(Side * (FieldHalfLength + 25), 0, GoalHeight + (FieldHeight - GoalHeight) * 0.5f), FVector(50, GoalHalfWidth * 2, FieldHeight - GoalHeight), GlassCol, 0.f, 0.f, 0.f, 0.08f, nullptr, EBFArenaSurface::Glass);
 		Box(World, FVector(Side * (FieldHalfLength + 46), 0, FieldHeight - 35.f), FVector(60, GoalHalfWidth * 2, 70), GoldCol, 0.f, 0.f, 0.f, 0.35f, nullptr, EBFArenaSurface::Metal);
-		// Torraum (Teamfarbe, etwas gedimmt)
-		FLinearColor GoalCol = Side > 0 ? FLinearColor(0.85f, 0.45f, 0.08f) : FLinearColor(0.10f, 0.40f, 0.95f);
-		Box(World, FVector(Side * (FieldHalfLength + GoalDepth + 25), 0, GoalHeight * 0.5f), FVector(50, GoalHalfWidth * 2 + 100, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
-		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), -(GoalHalfWidth + 25), GoalHeight * 0.5f), FVector(GoalDepth, 50, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
-		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), GoalHalfWidth + 25, GoalHeight * 0.5f), FVector(GoalDepth, 50, GoalHeight), GoalCol, 0.f, 0.f, 0.f, 0.5f);
-		Box(World, FVector(Side * (FieldHalfLength + GoalDepth * 0.5f), 0, GoalHeight + 25), FVector(GoalDepth, GoalHalfWidth * 2, 50), GoalCol, 0.f, 0.f, 0.f, 0.5f);
+		// G3: Torraum-Boxen entfallen - der Innenraum entsteht weiter unten als
+		// ProzeduralMesh (Seiten/Dach durchsichtig, Rueckwand abgerundet in
+		// Teamfarbe). Weisse Torlinie am Tormund.
+		Box(World, FVector(Side * FieldHalfLength, 0, 4.f), FVector(60, GoalHalfWidth * 2 - 20, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 		// G3: Torrahmen (abgerundet) - die Rahmen-Actoren entstehen weiter unten
 		// nach dem Aufraeumen (BFArenaGoalFrameMesh*). Kein Netz mehr: das
 		// Masken-Netz flackerte stark und wurde nach Nutzerfeedback entfernt,
@@ -952,16 +963,19 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		{
 			BFArenaGeometry::FBFMesh FrameMesh;
 			BuildGoalFrameMesh(FrameMesh, -20.f, 40.f);
-			BFArenaGeometry::FBFMesh InteriorMesh;
-			BuildGoalInteriorMesh(InteriorMesh);
+			BFArenaGeometry::FBFMesh InteriorGlass, InteriorSolid;
+			BuildGoalInteriorMeshes(InteriorGlass, InteriorSolid);
 			for (float Side : {-1.f, 1.f})
 			{
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM"),
 					Side, FrameMesh, FrameCol, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
-				// G3: Torraum innen abgerundet (Teamfarbe wie die alten Torraum-Boxen)
+				// G3: Torraum - Seiten/Dach durchsichtig (Glas wie die Arenawaende),
+				// Rueckwand abgerundet in Teamfarbe.
+				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorGlassP") : TEXT("BFArenaGoalInteriorGlassM"),
+					Side, InteriorGlass, GlassCol, 0.05f, EBFArenaSurface::Glass, FVector2D(1.f, 1.f));
 				const FLinearColor InteriorCol = Side > 0.f ? FLinearColor(0.85f, 0.45f, 0.08f) : FLinearColor(0.10f, 0.40f, 0.95f);
-				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorP") : TEXT("BFArenaGoalInteriorM"),
-					Side, InteriorMesh, InteriorCol, 0.5f, EBFArenaSurface::Plain, FVector2D(1.f, 1.f));
+				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorBackP") : TEXT("BFArenaGoalInteriorBackM"),
+					Side, InteriorSolid, InteriorCol, 0.5f, EBFArenaSurface::Plain, FVector2D(1.f, 1.f));
 			}
 		}
 
