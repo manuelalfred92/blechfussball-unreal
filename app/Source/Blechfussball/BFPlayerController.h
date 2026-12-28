@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
 #include "BFSim.h"
@@ -51,6 +51,8 @@ public:
 	void ResetBallTraining();
 	void ResetCarTraining();
 	FBFInput PollInput();
+	// P16: rechter Stick (nach Deadzone) schwenkt die Kamera; X rechts, Y hoch.
+	FVector2D CameraStick() const;
 	bool IsSelfTest() const { return bSelfTest; }
 	bool IsScreenshot() const { return bScreenshot; }
 	FString ScreenshotPath;

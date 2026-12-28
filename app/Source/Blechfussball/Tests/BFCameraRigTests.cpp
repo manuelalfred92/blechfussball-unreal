@@ -752,3 +752,122 @@ bool FBFCameraRigAngleSetting::RunTest(const FString& Parameters)
 	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
 	return true;
 }
+
+// --- P16: Autokamera relativ zum Auto, Flips, Schwenken, Uebergang ---
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigCarCameraMotion, TEXT("Blechfussball.Camera.CarCameraMotion"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFCameraRigCarCameraMotion::RunTest(const FString& Parameters)
+{
+	constexpr float D = 270.f, H = 110.f;
+	const FQuat Flat = FQuat::Identity;
+	auto YawOf = [](const FVector& V) { return FMath::RadiansToDegrees(FMath::Atan2((float)V.Y, (float)V.X)); };
+
+	// Geradeaus 0..2300 uu/s mit wechselnder Bildzeit: Kamera steht relativ zum Auto still.
+	{
+		BFCameraRig::FCarCameraState S;
+		FVector Pos(-4000.f, 0.f, 40.f);
+		FVector First = FVector::ZeroVector;
+		float Speed = 0.f, MaxShift = 0.f;
+		for (int32 i = 0; i < 240; ++i)
+		{
+			const float Dt = (i % 3 == 0) ? 0.016f : 0.008f;
+			Speed = FMath::Min(2300.f, Speed + 1500.f * Dt);
+			Pos.X += Speed * Dt;
+			const auto P = BFCameraRig::UpdateCarCamera(S, Pos, Flat, FVector::ZeroVector, true, D, H, 0.f, Dt);
+			const FVector Off = P.Position - Pos;
+			if (i == 0) First = Off;
+			MaxShift = FMath::Max(MaxShift, (float)(Off - First).Size());
+		}
+		TestTrue(FString::Printf(TEXT("Tempo versetzt die Kamera nicht (max %.3f uu, vorher bis 230)"), MaxShift), MaxShift <= 1.f);
+	}
+
+	// Flips (vorwaerts, seitlich, diagonal): Blickrichtung bleibt, nach der Landung kein Sprung.
+	for (const FVector& Axis : { FVector(0.f, 1.f, 0.f), FVector(1.f, 0.f, 0.f), FVector(1.f, 1.f, 0.f).GetSafeNormal(), FVector(-1.f, 1.f, 0.f).GetSafeNormal() })
+	{
+		BFCameraRig::FCarCameraState S;
+		const FVector Pos(0.f, 0.f, 300.f);
+		const float Dt = 1.f / 120.f;
+		BFCameraRig::UpdateCarCamera(S, Pos, Flat, FVector::ZeroVector, true, D, H, 0.f, Dt);
+		float MaxYaw = 0.f, MaxStep = 0.f, Last = 0.f;
+		const float Rate = 2.f * PI / 0.65f;
+		for (int32 i = 1; i <= 160; ++i)
+		{
+			const float T = i * Dt;
+			const bool bFlip = T < 0.65f;
+			const FQuat Q = bFlip ? FQuat(Axis, Rate * T) : Flat;
+			const auto P = BFCameraRig::UpdateCarCamera(S, Pos, Q, bFlip ? Axis * Rate : FVector::ZeroVector, T > 0.9f, D, H, 0.f, Dt);
+			const float Yaw = YawOf(P.LookDir);
+			MaxYaw = FMath::Max(MaxYaw, FMath::Abs(Yaw));
+			MaxStep = FMath::Max(MaxStep, FMath::Abs(BFCameraRig::WrapAngleDeg(Yaw - Last)));
+			Last = Yaw;
+		}
+		TestTrue(FString::Printf(TEXT("Flip um (%.1f/%.1f): Blick bleibt (max %.2f Grad, Schritt %.2f)"), Axis.X, Axis.Y, MaxYaw, MaxStep), MaxYaw < 3.f && MaxStep < 1.f);
+	}
+
+	// Landung nach 180-Grad-Drehung: nach 1 s hinter dem Auto, ohne durch das Auto zu fahren.
+	{
+		BFCameraRig::FCarCameraState S;
+		const FVector Pos(0.f, 0.f, 40.f);
+		const FQuat Back(FVector::UpVector, FMath::DegreesToRadians(179.f));
+		const float Dt = 1.f / 120.f;
+		BFCameraRig::UpdateCarCamera(S, Pos, Flat, FVector::ZeroVector, true, D, H, 0.f, Dt);
+		float MinDist = 1e9f;
+		BFCameraRig::FCameraPose P;
+		for (int32 i = 0; i < 120; ++i)
+		{
+			P = BFCameraRig::UpdateCarCamera(S, Pos, Back, FVector::ZeroVector, true, D, H, 0.f, Dt);
+			MinDist = FMath::Min(MinDist, (float)(P.Position - Pos).Size());
+		}
+		const float Rest = FMath::Abs(BFCameraRig::WrapAngleDeg(YawOf(P.LookDir) - 179.f));
+		TestTrue(FString::Printf(TEXT("Gedrehte Landung: nach 1 s hinter dem Auto (Rest %.3f Grad)"), Rest), Rest < 1.f);
+		TestTrue(FString::Printf(TEXT("Gedrehte Landung: Abstand bleibt (min %.1f uu)"), MinDist), MinDist > 250.f);
+	}
+
+	// Rechter Stick: 0 aendert nichts; Ausschlaege bleiben in der Arena und beim Auto.
+	{
+		const float Dt = 1.f / 120.f;
+		for (const FVector& Pos : { FVector(0.f, 0.f, 40.f), FVector(0.f, BFConfig::FieldHalfWidth - 100.f, 40.f), FVector(BFConfig::FieldHalfLength - 150.f, 2000.f, 40.f) })
+		{
+			BFCameraRig::FCarCameraState S;
+			const auto P0 = BFCameraRig::UpdateCarCamera(S, Pos, Flat, FVector::ZeroVector, true, D, H, 0.f, Dt);
+			auto P = P0;
+			BFCameraRig::ApplySwivel(P, 0.f, 0.f, false);
+			TestTrue(TEXT("Schwenken 0/0 aendert nichts"), P.Position == P0.Position && P.LookDir == P0.LookDir);
+			bool bInside = true, bFinite = true;
+			float MinDist = 1e9f;
+			for (float Yaw = -150.f; Yaw <= 150.f; Yaw += 10.f)
+				for (float Pitch = -35.f; Pitch <= 35.f; Pitch += 7.f)
+				{
+					P = P0;
+					BFCameraRig::ApplySwivel(P, Yaw, Pitch, false);
+					bInside &= BFCameraRig::InsideArena(P.Position);
+					bFinite &= !P.Position.ContainsNaN() && FMath::IsNearlyEqual((float)P.LookDir.Size(), 1.f, 1e-3f);
+					MinDist = FMath::Min(MinDist, (float)(P.Position - Pos).Size());
+				}
+			TestTrue(FString::Printf(TEXT("Schwenken bei (%.0f/%.0f): in der Arena, endlich"), Pos.X, Pos.Y), bInside && bFinite);
+			TestTrue(FString::Printf(TEXT("Schwenken bei (%.0f/%.0f): Abstand min %.1f uu"), Pos.X, Pos.Y, MinDist), MinDist > 100.f);
+			if (Pos.Y == 0.f)
+			{
+				P = P0;
+				BFCameraRig::ApplySwivel(P, 90.f, 0.f, false);
+				TestTrue(TEXT("Stick rechts -> Blick nach rechts (+Y)"), P.LookDir.Y > 0.8f);
+				P = P0;
+				BFCameraRig::ApplySwivel(P, 0.f, 30.f, false);
+				TestTrue(TEXT("Stick hoch -> Blick nach oben"), P.LookDir.Z > P0.LookDir.Z + 0.3f);
+			}
+		}
+	}
+
+	// Uebergang: Enden exakt, unterwegs um das Auto herum.
+	{
+		const FVector A(-270.f, 0.f, 110.f), B(260.f, 30.f, 150.f);
+		TestTrue(TEXT("Uebergang Anfang/Ende"), (BFCameraRig::BlendOrbit(A, B, 0.f) - A).Size() < 0.1f && (BFCameraRig::BlendOrbit(A, B, 1.f) - B).Size() < 0.1f);
+		float MinDist = 1e9f;
+		for (float T = 0.f; T <= 1.f; T += 0.05f) MinDist = FMath::Min(MinDist, (float)BFCameraRig::BlendOrbit(A, B, T).Size());
+		TestTrue(TEXT("Uebergang faehrt nicht durch das Auto"), MinDist > 280.f);
+	}
+
+	TestTrue(TEXT("Steifheit 1: Abstand unabhaengig vom Tempo"), BFCameraRig::StiffnessScale(1.f, 2300.f) == 1.f);
+	TestTrue(TEXT("Steifheit 0: Stand 1,0, Hoechsttempo 1,4"), BFCameraRig::StiffnessScale(0.f, 0.f) == 1.f && FMath::IsNearlyEqual(BFCameraRig::StiffnessScale(0.f, 2300.f), 1.4f, 1e-4f));
+	return true;
+}

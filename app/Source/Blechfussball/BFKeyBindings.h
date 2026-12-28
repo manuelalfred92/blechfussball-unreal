@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 
@@ -17,7 +17,8 @@
 // - Esc (Tastatur) und Start (Gamepad_Special_Right) bleiben fest fuer Pause.
 // - Freeroll links/rechts rollt das Auto in der Luft um die Laengsachse
 //   (wie Rocket-League-Air-Roll-Links/Rechts) und wirkt zusaetzlich zur
-//   analogen Roll-Achse (Controller rechter Stick).
+//   Air-Roll-Taste (halten: linker Stick rollt). Der rechte Stick gehoert fest
+//   der Kamera (P16) und ist fuer Air-Roll nicht belegbar.
 // - Gespeichert wird je Aktion eine Zeile "Key.<Id>=<Name>,<Name>,..." in
 //   blechfussball_settings.txt (BFSettings.cpp). Alte Einzelwerte und die
 //   frueheren Ids RollLeft/RollRight werden weiter gelesen.
@@ -46,7 +47,7 @@ enum class EBFKeyAction : uint8
 	PadBrake,      // LT Bremse / Rueckwaerts
 	PadSteer,      // LeftX Lenken/Gieren
 	PadPitch,      // LeftY Nicken
-	PadRoll,       // RightX Rollen
+	PadRoll,       // X halten: linker Stick rollt statt zu gieren (Air-Roll)
 	PadJump,       // A
 	PadBoost,      // B
 	PadDrift,      // X
@@ -94,7 +95,8 @@ inline const TCHAR* BFKeyActionId(EBFKeyAction Action)
 	case EBFKeyAction::PadBrake: return TEXT("PadBrake");
 	case EBFKeyAction::PadSteer: return TEXT("PadSteer");
 	case EBFKeyAction::PadPitch: return TEXT("PadPitch");
-	case EBFKeyAction::PadRoll: return TEXT("PadRoll");
+	// Neue Kennung (P16): alte Zeilen "Key.PadRoll=Gamepad_RightX" verfallen.
+	case EBFKeyAction::PadRoll: return TEXT("PadAirRoll");
 	case EBFKeyAction::PadJump: return TEXT("PadJump");
 	case EBFKeyAction::PadBoost: return TEXT("PadBoost");
 	case EBFKeyAction::PadDrift: return TEXT("PadDrift");
@@ -142,7 +144,7 @@ inline const TCHAR* BFKeyActionLabel(EBFKeyAction Action)
 	case EBFKeyAction::PadBrake: return TEXT("Bremse / Rückwärts (LT)");
 	case EBFKeyAction::PadSteer: return TEXT("Lenken / Gieren (Achse)");
 	case EBFKeyAction::PadPitch: return TEXT("Nicken (Achse)");
-	case EBFKeyAction::PadRoll: return TEXT("Rollen (Achse)");
+	case EBFKeyAction::PadRoll: return TEXT("Air-Roll (halten + linker Stick)");
 	case EBFKeyAction::PadJump: return TEXT("Springen");
 	case EBFKeyAction::PadBoost: return TEXT("Boost");
 	case EBFKeyAction::PadDrift: return TEXT("Drift / Handbremse");
@@ -183,7 +185,7 @@ inline FKey BFKeyDefault(EBFKeyAction Action, int32 Slot = 0)
 	case EBFKeyAction::PadBrake: return EKeys::Gamepad_LeftTrigger;
 	case EBFKeyAction::PadSteer: return EKeys::Gamepad_LeftX;
 	case EBFKeyAction::PadPitch: return EKeys::Gamepad_LeftY;
-	case EBFKeyAction::PadRoll: return EKeys::Gamepad_RightX;
+	case EBFKeyAction::PadRoll: return EKeys::Gamepad_FaceButton_Left;
 	case EBFKeyAction::PadJump: return EKeys::Gamepad_FaceButton_Bottom;
 	case EBFKeyAction::PadBoost: return EKeys::Gamepad_FaceButton_Right;
 	case EBFKeyAction::PadDrift: return EKeys::Gamepad_FaceButton_Left;
@@ -223,6 +225,9 @@ inline bool BFIsGamepadAxisKey(const FKey& Key)
 inline bool BFIsKeyAllowedForAction(EBFKeyAction Action, const FKey& Key)
 {
 	if (!BFKeyActionValid(Action)) return false;
+	// Air-Roll ist eine Haltetaste: Stick-Achsen ergeben keinen Sinn.
+	if (Action == EBFKeyAction::PadRoll && (Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY
+		|| Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY)) return false;
 	if (BFIsGamepadKeyAction(Action)) return BFIsRebindablePadKey(Key);
 	if (BFIsSharedKeyAction(Action)) return BFIsRebindableKey(Key) || BFIsRebindablePadKey(Key);
 	return BFIsRebindableKey(Key);
@@ -369,6 +374,8 @@ inline EBFBindingEditResult BFToggleKeyBinding(FBFKeyBindingTable& Table, EBFKey
 		{
 			if (Key == EKeys::Escape || Key == EKeys::Gamepad_Special_Right)
 				*OutMessage = FString(TEXT("Esc (Tastatur) und Start (Controller) bleiben fest für Pause."));
+			else if (Action == EBFKeyAction::PadRoll && Key.IsGamepadKey())
+				*OutMessage = FString(TEXT("Air-Roll braucht eine Taste (kein Stick)."));
 			else if (BFIsGamepadKeyAction(Action))
 				*OutMessage = FString(TEXT("Für Controller-Aktionen bitte eine Controller-Taste/Achse verwenden."));
 			else if (BFIsSharedKeyAction(Action))

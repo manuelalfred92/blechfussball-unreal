@@ -53,7 +53,7 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Default PadBrake=LeftTrigger"), T.Get(EBFKeyAction::PadBrake, 0) == EKeys::Gamepad_LeftTrigger);
 		TestTrue(TEXT("Default PadSteer=LeftX"), T.Get(EBFKeyAction::PadSteer, 0) == EKeys::Gamepad_LeftX);
 		TestTrue(TEXT("Default PadPitch=LeftY"), T.Get(EBFKeyAction::PadPitch, 0) == EKeys::Gamepad_LeftY);
-		TestTrue(TEXT("Default PadRoll=RightX"), T.Get(EBFKeyAction::PadRoll, 0) == EKeys::Gamepad_RightX);
+		TestTrue(TEXT("Default Air-Roll=X (P16)"), T.Get(EBFKeyAction::PadRoll, 0) == EKeys::Gamepad_FaceButton_Left);
 		TestTrue(TEXT("Default PadJump=A"), T.Get(EBFKeyAction::PadJump, 0) == EKeys::Gamepad_FaceButton_Bottom);
 		TestTrue(TEXT("Default PadBoost=B"), T.Get(EBFKeyAction::PadBoost, 0) == EKeys::Gamepad_FaceButton_Right);
 		TestTrue(TEXT("Default PadDrift=X"), T.Get(EBFKeyAction::PadDrift, 0) == EKeys::Gamepad_FaceButton_Left);
@@ -111,9 +111,9 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_LeftX, 0.2f); R = In.Build(T);
 		TestTrue(TEXT("LeftX unter Deadzone -> 0"), R.Steer == 0.f && R.Yaw == 0.f);
 		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightX, 1.f); R = In.Build(T);
-		TestTrue(TEXT("RightX rechts -> Roll/AirRoll +1"), R.Roll == 1.f && R.AirRoll == 1.f);
-		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightX, -1.f); R = In.Build(T);
-		TestTrue(TEXT("RightX links -> Roll/AirRoll -1"), R.Roll == -1.f && R.AirRoll == -1.f);
+		TestTrue(TEXT("RightX -> nur Kamera, keine Fahrzeugeingabe"), R.Roll == 0.f && R.AirRoll == 0.f && R.Yaw == 0.f && R.Steer == 0.f);
+		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_FaceButton_Left, 1.f); In.PadRaw.Add(EKeys::Gamepad_LeftX, -1.f); R = In.Build(T);
+		TestTrue(TEXT("X + LeftX links -> Roll/AirRoll -1, kein Gieren, Lenken bleibt"), R.Roll == -1.f && R.AirRoll == -1.f && R.Yaw == 0.f && R.Steer == -1.f && R.Drift);
 		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightTrigger, 1.f); R = In.Build(T);
 		TestTrue(TEXT("RT -> Throttle +1"), R.Throttle == 1.f);
 		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_LeftTrigger, 1.f); R = In.Build(T);
@@ -131,10 +131,10 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("LB -> Freeroll links (Roll -1)"), R.Roll == -1.f && R.AirRoll == -1.f);
 		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightShoulder, 1.f); R = In.Build(T);
 		TestTrue(TEXT("RB -> Freeroll rechts (Roll +1)"), R.Roll == 1.f && R.AirRoll == 1.f);
-		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightX, 0.5f); In.PadRaw.Add(EKeys::Gamepad_RightShoulder, 1.f); R = In.Build(T);
-		TestTrue(TEXT("RightX 0.5 + RB -> Roll auf 1 geklemmt"), R.Roll == 1.f && R.AirRoll == 1.f);
-		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightX, -0.5f); In.PadRaw.Add(EKeys::Gamepad_RightShoulder, 1.f); R = In.Build(T);
-		TestTrue(TEXT("RightX -0.5 + RB -> gegenlaeufig (Roll 2/3)"), FMath::IsNearlyEqual(R.Roll, 2.f / 3.f, 1e-4f));
+		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_FaceButton_Left, 1.f); In.PadRaw.Add(EKeys::Gamepad_LeftX, 0.5f); In.PadRaw.Add(EKeys::Gamepad_RightShoulder, 1.f); R = In.Build(T);
+		TestTrue(TEXT("X + LeftX 0.5 + RB -> Roll auf 1 geklemmt"), R.Roll == 1.f && R.AirRoll == 1.f);
+		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_FaceButton_Left, 1.f); In.PadRaw.Add(EKeys::Gamepad_LeftX, -0.5f); In.PadRaw.Add(EKeys::Gamepad_RightShoulder, 1.f); R = In.Build(T);
+		TestTrue(TEXT("X + LeftX -0.5 + RB -> gegenlaeufig (Roll 2/3)"), FMath::IsNearlyEqual(R.Roll, 2.f / 3.f, 1e-4f));
 	}
 
 	// Tastatur-Vorrang bleibt: gedrueckte Tastaturtaste schlaegt die Gamepad-Achse.
@@ -147,9 +147,9 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		FBFInput R = In.Build(T);
 		TestTrue(TEXT("W schlaegt LT -> Throttle/Pitch +1"), R.Throttle == 1.f && R.Pitch == 1.f);
 		In.KbDown.Reset(); In.KbDown.Add(EKeys::Q);
-		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightX, 1.f);
+		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_FaceButton_Left, 1.f); In.PadRaw.Add(EKeys::Gamepad_LeftX, 1.f);
 		R = In.Build(T);
-		TestTrue(TEXT("Q schlaegt RightX -> Roll -1"), R.Roll == -1.f && R.AirRoll == -1.f);
+		TestTrue(TEXT("Q schlaegt X + LeftX -> Roll -1"), R.Roll == -1.f && R.AirRoll == -1.f);
 	}
 
 	// Mehrfachbelegung einer Aktion (hinzufuegen/entfernen, ODER-Verknuepfung).
@@ -208,15 +208,16 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("A -> kein Jump mehr"), !In.Build(T).Jump);
 		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_FaceButton_Top, 1.f);
 		TestTrue(TEXT("Y -> Jump"), In.Build(T).Jump);
-		// PadRoll von RightX auf LeftX umbelegen (LeftX bleibt PadSteer: Doppelbelegung).
-		TestTrue(TEXT("PadRoll -= RightX"), BFToggleKeyBinding(T, EBFKeyAction::PadRoll, EKeys::Gamepad_RightX, &Msg) == EBFBindingEditResult::Removed);
-		TestTrue(TEXT("PadRoll += LeftX"), BFToggleKeyBinding(T, EBFKeyAction::PadRoll, EKeys::Gamepad_LeftX, &Msg) == EBFBindingEditResult::Added);
+		// Air-Roll von X auf L3 umbelegen; Stick-Achsen sind keine Haltetasten.
+		TestTrue(TEXT("Air-Roll -= X"), BFToggleKeyBinding(T, EBFKeyAction::PadRoll, EKeys::Gamepad_FaceButton_Left, &Msg) == EBFBindingEditResult::Removed);
+		TestTrue(TEXT("Air-Roll lehnt RightX ab"), BFToggleKeyBinding(T, EBFKeyAction::PadRoll, EKeys::Gamepad_RightX, &Msg) == EBFBindingEditResult::InvalidKey && Msg.Contains(TEXT("Air-Roll")));
+		TestTrue(TEXT("Air-Roll += L3"), BFToggleKeyBinding(T, EBFKeyAction::PadRoll, EKeys::Gamepad_LeftThumbstick, &Msg) == EBFBindingEditResult::Added);
 		TestTrue(TEXT("PadSteer bleibt LeftX"), T.HasKey(EBFKeyAction::PadSteer, EKeys::Gamepad_LeftX));
-		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_LeftX, 0.625f);
+		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_LeftX, 0.625f); In.PadRaw.Add(EKeys::Gamepad_LeftThumbstick, 1.f);
 		FBFInput R = In.Build(T);
-		TestTrue(TEXT("LeftX -> Steer und Roll je 0.5"), FMath::IsNearlyEqual(R.Steer, 0.5f, 1e-5f) && FMath::IsNearlyEqual(R.Roll, 0.5f, 1e-5f) && FMath::IsNearlyEqual(R.AirRoll, 0.5f, 1e-5f));
-		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_RightX, 1.f);
-		TestTrue(TEXT("RightX -> Roll 0"), In.Build(T).Roll == 0.f);
+		TestTrue(TEXT("L3 + LeftX -> Steer und Roll je 0.5"), FMath::IsNearlyEqual(R.Steer, 0.5f, 1e-5f) && FMath::IsNearlyEqual(R.Roll, 0.5f, 1e-5f) && FMath::IsNearlyEqual(R.AirRoll, 0.5f, 1e-5f));
+		In.PadRaw.Reset(); In.PadRaw.Add(EKeys::Gamepad_FaceButton_Left, 1.f); In.PadRaw.Add(EKeys::Gamepad_LeftX, 1.f);
+		TestTrue(TEXT("X rollt nicht mehr"), In.Build(T).Roll == 0.f && In.Build(T).Yaw == 1.f);
 		// PadSteer auf Button legen: Button wirkt in Plus-Richtung (rechts).
 		TestTrue(TEXT("PadSteer -= LeftX"), BFToggleKeyBinding(T, EBFKeyAction::PadSteer, EKeys::Gamepad_LeftX, &Msg) == EBFBindingEditResult::Removed);
 		TestTrue(TEXT("PadSteer += D-Pad rechts"), BFToggleKeyBinding(T, EBFKeyAction::PadSteer, EKeys::Gamepad_DPad_Right, &Msg) == EBFBindingEditResult::Added);
@@ -320,7 +321,12 @@ bool FBFKeyBindingsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Zeile Key.Boost=LeftShift,E"), Text.Contains(TEXT("Key.Boost=LeftShift,E")));
 		TestTrue(TEXT("Zeile Freeroll mit Tastatur+Controller"), Text.Contains(TEXT("Key.FreeRollLeft=Q,Gamepad_LeftShoulder")));
 		TestTrue(TEXT("Zeile PadJump leer"), Text.Contains(TEXT("Key.PadJump=\n")));
-		TestTrue(TEXT("Zeile PadRoll=Gamepad_RightX"), Text.Contains(TEXT("Key.PadRoll=Gamepad_RightX")));
+		TestTrue(TEXT("Zeile PadAirRoll=X"), Text.Contains(TEXT("Key.PadAirRoll=Gamepad_FaceButton_Left")));
+		{
+			// Alte Dateien (vor P16) legten Rollen auf den rechten Stick: Zeile verfaellt.
+			FBFKeyBindingTable Old;
+			TestTrue(TEXT("Alt-Zeile PadRoll=RightX ignoriert"), !BFApplyKeyBindingLine(TEXT("Key.PadRoll"), TEXT("Gamepad_RightX"), Old) && BFTestSameTable(Old, FBFKeyBindingTable()));
+		}
 
 		// Hin- und Rueckweg (wie BFSettingsData::Load).
 		FBFKeyBindingTable Loaded;

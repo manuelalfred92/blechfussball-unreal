@@ -38,6 +38,10 @@ void BFSettingsData::Load()
 			else if (Key == TEXT("CameraHeight")) CameraHeight = ToF(Value);
 			else if (Key == TEXT("CameraFov")) CameraFov = ToF(Value);
 			else if (Key == TEXT("CameraAngle")) CameraAngle = FMath::Clamp(ToF(Value), -15.f, 15.f);
+			else if (Key == TEXT("CameraStiffness")) CameraStiffness = FMath::Clamp(ToF(Value), 0.f, 1.f);
+			else if (Key == TEXT("CameraSwivelSpeed")) CameraSwivelSpeed = FMath::Clamp(ToF(Value), 1.f, 10.f);
+			else if (Key == TEXT("CameraTransitionSpeed")) CameraTransitionSpeed = FMath::Clamp(ToF(Value), 1.f, 2.f);
+			else if (Key == TEXT("CameraShake")) bCameraShake = (Value == TEXT("1"));
 			else if (Key == TEXT("Sensitivity")) Sensitivity = ToF(Value);
 			else if (Key == TEXT("Profile")) { Profile = Value; bProfileSeen = true; }
 			else if (Key == TEXT("CameraRev")) CameraRev = FCString::Atoi(*Value);
@@ -67,6 +71,8 @@ void BFSettingsData::Save() const
 	FString Text = FString::Printf(TEXT("PlayerName=%s\nMasterVolume=%0.3f\nSfxVolume=%0.3f\nMusicVolume=%0.3f\nMuted=%s\nCameraDistance=%0.1f\nCameraHeight=%0.1f\nCameraFov=%0.1f\nCameraAngle=%0.1f\nSensitivity=%0.3f\nProfile=%s\nCameraRev=%d\nNightMode=%d\n"),
 		*PlayerName, MasterVolume, SfxVolume, MusicVolume,
 		bMuted ? TEXT("1") : TEXT("0"), CameraDistance, CameraHeight, CameraFov, CameraAngle, Sensitivity, *Profile, BFCameraDefaultsRev, bNightMode ? 1 : 0);
+	Text += FString::Printf(TEXT("CameraStiffness=%0.2f\nCameraSwivelSpeed=%0.1f\nCameraTransitionSpeed=%0.1f\nCameraShake=%d\n"),
+		CameraStiffness, CameraSwivelSpeed, CameraTransitionSpeed, bCameraShake ? 1 : 0);
 	Text += FString::Printf(TEXT("CarModel=%d\n"), CarModel);
 	Text += BFSerializeKeyBindings(KeyBindings);
 	FFileHelper::SaveStringToFile(Text, *SettingsPath());

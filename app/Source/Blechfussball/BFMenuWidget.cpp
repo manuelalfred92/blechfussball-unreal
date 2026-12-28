@@ -1,4 +1,4 @@
-﻿#include "BFMenuWidget.h"
+#include "BFMenuWidget.h"
 #include "BFDebug.h"
 #include "BFPlayerController.h"
 #include "BFGameMode.h"
@@ -73,7 +73,6 @@ void UBFMenuWidget::BuildTree()
 		if (auto* PC = PCOf(this)) PC->ApplyArenaLighting();
 		RefreshNightLabels();
 	};
-
 	// --- Hauptmenue ---
 	MainPanel = MakePanel(TEXT("HAUPTMENÜ"));
 	NameEdit = MakeEdit(MainPanel, G_BFSettings.PlayerName);
@@ -137,6 +136,7 @@ void UBFMenuWidget::BuildTree()
 	ControlsKeyBox = NewObject<UVerticalBox>(this);
 	ControlsPanel->AddChild(ControlsKeyBox);
 	MakeText(ControlsPanel, TEXT("Esc (Tastatur) / Start (Controller): Spielmenü (fest)"), 16.f);
+	MakeText(ControlsPanel, TEXT("Rechter Stick (Controller): Kamera schwenken (fest)"), 16.f);
 	MakeText(ControlsPanel, TEXT("Freeroll rollt in der Luft um die Längsachse."), 16.f);
 	MakeButton(ControlsPanel, TEXT("Belegung Tastatur ändern"), [this](){ ShowKeyPanel(false, 2); });
 	MakeButton(ControlsPanel, TEXT("Belegung Controller ändern"), [this](){ ShowKeyPanel(true, 2); });
@@ -144,31 +144,13 @@ void UBFMenuWidget::BuildTree()
 
 	// --- Einstellungen ---
 	SettingsPanel = MakePanel(TEXT("EINSTELLUNGEN"));
+	MakeButton(SettingsPanel, TEXT("Kamera"), [this](){ ShowCameraSettings(); });
 	MasterVolumeLabel = MakeText(SettingsPanel, TEXT("Hauptlautstärke"), 18.f);
 	MasterSlider = NewObject<USlider>(this); MasterSlider->SetStepSize(0.01f); MasterSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); MasterSlider->SetValue(G_BFSettings.MasterVolume); SettingsPanel->AddChild(MasterSlider);
 	SfxVolumeLabel = MakeText(SettingsPanel, TEXT("Soundeffekte"), 18.f);
 	SfxSlider = NewObject<USlider>(this); SfxSlider->SetStepSize(0.01f); SfxSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); SfxSlider->SetValue(G_BFSettings.SfxVolume); SettingsPanel->AddChild(SfxSlider);
 	MusicVolumeLabel = MakeText(SettingsPanel, TEXT("Musik"), 18.f);
 	MusicSlider = NewObject<USlider>(this); MusicSlider->SetStepSize(0.01f); MusicSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); MusicSlider->SetValue(G_BFSettings.MusicVolume); SettingsPanel->AddChild(MusicSlider);
-	CameraDistanceLabel = MakeText(SettingsPanel, TEXT("Kamera-Abstand"), 18.f);
-	CamDistSlider = NewObject<USlider>(this); CamDistSlider->SetMinValue(200.f); CamDistSlider->SetMaxValue(1000.f); CamDistSlider->SetStepSize(10.f); CamDistSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); CamDistSlider->SetValue(G_BFSettings.CameraDistance); SettingsPanel->AddChild(CamDistSlider);
-	CameraHeightLabel = MakeText(SettingsPanel, TEXT("Kamera-Höhe"), 18.f);
-	CamHeightSlider = NewObject<USlider>(this); CamHeightSlider->SetMinValue(100.f); CamHeightSlider->SetMaxValue(500.f); CamHeightSlider->SetStepSize(10.f); CamHeightSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); CamHeightSlider->SetValue(G_BFSettings.CameraHeight); SettingsPanel->AddChild(CamHeightSlider);
-	CameraFovLabel = MakeText(SettingsPanel, TEXT("Sichtfeld (FOV)"), 18.f);
-	FovSlider = NewObject<USlider>(this); FovSlider->SetMinValue(60.f); FovSlider->SetMaxValue(120.f); FovSlider->SetStepSize(1.f); FovSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); FovSlider->SetValue(G_BFSettings.CameraFov); SettingsPanel->AddChild(FovSlider);
-	CameraAngleLabel = MakeText(SettingsPanel, TEXT("Kamera-Winkel (+ = steiler, - = flacher)"), 18.f);
-	CamAngleSlider = NewObject<USlider>(this); CamAngleSlider->SetMinValue(-15.f); CamAngleSlider->SetMaxValue(15.f); CamAngleSlider->SetStepSize(0.5f); CamAngleSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); CamAngleSlider->SetValue(G_BFSettings.CameraAngle); SettingsPanel->AddChild(CamAngleSlider);
-	// Nur die Regler setzen (OnValueChanged aktualisiert die Beschriftungen);
-	// gespeichert wird wie bisher erst mit "Speichern und zurück".
-	MakeButton(SettingsPanel, TEXT("Kamera auf Standard"), [this]()
-	{
-		const FBFPhysicsProfileData& ProfileData = GetBFPhysicsProfileData();
-		if (CamDistSlider) CamDistSlider->SetValue(ProfileData.CameraDistance);
-		if (CamHeightSlider) CamHeightSlider->SetValue(ProfileData.CameraHeight);
-		if (FovSlider) FovSlider->SetValue(ProfileData.CameraFov);
-		if (CamAngleSlider) CamAngleSlider->SetValue(0.f);
-		RefreshSettingsLabels();
-	});
 	MakeButton(SettingsPanel, TEXT("Tastenbelegung Tastatur ändern"), [this](){ ShowKeyPanel(false, 0); });
 	MakeButton(SettingsPanel, TEXT("Tastenbelegung Controller ändern"), [this](){ ShowKeyPanel(true, 0); });
 	MakeButton(SettingsPanel, TEXT("Arena: TAG"), [ToggleNight](){ ToggleNight(); }, 340.f, &NightLabelSettings);
@@ -178,13 +160,64 @@ void UBFMenuWidget::BuildTree()
 		if (MasterSlider) G_BFSettings.MasterVolume = SnapSettingsSliderValue(MasterSlider, MasterSlider->GetValue());
 		if (SfxSlider) G_BFSettings.SfxVolume = SnapSettingsSliderValue(SfxSlider, SfxSlider->GetValue());
 		if (MusicSlider) G_BFSettings.MusicVolume = SnapSettingsSliderValue(MusicSlider, MusicSlider->GetValue());
-		if (CamDistSlider) G_BFSettings.CameraDistance = SnapSettingsSliderValue(CamDistSlider, CamDistSlider->GetValue());
-		if (CamHeightSlider) G_BFSettings.CameraHeight = SnapSettingsSliderValue(CamHeightSlider, CamHeightSlider->GetValue());
-		if (FovSlider) G_BFSettings.CameraFov = SnapSettingsSliderValue(FovSlider, FovSlider->GetValue());
-		if (CamAngleSlider) G_BFSettings.CameraAngle = SnapSettingsSliderValue(CamAngleSlider, CamAngleSlider->GetValue());
+		G_BFSettings.Save();
+		if (SettingsReturnTarget == 1) ShowPause(true); else ShowMain();
+	});
+
+	// --- Einstellungen -> Kamera (P16) ---
+	CameraPanel = MakePanel(TEXT("KAMERA"));
+	CameraDistanceLabel = MakeText(CameraPanel, TEXT("Kamera-Abstand"), 18.f);
+	CamDistSlider = NewObject<USlider>(this); CamDistSlider->SetMinValue(200.f); CamDistSlider->SetMaxValue(1000.f); CamDistSlider->SetStepSize(10.f); CamDistSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); CamDistSlider->SetValue(G_BFSettings.CameraDistance); CameraPanel->AddChild(CamDistSlider);
+	CameraHeightLabel = MakeText(CameraPanel, TEXT("Kamera-Höhe"), 18.f);
+	CamHeightSlider = NewObject<USlider>(this); CamHeightSlider->SetMinValue(100.f); CamHeightSlider->SetMaxValue(500.f); CamHeightSlider->SetStepSize(10.f); CamHeightSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); CamHeightSlider->SetValue(G_BFSettings.CameraHeight); CameraPanel->AddChild(CamHeightSlider);
+	CameraFovLabel = MakeText(CameraPanel, TEXT("Sichtfeld (FOV)"), 18.f);
+	FovSlider = NewObject<USlider>(this); FovSlider->SetMinValue(60.f); FovSlider->SetMaxValue(120.f); FovSlider->SetStepSize(1.f); FovSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); FovSlider->SetValue(G_BFSettings.CameraFov); CameraPanel->AddChild(FovSlider);
+	CameraAngleLabel = MakeText(CameraPanel, TEXT("Kamera-Winkel (+ = steiler, - = flacher)"), 18.f);
+	CamAngleSlider = NewObject<USlider>(this); CamAngleSlider->SetMinValue(-15.f); CamAngleSlider->SetMaxValue(15.f); CamAngleSlider->SetStepSize(0.5f); CamAngleSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); CamAngleSlider->SetValue(G_BFSettings.CameraAngle); CameraPanel->AddChild(CamAngleSlider);
+	auto MakeCameraSlider = [&](const TCHAR* Label, float Min, float Max, float Step, float Value, UTextBlock*& OutLabel) -> USlider*
+	{
+		OutLabel = MakeText(CameraPanel, Label, 18.f);
+		USlider* S = NewObject<USlider>(this);
+		S->SetMinValue(Min); S->SetMaxValue(Max); S->SetStepSize(Step); S->SetValue(Value);
+		S->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged);
+		CameraPanel->AddChild(S);
+		return S;
+	};
+	UTextBlock* NewLabel = nullptr;
+	CamStiffnessSlider = MakeCameraSlider(TEXT("Steifheit"), 0.f, 1.f, 0.05f, G_BFSettings.CameraStiffness, NewLabel); CameraStiffnessLabel = NewLabel;
+	CamSwivelSlider = MakeCameraSlider(TEXT("Schwenkgeschwindigkeit"), 1.f, 10.f, 0.1f, G_BFSettings.CameraSwivelSpeed, NewLabel); CameraSwivelLabel = NewLabel;
+	CamTransitionSlider = MakeCameraSlider(TEXT("Übergangsgeschwindigkeit"), 1.f, 2.f, 0.1f, G_BFSettings.CameraTransitionSpeed, NewLabel); CameraTransitionLabel = NewLabel;
+	MakeButton(CameraPanel, TEXT("Kamerawackeln: AUS"), [this](){ bPendingCameraShake = !bPendingCameraShake; RefreshSettingsLabels(); }, 340.f, &CameraShakeLabel);
+	// Setzt nur die Anzeige; gespeichert wird mit "Speichern und zurück".
+	MakeButton(CameraPanel, TEXT("Kamera auf Standard"), [this]()
+	{
+		const FBFPhysicsProfileData& ProfileData = GetBFPhysicsProfileData();
+		const BFSettingsData Defaults;
+		CamDistSlider->SetValue(ProfileData.CameraDistance);
+		CamHeightSlider->SetValue(ProfileData.CameraHeight);
+		FovSlider->SetValue(ProfileData.CameraFov);
+		CamAngleSlider->SetValue(0.f);
+		CamStiffnessSlider->SetValue(Defaults.CameraStiffness);
+		CamSwivelSlider->SetValue(Defaults.CameraSwivelSpeed);
+		CamTransitionSlider->SetValue(Defaults.CameraTransitionSpeed);
+		bPendingCameraShake = Defaults.bCameraShake;
+		RefreshSettingsLabels();
+	});
+	MakeButton(CameraPanel, TEXT("Speichern und zurück"), [this]()
+	{
+		auto Read = [this](USlider* S) { return SnapSettingsSliderValue(S, S->GetValue()); };
+		G_BFSettings.CameraDistance = Read(CamDistSlider);
+		G_BFSettings.CameraHeight = Read(CamHeightSlider);
+		G_BFSettings.CameraFov = Read(FovSlider);
+		G_BFSettings.CameraAngle = Read(CamAngleSlider);
+		G_BFSettings.CameraStiffness = Read(CamStiffnessSlider);
+		G_BFSettings.CameraSwivelSpeed = Read(CamSwivelSlider);
+		G_BFSettings.CameraTransitionSpeed = Read(CamTransitionSlider);
+		G_BFSettings.bCameraShake = bPendingCameraShake;
 		G_BFSettings.Save();
 		if (auto* PC = PCOf(this)) { PC->CamDistance = G_BFSettings.CameraDistance; PC->CamHeight = G_BFSettings.CameraHeight; PC->CamFov = G_BFSettings.CameraFov; PC->CamAngle = G_BFSettings.CameraAngle; }
-		if (SettingsReturnTarget == 1) ShowPause(true); else ShowMain();
+		// Nicht ShowSettings(): das wuerde noch nicht gespeicherte Lautstaerken verwerfen.
+		SetOnlyVisible(SettingsPanel);
 	});
 
 	// --- Belegung Tastatur / Controller (Mehrfachbelegung, Freeroll) ---
@@ -325,6 +358,7 @@ FReply UBFMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEve
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
+
 void UBFMenuWidget::BeginKeyCapture(bool bGamepad, int32 ActionIndex)
 {
 	const TArray<EBFKeyAction>& Actions = bGamepad ? PadPanelActions : KeyPanelActions;
@@ -477,6 +511,8 @@ float UBFMenuWidget::SnapSettingsSliderValue(USlider* Slider, float Value) const
 	else if (Slider == FovSlider) Step = 1.f;
 	else if (Slider == CamAngleSlider) Step = 0.5f;
 	else if (Slider == MasterSlider || Slider == SfxSlider || Slider == MusicSlider) Step = 0.01f;
+	else if (Slider == CamStiffnessSlider) Step = 0.05f;
+	else if (Slider == CamSwivelSlider || Slider == CamTransitionSlider) Step = 0.1f;
 	const float Snapped = Step > 0.f ? FMath::GridSnap(Value, Step) : Value;
 	return FMath::Clamp(Snapped, Slider->GetMinValue(), Slider->GetMaxValue());
 }
@@ -486,15 +522,18 @@ void UBFMenuWidget::HandleSettingsSliderChanged(float Value)
 	// P15c: Regler rastet auch beim Mausziehen auf dem festen Schritt ein.
 	// Der Handler setzt den Regler mit genau diesem Wert auf das gerundete
 	// Vielfache; SetValue loest den Delegate erneut aus (dafuer der Schutz).
-	if (!bSnappingSettingsSlider && SettingsPanel)
+	if (!bSnappingSettingsSlider)
 	{
 		bSnappingSettingsSlider = true;
-		for (int32 i = 0; i < SettingsPanel->GetChildrenCount(); ++i)
+		for (UVerticalBox* Panel : {SettingsPanel, CameraPanel})
 		{
-			USlider* S = Cast<USlider>(SettingsPanel->GetChildAt(i));
-			if (!S || !FMath::IsNearlyEqual(S->GetValue(), Value, 1e-4f)) continue;
-			const float Snapped = SnapSettingsSliderValue(S, Value);
-			if (FMath::Abs(Snapped - Value) > 1e-5f) S->SetValue(Snapped);
+			for (int32 i = 0; Panel && i < Panel->GetChildrenCount(); ++i)
+			{
+				USlider* S = Cast<USlider>(Panel->GetChildAt(i));
+				if (!S || !FMath::IsNearlyEqual(S->GetValue(), Value, 1e-4f)) continue;
+				const float Snapped = SnapSettingsSliderValue(S, Value);
+				if (FMath::Abs(Snapped - Value) > 1e-5f) S->SetValue(Snapped);
+			}
 		}
 		bSnappingSettingsSlider = false;
 	}
@@ -524,6 +563,17 @@ void UBFMenuWidget::RefreshSettingsLabels()
 		AngleText.ReplaceInline(TEXT("."), TEXT(","));
 		CameraAngleLabel->SetText(FText::FromString(FString::Printf(TEXT("Kamera-Winkel: %s° (+ = steiler, - = flacher)"), *AngleText)));
 	}
+	auto SetDecimal = [this](UTextBlock* Label, USlider* Slider, const TCHAR* Name, int32 Digits, const TCHAR* Hint)
+	{
+		if (!Label || !Slider) return;
+		FString Text = FString::Printf(TEXT("%.*f"), Digits, SnapSettingsSliderValue(Slider, Slider->GetValue()));
+		Text.ReplaceInline(TEXT("."), TEXT(","));
+		Label->SetText(FText::FromString(FString::Printf(TEXT("%s: %s%s"), Name, *Text, Hint)));
+	};
+	SetDecimal(CameraStiffnessLabel, CamStiffnessSlider, TEXT("Steifheit"), 2, TEXT(" (niedriger = bei Tempo weiter weg)"));
+	SetDecimal(CameraSwivelLabel, CamSwivelSlider, TEXT("Schwenkgeschwindigkeit"), 1, TEXT(" (rechter Stick)"));
+	SetDecimal(CameraTransitionLabel, CamTransitionSlider, TEXT("Übergangsgeschwindigkeit"), 1, TEXT(" (Ball-/Autokamera)"));
+	if (CameraShakeLabel) CameraShakeLabel->SetText(FText::FromString(bPendingCameraShake ? TEXT("Kamerawackeln: AN") : TEXT("Kamerawackeln: AUS")));
 }
 
 UTextBlock* UBFMenuWidget::MakeText(UPanelWidget* Parent, const FString& Label, float Size, FLinearColor Col)
@@ -558,7 +608,7 @@ void UBFMenuWidget::SetOnlyVisible(UWidget* Visible)
 {
 	// Panelwechsel beendet eine laufende Belegungsaufnahme.
 	if (Visible != KeysPanel && Visible != PadKeysPanel) CancelKeyCapture();
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(W == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	for (int32 i = 0; i < PanelBoxes.Num() && i < PanelBackdrops.Num(); ++i)
 		if (PanelBackdrops[i]) PanelBackdrops[i]->SetVisibility(PanelBoxes[i] == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -580,13 +630,23 @@ void UBFMenuWidget::ShowSettings(bool bFromPause)
 	if (MasterSlider) MasterSlider->SetValue(SnapSettingsSliderValue(MasterSlider, G_BFSettings.MasterVolume));
 	if (SfxSlider) SfxSlider->SetValue(SnapSettingsSliderValue(SfxSlider, G_BFSettings.SfxVolume));
 	if (MusicSlider) MusicSlider->SetValue(SnapSettingsSliderValue(MusicSlider, G_BFSettings.MusicVolume));
-	if (CamDistSlider) CamDistSlider->SetValue(SnapSettingsSliderValue(CamDistSlider, G_BFSettings.CameraDistance));
-	if (CamHeightSlider) CamHeightSlider->SetValue(SnapSettingsSliderValue(CamHeightSlider, G_BFSettings.CameraHeight));
-	if (FovSlider) FovSlider->SetValue(SnapSettingsSliderValue(FovSlider, G_BFSettings.CameraFov));
-	if (CamAngleSlider) CamAngleSlider->SetValue(SnapSettingsSliderValue(CamAngleSlider, G_BFSettings.CameraAngle));
 	RefreshNightLabels();
 	RefreshSettingsLabels();
 	SetOnlyVisible(SettingsPanel);
+}
+void UBFMenuWidget::ShowCameraSettings()
+{
+	auto Set = [this](USlider* S, float Value) { if (S) S->SetValue(SnapSettingsSliderValue(S, Value)); };
+	Set(CamDistSlider, G_BFSettings.CameraDistance);
+	Set(CamHeightSlider, G_BFSettings.CameraHeight);
+	Set(FovSlider, G_BFSettings.CameraFov);
+	Set(CamAngleSlider, G_BFSettings.CameraAngle);
+	Set(CamStiffnessSlider, G_BFSettings.CameraStiffness);
+	Set(CamSwivelSlider, G_BFSettings.CameraSwivelSpeed);
+	Set(CamTransitionSlider, G_BFSettings.CameraTransitionSpeed);
+	bPendingCameraShake = G_BFSettings.bCameraShake;
+	RefreshSettingsLabels();
+	SetOnlyVisible(CameraPanel);
 }
 void UBFMenuWidget::ShowKeyPanel(bool bGamepad, int32 ReturnTarget)
 {
@@ -619,7 +679,7 @@ void UBFMenuWidget::ShowResults(bool bShow)
 void UBFMenuWidget::HideAll()
 {
 	CancelKeyCapture();
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(ESlateVisibility::Collapsed);
 	for (UBorder* Frame : PanelBackdrops)
 		if (Frame) Frame->SetVisibility(ESlateVisibility::Collapsed);

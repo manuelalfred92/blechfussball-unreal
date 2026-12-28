@@ -689,6 +689,147 @@ namespace BFCameraRig
 			FVector::UpVector, true).Position;
 	}
 
+	// --- P16: Autokamera-Zustand, Schwenken, Uebergang ---
+
+	// Steifheit (0..1): 1 = fester Abstand, 0 = bei Hoechsttempo 40 % weiter weg.
+	inline float StiffnessScale(float Stiffness, float Speed)
+	{
+		return 1.f + 0.4f * (1.f - FMath::Clamp(Stiffness, 0.f, 1.f)) * FMath::Clamp(Speed / BFConfig::BoostMaxSpeed, 0.f, 1.f);
+	}
+
+	struct FCarCameraState
+	{
+		bool bValid = false;
+		float HeadingYawDeg = 0.f; // Zielrichtung (waagrecht)
+		float TumbleHold = 0.f;    // Restzeit, in der die Richtung nach einem Ueberschlag haelt
+		FVector Forward = FVector(1.f, 0.f, 0.f);
+		FVector Up = FVector::UpVector;
+		FVector ViewUp = FVector::UpVector;
+		float Length = 0.f;
+	};
+
+	// Ueberschlagen: Drehung, die die Nase kippt. Reines Gieren (um Welt-oben)
+	// und reines Rollen (um die Laengsachse) zaehlen nicht.
+	inline float TumbleRate(const FQuat& Rot, const FVector& AngVel)
+	{
+		const FVector Nose = Rot.GetForwardVector();
+		const FVector NoRoll = AngVel - Nose * DotP(AngVel, Nose);
+		return (float)FVector2D(NoRoll.X, NoRoll.Y).Size();
+	}
+
+	// Am Boden/an der Wand gilt die Nase, in der Luft ebenso - ausser waehrend
+	// eines Flips: Dort schwenkt die waagrechte Nasenrichtung hin und zurueck
+	// (Nutzervideo 28.12.2026, 11,8-12,6 s) und riss die Kamera mit.
+	inline void UpdateCarHeading(FCarCameraState& S, const FQuat& Rot, const FVector& AngVel, bool bGrounded, float Dt)
+	{
+		constexpr float TumbleLimit = 2.f;    // rad/s
+		constexpr float TumbleRelease = 0.35f; // s
+		if (bGrounded) S.TumbleHold = 0.f;
+		else if (TumbleRate(Rot, AngVel) > TumbleLimit) S.TumbleHold = TumbleRelease;
+		else S.TumbleHold = FMath::Max(0.f, S.TumbleHold - Dt);
+		if (S.TumbleHold > 0.f && S.bValid) return;
+		const FVector Nose = Rot.GetForwardVector();
+		if (FVector2D(Nose.X, Nose.Y).Size() < 0.2f) return; // Nase fast senkrecht: halten
+		S.HeadingYawDeg = FMath::RadiansToDegrees(FMath::Atan2((float)Nose.Y, (float)Nose.X));
+	}
+
+	// Dreht Current in der Ebene senkrecht zu U um den Anteil Alpha zum Ziel
+	// (kuerzester Winkelweg). Kein Mischen von Punkten: auch bei 180 Grad bleibt
+	// die Kamera auf ihrer Hoehe und laeuft nicht durch das Auto.
+	inline FVector SmoothForward(const FVector& Current, const FVector& Target, const FVector& U, float Alpha)
+	{
+		const FVector C = Current - U * DotP(Current, U);
+		const FVector T = Target - U * DotP(Target, U);
+		if (C.SizeSquared() < 1e-4f || T.SizeSquared() < 1e-4f) return Target;
+		const FVector CN = C.GetSafeNormal(), TN = T.GetSafeNormal();
+		const float Angle = FMath::Atan2((float)DotP(U, FVector::CrossProduct(CN, TN)), (float)DotP(CN, TN));
+		return CN.RotateAngleAxis(FMath::RadiansToDegrees(Angle) * FMath::Clamp(Alpha, 0.f, 1.f), U);
+	}
+
+	struct FCameraPose
+	{
+		FVector Focus = FVector::ZeroVector;
+		FVector Position = FVector::ZeroVector;
+		FVector LookDir = FVector(1.f, 0.f, 0.f);
+		FVector Up = FVector::UpVector;     // Drehachse fuer das Schwenken
+		FVector ViewUp = FVector::UpVector; // Bild-oben
+	};
+
+	// Autokamera: Richtung, Hochachse und Abstand werden relativ zum Auto
+	// geglaettet. Bisher lief die Weltposition nach (Tempo/10 Rueckstand).
+	inline FCameraPose UpdateCarCamera(FCarCameraState& S, const FVector& Center, const FQuat& Rot, const FVector& AngVel,
+		bool bGrounded, float Distance, float Height, float AngleDeg, float Dt)
+	{
+		UpdateCarHeading(S, Rot, AngVel, bGrounded, Dt);
+		const float YawRad = FMath::DegreesToRadians(S.HeadingYawDeg);
+		const FVector Heading(FMath::Cos(YawRad), FMath::Sin(YawRad), 0.f);
+		const float UpAlpha = S.bValid ? 1.f - FMath::Exp(-8.f * Dt) : 1.f;
+		const float Alpha = S.bValid ? 1.f - FMath::Exp(-SmoothingRate * Dt) : 1.f;
+		S.Up = SmoothUp(S.Up, EffectiveUp(Rot.GetUpVector(), bGrounded), UpAlpha, Rot.GetRightVector());
+		S.Forward = SmoothForward(S.Forward, CarCameraForward(Rot.GetForwardVector(), Heading, S.Up), S.Up, Alpha);
+		const FCarCameraResult R = ComputeCarCamera(Center, S.Forward, Distance, Height, S.Up, true, AngleDeg);
+		S.ViewUp = SmoothUp(S.ViewUp, CarCameraViewUp(R.ForwardPlane, S.Up), UpAlpha, Rot.GetRightVector());
+
+		FCameraPose P;
+		P.Focus = InsideArena(Center) ? Center : ClampToInterior(Center);
+		const FVector Offset = R.Position - P.Focus;
+		const float Full = (float)Offset.Size();
+		// Heran sofort (Wand), wieder hinaus weich.
+		S.Length = S.bValid ? FMath::Min(Full, FMath::Lerp(S.Length, Full, Alpha)) : Full;
+		P.Position = P.Focus + Offset.GetSafeNormal() * S.Length;
+		P.LookDir = (R.LookTarget - P.Position).GetSafeNormal(1e-6, R.ForwardPlane);
+		P.Up = S.Up;
+		P.ViewUp = S.ViewUp;
+		S.bValid = true;
+		return P;
+	}
+
+	// Rechter Stick: ganze Kamera um das Auto drehen. Yaw + = nach rechts
+	// blicken, Pitch + = nach oben. 0/0 laesst die Pose exakt unveraendert.
+	constexpr float SwivelMaxYawDeg = 150.f;
+	constexpr float SwivelMaxPitchDeg = 35.f;
+	inline void ApplySwivel(FCameraPose& P, float YawDeg, float PitchDeg, bool bAllowOutside)
+	{
+		if (FMath::Abs(YawDeg) < 0.01f && FMath::Abs(PitchDeg) < 0.01f) return;
+		FVector Off = (P.Position - P.Focus).RotateAngleAxis(YawDeg, P.Up);
+		P.LookDir = PitchLookDirection(P.LookDir.RotateAngleAxis(YawDeg, P.Up), P.Up, -PitchDeg);
+		const float Len = (float)Off.Size();
+		const FVector Flat = Off - P.Up * DotP(Off, P.Up);
+		if (Len > 1.f && Flat.SizeSquared() > 1.f)
+		{
+			// Beim Hochblicken nicht unter das Auto sinken (Boden/Wand).
+			const float Elev = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((float)DotP(Off, P.Up) / Len, -1.f, 1.f)));
+			const float NewElev = FMath::DegreesToRadians(FMath::Clamp(Elev - PitchDeg, FMath::Min(Elev, 2.f), 80.f));
+			Off = Flat.GetSafeNormal() * (FMath::Cos(NewElev) * Len) + P.Up * (FMath::Sin(NewElev) * Len);
+		}
+		auto Clamp = [&P, bAllowOutside](FVector Q)
+		{
+			if (!bAllowOutside || BallCamFocusInGoal(P.Focus)) return ClampToInterior(Q);
+			if (InsideBallCamVolume(Q, P.Focus)) return Q;
+			Q.Z = FMath::Clamp(Q.Z, WallMargin * 0.75f, BFConfig::FieldHeight - WallMargin);
+			return InsideBallCamVolume(Q, P.Focus) ? Q : ClampToInterior(Q);
+		};
+		FVector Q = Clamp(P.Focus + Off);
+		// Auto dicht an der Wand: nicht ins Auto hinein, sondern darueber.
+		constexpr float MinDist = 150.f;
+		if ((Q - P.Focus).Size() < MinDist) Q = Clamp(Q + P.Up * MinDist);
+		P.Position = Q;
+	}
+
+	// Uebergang Ball-/Autokamera: Versatz zum Auto als Gier/Hoehe/Abstand
+	// mischen, damit die Kamera um das Auto herum und nicht hindurch faehrt.
+	inline FVector BlendOrbit(const FVector& From, const FVector& To, float Alpha)
+	{
+		const float LenA = (float)From.Size(), LenB = (float)To.Size();
+		if (LenA < 1.f || LenB < 1.f) return FMath::Lerp(From, To, Alpha);
+		const float YawA = FMath::RadiansToDegrees(FMath::Atan2((float)From.Y, (float)From.X));
+		const float YawB = FMath::RadiansToDegrees(FMath::Atan2((float)To.Y, (float)To.X));
+		const float Yaw = FMath::DegreesToRadians(YawA + WrapAngleDeg(YawB - YawA) * Alpha);
+		const float Elev = FMath::Lerp(FMath::Asin(FMath::Clamp((float)From.Z / LenA, -1.f, 1.f)), FMath::Asin(FMath::Clamp((float)To.Z / LenB, -1.f, 1.f)), Alpha);
+		const float Len = FMath::Lerp(LenA, LenB, Alpha);
+		return FVector(FMath::Cos(Yaw) * FMath::Cos(Elev), FMath::Sin(Yaw) * FMath::Cos(Elev), FMath::Sin(Elev)) * Len;
+	}
+
 	// Geglaetteter Zustand der Ballkamera: lokaler Gierwinkel,
 	// Hoehenwinkel und Abstand werden einzeln mit 1-exp(-10*dt)
 	// gegen das Ziel gezogen. Up/BasisA/BasisB beschreiben den

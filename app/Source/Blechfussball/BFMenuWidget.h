@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
 #include "UObject/NoExportTypes.h"
@@ -41,6 +41,7 @@ public:
 	void ShowControls();
 	// bFromPause: "Speichern und zurueck" fuehrt in die Pause (sonst Hauptmenue).
 	void ShowSettings(bool bFromPause = false);
+	void ShowCameraSettings(); // Einstellungen -> Kamera
 	// Belegung Tastatur (bGamepad=false) oder Controller (bGamepad=true);
 	// ReturnTarget: 0 = Einstellungen, 1 = Pause, 2 = Steuerung.
 	void ShowKeyPanel(bool bGamepad, int32 ReturnTarget);
@@ -67,6 +68,7 @@ public:
 	UPROPERTY() UVerticalBox* TrainingPanel = nullptr;
 	UPROPERTY() UVerticalBox* ControlsPanel = nullptr;
 	UPROPERTY() UVerticalBox* SettingsPanel = nullptr;
+	UPROPERTY() UVerticalBox* CameraPanel = nullptr;
 	UPROPERTY() UVerticalBox* KeysPanel = nullptr;
 	UPROPERTY() UVerticalBox* PadKeysPanel = nullptr;
 	UPROPERTY() UVerticalBox* ControlsKeyBox = nullptr;
@@ -104,6 +106,9 @@ public:
 	UPROPERTY() USlider* CamHeightSlider = nullptr;
 	UPROPERTY() USlider* FovSlider = nullptr;
 	UPROPERTY() USlider* CamAngleSlider = nullptr;
+	UPROPERTY() USlider* CamStiffnessSlider = nullptr;
+	UPROPERTY() USlider* CamSwivelSlider = nullptr;
+	UPROPERTY() USlider* CamTransitionSlider = nullptr;
 	UPROPERTY() UTextBlock* MasterVolumeLabel = nullptr;
 	UPROPERTY() UTextBlock* SfxVolumeLabel = nullptr;
 	UPROPERTY() UTextBlock* MusicVolumeLabel = nullptr;
@@ -111,10 +116,15 @@ public:
 	UPROPERTY() UTextBlock* CameraHeightLabel = nullptr;
 	UPROPERTY() UTextBlock* CameraFovLabel = nullptr;
 	UPROPERTY() UTextBlock* CameraAngleLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraStiffnessLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraSwivelLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraTransitionLabel = nullptr;
+	UPROPERTY() UTextBlock* CameraShakeLabel = nullptr;
 	// USlider::OnValueChanged (dynamischer Delegate, Bindung in BuildTree).
 	UFUNCTION() void HandleSettingsSliderChanged(float Value);
 	// P15c: Reentranzschutz, waehrend der Handler den Regler auf den Schritt setzt.
 	bool bSnappingSettingsSlider = false;
+	bool bPendingCameraShake = false; // Kamera-Panel, erst mit Speichern uebernommen
 	int32 SelectedFormat = 2;
 	int32 SelectedDifficulty = 1;
 	int32 SelectedTraining = 0;

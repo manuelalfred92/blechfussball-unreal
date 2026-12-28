@@ -26,16 +26,6 @@ static void LookAtTarget(ABFCameraPawn* Pawn, const FVector& Target)
 	if (Pawn->Boom) Pawn->Boom->SetRelativeRotation(FRotator(Pitch, Yaw, 0.f));
 }
 
-static void SetCameraRotation(ABFCameraPawn* Pawn, float PitchDeg, float YawDeg)
-{
-	if (Pawn->Boom) Pawn->Boom->SetRelativeRotation(FRotator(PitchDeg, YawDeg, 0.f));
-}
-
-static void SetCameraRotationFromLook(ABFCameraPawn* Pawn, const FVector& LookDir, const FVector& UpHint)
-{
-	if (Pawn->Boom) Pawn->Boom->SetRelativeRotation(BFCameraRig::CameraRotationFromLook(LookDir, UpHint));
-}
-
 static float ViewportAspect(ABFPlayerController* PC)
 {
 	int32 SizeX = 0, SizeY = 0;
@@ -148,83 +138,110 @@ void ABFCameraPawn::Tick(float DeltaSeconds)
 		SetActorLocation(FMath::Lerp(GetActorLocation(), Desired, 1.f - FMath::Exp(-3.f * DeltaSeconds)));
 		LookAtTarget(this, Center);
 		BallCamState.bValid = false;
-		bLastBallCam = false;
+		bCamLive = false;
 		return;
 	}
-	// Verfolgungskamera: Position = Auto minus Blickrichtung * Abstand, auf
-	// die Arena geklemmt (sonst landet sie hinter der Torwand beim Kickoff).
 	// P11-2: Orbitzentrum ist der ruhige Punkt angezeigte SimPos +
 	// (0,0,23,69) in Welt-Hochachse (GetOrbitCenter), modusabhaengig aus
 	// der angezeigten (interpolierten) Actor-Lage zurueckgerechnet - nicht
 	// die Modellmitte, sonst wackelt die Kamera bei Flips.
 	const FVector Center = Car->GetOrbitCenter();
-	// P7b-Fund 1: Heading (BFHeadingYawDeg) - kein 180°-Sprung bei
-	// Pitch > 90° / vertikalem Vorne; letzte Yaw halten.
-	LastCarYawDeg = BFHeadingYawDeg(Car->GetActorQuat(), LastCarYawDeg); // angezeigte Lage, nicht der 60-Hz-Schritt
-	FVector Fwd(FMath::Cos(FMath::DegreesToRadians(LastCarYawDeg)), FMath::Sin(FMath::DegreesToRadians(LastCarYawDeg)), 0.f);
-	// Fwd bleibt nur die Blick-/Anfahrrichtung.
-	const bool bBallCamActive = PC->bBallCam && PC->LocalBall() != nullptr;
-	if (bBallCamActive != bLastBallCam)
+	ABFBallActor* Ball = PC->LocalBall();
+	const bool bBall = PC->bBallCam && Ball != nullptr;
+	// Spielbeginn oder Versetzen (Anstoss, Respawn, Reset): ohne Schleppe neu ansetzen.
+	const bool bFresh = !bCamLive || FVector::DistSquared(Center, LastCenter) > FMath::Square(500.f);
+	if (bFresh)
 	{
-		BallCamState.bValid = false; // Moduswechsel: ohne Schleppe neu ansetzen
-		CarCamUp = CarCamViewUp = FVector::UpVector;
-		bLastBallCam = bBallCamActive;
+		BallCamState.bValid = CarCamState.bValid = false;
+		TransitionAlpha = 1.f;
+		SpeedSmooth = 0.f;
 	}
-	if (bBallCamActive)
+	else if (bBall != bLastBallCam)
+	{
+		BallCamState.bValid = CarCamState.bValid = false;
+		TransitionAlpha = 0.f;
+		TransitionOffset = LastOffset;
+		TransitionRot = LastRot;
+	}
+	bLastBallCam = bBall;
+	bCamLive = true;
+	LastCenter = Center;
+
+	SpeedSmooth = FMath::Lerp(SpeedSmooth, (float)Car->SimVel.Size(), 1.f - FMath::Exp(-3.f * DeltaSeconds));
+	const float Scale = BFCameraRig::StiffnessScale(G_BFSettings.CameraStiffness, SpeedSmooth);
+	const float Distance = G_BFSettings.CameraDistance * Scale;
+	const float Height = G_BFSettings.CameraHeight * Scale;
+
+	BFCameraRig::FCameraPose Pose;
+	if (bBall)
 	{
 		// P11-1 Ballkamera (BFCameraRig): Ziel aus Orbitzentrum und
 		// (interpolierter) Ballposition, dann Gier, Hoehenwinkel und
 		// Abstand einzeln glaetten und Position UND Blick daraus bilden.
-		// Bei horizontalem Ballabstand < 150 uu den letzten Gierwinkel halten.
-		const FVector BallPos = PC->LocalBall()->GetActorLocation();
+		const FVector BallPos = Ball->GetActorLocation();
 		const float Aspect = ViewportAspect(PC);
-		// Wandfix: Fahrzeug-Hochachse aus der angezeigten Rotation
-		// und Bodenkontakt; die Rig bildet daraus die weiche Hochachse U.
-		const FVector CarUp = Car->GetActorQuat().GetUpVector();
 		const BFCameraRig::FBallCameraResult Desired = BFCameraRig::ComputeBallCamera(
-			Center, BallPos, G_BFSettings.CameraDistance, G_BFSettings.CameraHeight,
-			G_BFSettings.CameraFov, Aspect, CarUp, Car->bSimGrounded, G_BFSettings.CameraAngle);
-		// Gier im lokalen Rahmen halten, wenn der Ball in der Ebene
-		// senkrecht zu U weniger als 150 uu entfernt ist.
+			Center, BallPos, Distance, Height, G_BFSettings.CameraFov, Aspect,
+			Car->GetActorQuat().GetUpVector(), Car->bSimGrounded, G_BFSettings.CameraAngle);
+		// Gier halten, wenn der Ball waagrecht weniger als 150 uu entfernt ist.
 		BFCameraRig::SmoothBallCamera(BallCamState, Desired, DeltaSeconds, Desired.HorizontalDist < 150.f);
-		const FVector Position = BFCameraRig::SmoothedCameraPosition(Desired.Focus, BallCamState);
-		const FVector LookDir = BFCameraRig::ComputeClampedLookDirection(Position, Center, BallPos,
-			G_BFSettings.CameraFov, Aspect);
-		SetActorLocation(Position);
-		// P15b (wie im Referenzvideo): Horizont bleibt aufrecht, die Kamera
-		// steht an der Wand notfalls draussen und sieht durch sie hindurch.
-		UpdateWallFade(Position, Center, BallPos);
-		SetCameraRotationFromLook(this, LookDir, FVector::UpVector);
-		if (Cam) Cam->FieldOfView = G_BFSettings.CameraFov;
-		return;
+		Pose.Focus = Desired.Focus;
+		Pose.Position = BFCameraRig::SmoothedCameraPosition(Desired.Focus, BallCamState);
+		Pose.LookDir = BFCameraRig::ComputeClampedLookDirection(Pose.Position, Center, BallPos, G_BFSettings.CameraFov, Aspect);
 	}
-	ResetWallFade();
-	// Blickziel knapp vor dem Auto (statt 1000 uu +120 hoch): Bei
-	// Abstand 650, Hoehe 260 und FOV 75 liegt die Blickachse ~15,4 deg
-	// unter der Horizontalen, das Auto selbst ~21,8 deg darunter -
-	// also nur ~6,5 deg unter der Achse, d. h. im unteren Bildbereich
-	// (ca. 64 % Bildhoehe bei 16:9), oberes Drittel bleibt Spielfeld.
-	// Mit dem alten Ziel (1000 uu) lag das Auto ~14-28 deg unter der
-	// Achse, also am/unter dem unteren Bildrand.
-	// Wandfix: Autokamera in der Ebene senkrecht zur weichen
-	// Hochachse U (Fahrzeug-Up, nur im Bodenkontakt), Blickziel
-	// Center + FwdPlane*150 + U*40 und Rotation aus U - kein
-	// Abstand 0, keine Position ausserhalb der Arena.
-	// P15b: an der Wand folgt die Kamera der echten Fahrtrichtung (auch
-	// senkrecht); auf ebener Fahrbahn bleibt es bei der waagrechten.
-	const FQuat CarRot = Car->GetActorQuat();
-	const float UpAlpha = 1.f - FMath::Exp(-8.f * DeltaSeconds);
-	CarCamUp = BFCameraRig::SmoothUp(CarCamUp, BFCameraRig::EffectiveUp(CarRot.GetUpVector(), Car->bSimGrounded),
-		UpAlpha, CarRot.GetRightVector());
-	const FVector CamFwd = BFCameraRig::CarCameraForward(CarRot.GetForwardVector(), Fwd, CarCamUp);
-	const BFCameraRig::FCarCameraResult Desired = BFCameraRig::ComputeCarCamera(
-		Center, CamFwd, G_BFSettings.CameraDistance, G_BFSettings.CameraHeight, CarCamUp, true, G_BFSettings.CameraAngle);
-	CarCamViewUp = BFCameraRig::SmoothUp(CarCamViewUp, BFCameraRig::CarCameraViewUp(Desired.ForwardPlane, CarCamUp),
-		UpAlpha, CarRot.GetRightVector());
-	SetActorLocation(FMath::Lerp(GetActorLocation(), Desired.Position, 1.f - FMath::Exp(-10.f * DeltaSeconds)));
-	FVector LookDir = Desired.LookTarget - GetActorLocation();
-	if (LookDir.SizeSquared() < 1.f) LookDir = Desired.ForwardPlane;
-	// Position lokal an der Wand, Horizont aufrecht (senkrechte Fahrt: s. o.).
-	SetCameraRotationFromLook(this, LookDir, CarCamViewUp);
+	else
+	{
+		Pose = BFCameraRig::UpdateCarCamera(CarCamState, Center, Car->GetActorQuat(), Car->SimAngVel,
+			Car->bSimGrounded, Distance, Height, G_BFSettings.CameraAngle, DeltaSeconds);
+	}
+
+	// Rechter Stick schwenkt; losgelassen kehrt die Kamera zurueck.
+	const FVector2D Stick = PC->CameraStick();
+	const FVector2D SwivelTarget(Stick.X * BFCameraRig::SwivelMaxYawDeg, Stick.Y * BFCameraRig::SwivelMaxPitchDeg);
+	Swivel = bFresh ? FVector2D::ZeroVector
+		: FMath::Lerp(Swivel, SwivelTarget, 1.f - FMath::Exp(-1.5f * G_BFSettings.CameraSwivelSpeed * DeltaSeconds));
+	BFCameraRig::ApplySwivel(Pose, Swivel.X, Swivel.Y, bBall);
+
+	FVector Position = Pose.Position;
+	FRotator Rot = BFCameraRig::CameraRotationFromLook(Pose.LookDir, Pose.ViewUp);
+	if (TransitionAlpha < 1.f)
+	{
+		TransitionAlpha = FMath::Min(1.f, TransitionAlpha + DeltaSeconds * G_BFSettings.CameraTransitionSpeed / 0.45f);
+		const float A = FMath::SmoothStep(0.f, 1.f, TransitionAlpha);
+		const FVector Blend = Center + BFCameraRig::BlendOrbit(TransitionOffset, Position - Center, A);
+		Position = BFCameraRig::InsideBallCamVolume(Blend, Pose.Focus) ? Blend : BFCameraRig::ClampToInterior(Blend);
+		Rot = TransitionRot + (Rot - TransitionRot).GetNormalized() * A;
+	}
+	LastOffset = Position - Center;
+	LastRot = Rot;
+
+	// P15b: Die Ballkamera steht an der Wand notfalls draussen und sieht
+	// hindurch; die Autokamera nur noch waehrend des Uebergangs.
+	if (Ball && (bBall || TransitionAlpha < 1.f)) UpdateWallFade(Position, Center, Ball->GetActorLocation());
+	else ResetWallFade();
+	SetActorLocation(Position);
+	const FRotator Shake = UpdateShake(Car, Ball, bFresh, DeltaSeconds);
+	if (Boom) Boom->SetRelativeRotation(Rot + Shake);
 	if (Cam) Cam->FieldOfView = G_BFSettings.CameraFov;
+}
+
+// Harte Landung, Zusammenstoss oder Balltreffer: kurzes, abklingendes Wackeln
+// nur der Blickrichtung (hoechstens 1,5 Grad). Aus = exakt Null.
+FRotator ABFCameraPawn::UpdateShake(const ABFCarActor* Car, const ABFBallActor* Ball, bool bReset, float DeltaSeconds)
+{
+	const FVector CarVel = Car->SimVel;
+	const FVector BallVel = Ball ? Ball->SimVel : FVector::ZeroVector;
+	const float CarJump = (float)(CarVel - ShakeCarVel).Size();
+	const float BallJump = Ball && FVector::DistSquared(Ball->GetActorLocation(), Car->GetActorLocation()) < FMath::Square(350.f)
+		? (float)(BallVel - ShakeBallVel).Size() : 0.f;
+	ShakeCarVel = CarVel;
+	ShakeBallVel = BallVel;
+	if (bReset || !G_BFSettings.bCameraShake) { ShakeTrauma = 0.f; return FRotator::ZeroRotator; }
+	// Schwelle ueber Boost und Flip-Impuls (500 uu/s).
+	const float Hit = FMath::Max(CarJump, BallJump);
+	if (Hit > 600.f) ShakeTrauma = FMath::Min(1.f, ShakeTrauma + Hit / 2500.f);
+	ShakeTrauma = FMath::Max(0.f, ShakeTrauma - 2.5f * DeltaSeconds);
+	ShakeTime += DeltaSeconds;
+	const float Amp = 1.5f * ShakeTrauma * ShakeTrauma;
+	return FRotator(Amp * FMath::Sin(ShakeTime * 71.f), Amp * FMath::Sin(ShakeTime * 53.f + 1.3f), 0.f);
 }

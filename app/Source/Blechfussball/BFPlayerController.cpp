@@ -653,7 +653,7 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 			{
 				TArray<FKey> AllKeys;
 				EKeys::GetAllKeys(AllKeys);
-				for (const FKey& K : AllKeys)
+\t\t\t\tfor (const FKey& K : AllKeys)
 					if (BFIsRebindableKey(K) || K == EKeys::Escape) RebindCandidates.Add(K);
 			}
 			for (const FKey& K : RebindCandidates)
@@ -956,6 +956,13 @@ void ABFPlayerController::TogglePause()
 	if (MenuWidget) MenuWidget->ShowPause(bPauseOpen);
 	if (bPauseOpen) { SetInputMode(FInputModeGameAndUI()); SetShowMouseCursor(true); }
 	else { SetInputMode(FInputModeGameOnly()); SetShowMouseCursor(false); }
+}
+
+FVector2D ABFPlayerController::CameraStick() const
+{
+	if (!PlayerInput) return FVector2D::ZeroVector;
+	return FVector2D(BFApplyGamepadDeadZone(PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightX)),
+		BFApplyGamepadDeadZone(PlayerInput->GetRawKeyValue(EKeys::Gamepad_RightY)));
 }
 
 void ABFPlayerController::ToggleBallCam()

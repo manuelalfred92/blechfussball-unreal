@@ -15,7 +15,8 @@
 // Belegung Gamepad:
 //   Gamepad_LeftX          -> Steer und Yaw (rechts = +1)
 //   Gamepad_LeftY          -> Pitch (Stick hoch = +1, wie W)
-//   Gamepad_RightX         -> Roll und AirRoll (rechts = +1)
+//   Gamepad_RightX         -> Roll und AirRoll (nur BFBuildInput; im Spiel
+//                             schwenkt der rechte Stick seit P16 die Kamera)
 //   Gamepad_RightTrigger   -> Throttle +1
 //   Gamepad_LeftTrigger    -> Throttle -1 (Bremsen/Rueckwaerts)
 //   Gamepad_FaceButton_Bottom -> Jump
@@ -136,10 +137,11 @@ inline bool BFIsGamepadActionDown(const FBFKeyBindingTable& Keys, EBFKeyAction A
 
 // Baut den FBFInput aus der konfigurierbaren Belegung (Tastatur + Controller).
 // Zuordnung wie bisher, zusaetzlich:
-//   - Controller-Achsen (Gas/Bremse/Lenken/Nicken/Rollen) kommen aus der
+//   - Air-Roll-Taste (PadRoll) gehalten: linker Stick X rollt statt zu gieren.
+//   - Controller-Achsen (Gas/Bremse/Lenken/Nicken) kommen aus der
 //     Tabelle; Sticks mit Deadzone 0.25 und Rescale, Trigger 0..1, Buttons 0/1.
 //   - Freeroll links/rechts (Tastatur Q/E, Controller LB/RB, umbelegbar) rollt
-//     um die Laengsachse und addiert sich zur analogen Roll-Achse.
+//     um die Laengsachse und addiert sich zum Air-Roll.
 //   - Mehrfachbelegung: alle Belegungen einer Aktion sind ODER-verknuepft;
 //     dieselbe Taste darf mehrere Aktionen ausloesen.
 //   - Tastatur-Vorrang bleibt: eine gedrueckte Tastaturtaste schlaegt die
@@ -177,14 +179,16 @@ inline FBFInput BFBuildBoundInput(const FBFKeyBindingTable& Keys,
 	const float PadThrottle = PadAxis(EBFKeyAction::PadThrottle, false, true) - PadAxis(EBFKeyAction::PadBrake, false, true);
 	const float PadSteer = PadAxis(EBFKeyAction::PadSteer, true, false);
 	const float PadPitch = PadAxis(EBFKeyAction::PadPitch, true, false);
-	const float PadRoll = PadAxis(EBFKeyAction::PadRoll, true, false);
+	const bool bAirRoll = PadAction(EBFKeyAction::PadRoll);
+	const float PadYaw = bAirRoll ? 0.f : PadSteer;
+	const float PadRoll = bAirRoll ? PadSteer : 0.f;
 	const float PadFreeRoll = (PadAction(EBFKeyAction::FreeRollRight) ? 1.f : 0.f) - (PadAction(EBFKeyAction::FreeRollLeft) ? 1.f : 0.f);
 
 	FBFInput In;
 	In.Throttle = BFKeyboardOrGamepad(KbThrottle, PadThrottle);
 	In.Steer = BFKeyboardOrGamepad(KbSteer, PadSteer);
 	In.Pitch = BFKeyboardOrGamepad(KbThrottle, PadPitch);
-	In.Yaw = BFKeyboardOrGamepad(KbSteer, PadSteer);
+	In.Yaw = BFKeyboardOrGamepad(KbSteer, PadYaw);
 	In.Roll = BFKeyboardOrGamepad(KbRoll, FMath::Clamp(PadRoll + PadFreeRoll, -1.f, 1.f));
 	In.AirRoll = In.Roll;
 	In.Jump = KbAction(EBFKeyAction::Jump) || PadAction(EBFKeyAction::PadJump);
