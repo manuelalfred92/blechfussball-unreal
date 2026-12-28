@@ -10,7 +10,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 SRC="$REPO/dist/Linux"
 DIST="$REPO/dist"
 ICON="$HERE/art/blechfussball_icon.png"
-VERSION=${1:-0.1.2-alpha1}
+VERSION=${1:-0.1.3-alpha1}
 WORK=${WORK:-$HOME/.bf/pkg}
 rm -rf "$WORK"
 mkdir -p "$WORK"
