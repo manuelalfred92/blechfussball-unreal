@@ -4,6 +4,15 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 5 28.12.2026 - Nutzerfeedback: Torrahmen in Teamfarbe, blauer Torraum sichtbar, LED-Boost-Pads
+
+Nutzerfeedback: „der torrahmen darf auch gefärbt werden, der strafraum auf der blauen seite ist nicht blau gefärbt, die Boost pads sollen 20% kleiner sein und alle orange leuchten aber als wären orange leds eingelassen, auch sollten sie optisch flacher sein".
+
+- **Torrahmen in Teamfarbe:** `SpawnTorMeshActor` fuer den Rahmen nutzt jetzt `FrameTint` Orange (2,30/1,10/0,10) bzw. Blau (0,30/0,80/2,30) auf M_BFBase/Metal (kraeftiger Tint, weil Metal038 den Wert sonst braun/grau daempft); FrameCol (helles Metall) fuer den Rahmen abgeloest.
+- **Blauer Torraum war nicht blau - Ursache/Fix:** Die Fuellung lag mit Oberkante Z = 3 unter dem Mahdstreifen 0 (Oberkante Z = 4), der auf der -X-Seite genau ueber dem Torraum liegt (Stripe i=8 endet auf der +X-Seite bei X = 4708, dort war die Fuellung sichtbar). Jetzt Oberkante Z = 4,8 (ueber den Streifen, unter den weissen Torraum-Linien mit Oberkante 5,5); Farben kraeftiger: `BlueField` (0,02/0,10/0,42), `OrangeField` (0,55/0,18/0,012) - auch fuer die Seitenlinien-Haelften.
+- **Boost-Pads (nur Optik, Pad-Radien der Simulation unveraendert):** 20 % kleiner (PadBigVisualRadius 110 -> 88, PadSmallVisualRadius 62 -> 49,6), flach (Gehaeuse 5 bzw. 4 uu hoch, LED-Oberkante 5,4 bzw. 4,4 statt bisher 22 bzw. 16), alle orange: dunkles flaches Metallgehaeuse (0,16/0,17/0,19), schmaler LED-Ring (1,50/0,40/0,012) + kleine LED-Mitte (1,00/0,26/0,008) als Glow fast buendig in der Gehaeuseoberseite („eingelassene orange LEDs"). Hohe HDR-Werte (3,6/1,25/0,05) wurden unter Bloom weiss-gelb ausgewaschen -> auf 1,5/0,4 gesenkt.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 140,34), Bilder `G3_after_kickoff.png`, `G3_after_drive.png`, Zoom `G3_goal_crop.png` neu (oranger Rahmen, orange LED-Pads, blauer Torraum im Vordergrund). Checks siehe unten.
+
 ## Nachtrag 4 28.12.2026 - Nutzerfeedback: Tor-Rundungen fahrbar (Kollision), hintere Torwand getoent-durchsichtig, Team-Markierungen
 
 Nutzerfeedback: „im tor kann man nicht die Rundungen mit auto fahren. Die hinter Torwand sollte durchsichtig sein aber mit blau bzw orange gefärbt sein. Auch auf dem Spielfeld sollte blaue und orange markierungen deutlich die jeweilige seite zeigen."
@@ -75,6 +84,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 2 (Tribuenen-Korridor, runder Torraum) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 3 (Glas-Torraum, Rueckwand unten gerundet, Torlinie, Z-Fight-Fix) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 4 (Kollisions-Tunnel, getoente Glasrueckwand, Team-Markierungen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Legacy-Messwerte unveraendert, RocketSim-Messwerte siehe Nachtrag 4), `Arena.Dimensions/Normals/Seams/Determinism` gruen; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 5 (Team-Rahmen, blauer Torraum sichtbar, LED-Pads) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 

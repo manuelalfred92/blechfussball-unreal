@@ -621,12 +621,14 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	// G3: Team-Seiten klar markiert - Torraeume in Teamfarbe gefuellt (bis zur
 	// weissen Torraum-Linie 1000 uu vor dem Tor), dunklere Farbtoene, damit sie
 	// unter dem Sonnenlicht nicht auswaschen. -X = Blau, +X = Orange.
-	const FLinearColor BlueField(0.05f, 0.24f, 0.78f);
-	const FLinearColor OrangeField(0.85f, 0.32f, 0.02f);
+	const FLinearColor BlueField(0.02f, 0.10f, 0.42f);
+	const FLinearColor OrangeField(0.55f, 0.18f, 0.012f);
 	for (float Side : {-1.f, 1.f})
 	{
 		const FLinearColor ZoneCol = Side < 0 ? BlueField : OrangeField;
-		Box(World, FVector(Side * (FieldHalfLength - 500.f), 0, 1.5f), FVector(1000.f, GoalHalfWidth * 2 + 600, 3), ZoneCol, 0.f, 0.f, 0.f, 0.8f);
+		// G3: Oberkante 4,8 ueber den Mahdstreifen (top 4) - vorher lag die
+		// -X-Fuellung unter Streifen 0 und war unsichtbar (nur +X war orange).
+		Box(World, FVector(Side * (FieldHalfLength - 500.f), 0, 2.4f), FVector(1000.f, GoalHalfWidth * 2 + 600, 4.8f), ZoneCol, 0.f, 0.f, 0.f, 0.8f);
 	}
 
 	// --- Weiss Linien: Rand, Mittellinie, Mittelkreis, Torraaeume ---
@@ -987,14 +989,18 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			BuildGoalInteriorMeshes(InteriorGlass, InteriorSolid);
 			for (float Side : {-1.f, 1.f})
 			{
+				// G3: Teamfarbe fuer Torrahmen und hintere Torwand (Orange +X, Blau -X)
+				const FLinearColor TeamTint = Side > 0.f ? FLinearColor(1.0f, 0.55f, 0.08f) : FLinearColor(0.10f, 0.45f, 1.0f);
+				// G3: Torrahmen jetzt in Teamfarbe (Metall mit kraeftigerem Team-Tint,
+				// damit der dunkle Metal038-Ton nicht braun/grau ausfaellt)
+				const FLinearColor FrameTint = Side > 0.f ? FLinearColor(2.30f, 1.10f, 0.10f) : FLinearColor(0.30f, 0.80f, 2.30f);
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM"),
-					Side, FrameMesh, FrameCol, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
+					Side, FrameMesh, FrameTint, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
 				// G3: Torraum - Seiten/Dach durchsichtig (Glas wie die Arenawaende),
 				// Rueckwand abgerundet in Teamfarbe.
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorGlassP") : TEXT("BFArenaGoalInteriorGlassM"),
 					Side, InteriorGlass, GlassCol, 0.05f, EBFArenaSurface::Glass, FVector2D(1.f, 1.f));
 				// G3: hintere Torwand durchsichtig, aber in Teamfarbe getoent (Glas, Grunddeckung 0,22)
-				const FLinearColor TeamTint = Side > 0.f ? FLinearColor(1.0f, 0.55f, 0.08f) : FLinearColor(0.10f, 0.45f, 1.0f);
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorBackP") : TEXT("BFArenaGoalInteriorBackM"),
 					Side, InteriorSolid, TeamTint, 0.05f, EBFArenaSurface::Glass, FVector2D(1.f, 1.f), 0.22f);
 			}
@@ -1044,33 +1050,40 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		UE_LOG(LogTemp, Log, TEXT("P9-Rampen: FloorWallRamps %d Dreiecke, WallCeilingRamps %d Dreiecke (Radius %g)"),
 			Geom.FloorWallRamps.TriangleCount(), Geom.WallCeilingRamps.TriangleCount(), BFArenaGeometry::FloorWallRampRadius);
 	}
-	// --- Boost-Pads (Positionen identisch zur Simulation): Ring + leuchtende Scheibe ---
-	// P11-6: gemeinsame Quelle BFConfig::BoostPadDefs (gleiche Reihenfolge wie
-	// FBFSim::Setup / BFGameMode-Paarung per Index).
+	// --- Boost-Pads (Positionen identisch zur Simulation) ---
+	// G3 (Nutzerfeedback): alle Pads 20 % kleiner, optisch flach und orange wie
+	// eingelassene LEDs - dunkles flaches Gehaeuse + schmaler leuchtender
+	// LED-Ring + kleine LED-Mitte, beide fast buendig in der Gehaeuseoberseite.
+	// Nur Optik: die Pad-Radien der Simulation (PadSmallRadius/PadBigRadius)
+	// bleiben unveraendert.
 	for (int32 i = 0; i < BoostPadCount; ++i)
 	{
 		const FVector P(BoostPadDefs[i].X, BoostPadDefs[i].Y, 0.f);
+		// HDR-Werte bewusst niedrig: hoehere Werte wurden unter Bloom zu Weiss-Gelb
+		// ausgewaschen - so bleibt es sattes Orange (LED-Leuchten, kein Scheinwerfer).
+		const FLinearColor OrangeLed(1.50f, 0.40f, 0.012f);  // LED-Ring
+		const FLinearColor OrangeCore(1.00f, 0.26f, 0.008f); // LED-Mitte
+		const FLinearColor MetalDark(0.16f, 0.17f, 0.19f);  // dunkles Gehaeuse
 		if (BoostPadDefs[i].Big)
 		{
-			// G1c: Metallgehaeuse + leuchtender Ring + leuchtende Scheibe.
 			FBFPadVisual V; V.Big = true; V.Phase = (float)(OutPadVisuals.Num() % 7) * 0.9f;
-			V.BaseColor = FLinearColor(1.15f, 0.80f, 0.08f);
-			V.RingColor = FLinearColor(1.70f, 1.20f, 0.18f);
-			const FLinearColor MetalDark(0.45f, 0.48f, 0.52f);
-			V.HousingActor = Cylinder(World, P + FVector(0, 0, 5), PadBigVisualRadius * 1.48f, 10, MetalDark, 0.f, 1.0f, &V.HousingMat, EBFArenaSurface::Metal);
-			V.RingActor = Cylinder(World, P + FVector(0, 0, 10.5f), PadBigVisualRadius * 1.27f, 4, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
-			V.Actor = Cylinder(World, P + FVector(0, 0, 14), PadBigVisualRadius * 0.95f, 16, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			V.BaseColor = OrangeCore;
+			V.RingColor = OrangeLed;
+			const float R = PadBigVisualRadius * 0.8f; // 20 % kleiner (88 statt 110)
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.5f), R * 1.48f, 5.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 4.7f), R * 1.27f, 1.4f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 4.7f), R * 0.32f, 1.4f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
 			OutPadVisuals.Add(V);
 		}
 		else
 		{
 			FBFPadVisual V; V.Big = false; V.Phase = (float)(OutPadVisuals.Num() % 11) * 0.55f;
-			V.BaseColor = FLinearColor(0.18f, 1.00f, 1.25f);
-			V.RingColor = FLinearColor(0.30f, 1.50f, 1.80f);
-			const FLinearColor MetalDark(0.45f, 0.48f, 0.52f);
-			V.HousingActor = Cylinder(World, P + FVector(0, 0, 3.5f), PadSmallVisualRadius * 1.55f, 7, MetalDark, 0.f, 1.0f, &V.HousingMat, EBFArenaSurface::Metal);
-			V.RingActor = Cylinder(World, P + FVector(0, 0, 7.5f), PadSmallVisualRadius * 1.28f, 3, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
-			V.Actor = Cylinder(World, P + FVector(0, 0, 10), PadSmallVisualRadius * 0.92f, 12, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			V.BaseColor = OrangeCore;
+			V.RingColor = OrangeLed;
+			const float R = PadSmallVisualRadius * 0.8f; // 20 % kleiner (49,6 statt 62)
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.f), R * 1.55f, 4.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 3.8f), R * 1.28f, 1.2f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 3.8f), R * 0.34f, 1.2f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
 			OutPadVisuals.Add(V);
 		}
 	}
