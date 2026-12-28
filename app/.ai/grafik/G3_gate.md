@@ -4,6 +4,17 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 4 28.12.2026 - Nutzerfeedback: Tor-Rundungen fahrbar (Kollision), hintere Torwand getoent-durchsichtig, Team-Markierungen
+
+Nutzerfeedback: „im tor kann man nicht die Rundungen mit auto fahren. Die hinter Torwand sollte durchsichtig sein aber mit blau bzw orange gefärbt sein. Auch auf dem Spielfeld sollte blaue und orange markierungen deutlich die jeweilige seite zeigen."
+
+- **Kollision = Optik (Tor-Tunnel, Physikaenderung auf Nutzerwunsch):** `BFArenaGeometry.cpp` `BuildGoals()` erzeugt den Torraum jetzt als denselben abgerundeten Tunnel wie das Sichtmodell: Querschnitt Wi = GoalHalfWidth-10 = 1016,66825, Hi = GoalHeight-10 = 632,775, Eckenradius Ri = 130 (8 Segmente), X von 0 (Tormund) bis Dt = GoalDepth = 1012; Rueckwand-Rundung Rb = 100 (6 Stationen), Cap bei |X| = 6900; im geraden Ring Unterkante Z = 0 ausgelassen (Boden kommt vom Arena-Boden). Damit sind Seiten-/Dach-Rundungen, die Boden-Fugen (Boegen) und die untere Rueckwand-Rundung auch physisch vorhanden - das Auto kann sie fahren. Die alten eckigen Torraumwaende entfallen.
+  - Export (RocketSim-Mesh): **5484 Dreiecke / 2922 Punkte** (vorher 4436/2356; +1048 = 2 x 524 durch 2 x 538 statt 2 x 14 Dreiecke je Tor). `RocketSim.MeshExport` aktualisiert.
+  - Tests: `Arena.Dimensions` prueft Tunnel-Innenbreite/-hoehe (GoalHalfWidth-10 / GoalHeight-10); `Arena.Seams` nimmt Kanten im Torbereich aus (Tunnel ist eine eigene offene Kapsel; ausserhalb weiter jede Kante genau zweimal: 7018 unique Kanten, 0 fehlerhaft). `physiktest.ps1` **78/78**, 31 Legacy-Messwerte unveraendert; RocketSim-Wachen: P12i Tor Einfahrt maxY 6883,1 (vorher 6818,9 - Auto faehrt die hintere Rundung hoch), P12j Stirnwand-Rampe Ende BF (6005,1; 407,8; 44,0) (vorher (5991,1; -942,2; 16,8) - laeuft ueber die Seitenrundung), beide weiter gruen.
+- **Hintere Torwand durchsichtig + teamfarben getoent:** `BFArenaGoalInteriorBackP/M` ist jetzt Glas (`M_ArenaGlass`) in Teamfarbe (Orange +X 1,0/0,55/0,08; Blau -X 0,10/0,45/1,0) mit Grunddeckung 0,22 (neuer Parameter `GlassOpacity` in `SpawnTorMeshActor`); Seiten/Dach weiter `BFArenaGoalInteriorGlassP/M` (GlassCol, 0,05). `Dt = GoalDepth` (6900) gilt jetzt fuer Optik und Kollision gleich.
+- **Feldmarkierungen in Teamfarben:** Torraeume (1000 uu tief bis zur weissen Torraum-Linie, Breite GoalHalfWidth*2+600) gefuellt in Blau (-X) / Orange (+X), dunklere Toene (`BlueField` 0,05/0,24/0,78, `OrangeField` 0,85/0,32/0,02) damit sie unter Sonnenlicht nicht auswaschen; die langen Seitenlinien sind je Haelfte in Teamfarbe (links/-X blau, rechts/+X orange). Weiss bleiben Mittellinie, Mittelkreis, die beiden Rand-Stirnlinien, Torraum-Linien und die Torlinie am Tormund.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 142,19), Bilder `G3_after_kickoff.png`, `G3_after_drive.png`, Zoom `G3_goal_crop.png` (Tor mit getoenter Glasrueckwand). Checks siehe unten.
+
 ## Nachtrag 3 28.12.2026 - Nutzerfeedback: Torraum durchsichtig, Rueckwand unten gerundet, Torlinie, Flackern
 
 Nutzerfeedback (mit Screenshot und eingezeichneter Graskante): „im tor die untere Kante ist nicht abgerundet. Ist die Weisse Linie die Torlinie? oder die markierte Linie (die uebrigens flackert). Bitte mache das Tor innen links, rechts und oben durchsichtig".
@@ -63,6 +74,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag (Torrahmen, ohne Netz) erneut geprueft:** `assetgate.ps1` ASSETGATE OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1 -Port 7778` NETTEST PASS; Headless-Smoke Exit 0, keine Fatal/Assert
 - **Nachtrag 2 (Tribuenen-Korridor, runder Torraum) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 3 (Glas-Torraum, Rueckwand unten gerundet, Torlinie, Z-Fight-Fix) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 4 (Kollisions-Tunnel, getoente Glasrueckwand, Team-Markierungen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Legacy-Messwerte unveraendert, RocketSim-Messwerte siehe Nachtrag 4), `Arena.Dimensions/Normals/Seams/Determinism` gruen; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 

@@ -367,7 +367,7 @@ static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaG
 	const float Wi = GoalHalfWidth - 10.f;
 	const float Hi = GoalHeight - 10.f;
 	const float Ri = 130.f;
-	const float Dt = GoalDepth - 2.f;
+	const float Dt = GoalDepth; // = Kollisions-Cap (6900)
 	const float Rb = 100.f;
 	const float StartX = 40.f; // Rueckseite des Rahmens (XBack), kein Ueberlapp
 	const float ZSink = 3.f;
@@ -469,7 +469,7 @@ static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaG
 // 180 Grad gedreht): Normale/UV/Render-Windung wie CreateArenaRampMesh,
 // NoCollision, CastShadow aus (nur Optik). Material via Paint().
 static void SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, const BFArenaGeometry::FBFMesh& Mesh,
-	FLinearColor Col, float Rough, EBFArenaSurface Surface, const FVector2D& Tiling)
+	FLinearColor Col, float Rough, EBFArenaSurface Surface, const FVector2D& Tiling, float GlassOpacity = -1.f)
 {
 	if (!World || Mesh.IsEmpty()) return;
 	TArray<FVector> Normals;
@@ -514,6 +514,12 @@ static void SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, co
 	PMC->CastShadow = false;
 	PMC->CreateMeshSection(0, Mesh.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 	PMC->SetMaterial(0, Paint(World, Col, Rough, Surface, Tiling));
+	// G3: Glas-Toenung - optionale Grunddeckung (Paint setzt 0,05 fuer Arenaglas)
+	if (Surface == EBFArenaSurface::Glass && GlassOpacity >= 0.f)
+	{
+		if (UMaterialInstanceDynamic* GlassMID = Cast<UMaterialInstanceDynamic>(PMC->GetMaterial(0)))
+			GlassMID->SetScalarParameterValue(TEXT("Opacity"), GlassOpacity);
+	}
 	const FVector Loc(Side * FieldHalfLength, 0.f, 0.f);
 	const FRotator Rot(0.f, Side > 0.f ? 0.f : 180.f, 0.f);
 	Actor->SetActorLocationAndRotation(Loc, Rot);
@@ -612,15 +618,29 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			Box(World, FVector(Cx, 0, 2.f), FVector(1024.f * ArenaHorizontalScale, FieldHalfWidth * 2, 4), GrassStripe, 0.f, 0.f, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
 		}
 	}
-	// Team-Endzonen (dezent, unter den Streifen)
-	Box(World, FVector(-(FieldHalfLength - 300), 0, 1.f), FVector(600, FieldHalfWidth * 2, 2), BlueCol, 0.f, 0.f, 0.f, 0.8f);
-	Box(World, FVector(FieldHalfLength - 300, 0, 1.f), FVector(600, FieldHalfWidth * 2, 2), OrangeCol, 0.f, 0.f, 0.f, 0.8f);
+	// G3: Team-Seiten klar markiert - Torraeume in Teamfarbe gefuellt (bis zur
+	// weissen Torraum-Linie 1000 uu vor dem Tor), dunklere Farbtoene, damit sie
+	// unter dem Sonnenlicht nicht auswaschen. -X = Blau, +X = Orange.
+	const FLinearColor BlueField(0.05f, 0.24f, 0.78f);
+	const FLinearColor OrangeField(0.85f, 0.32f, 0.02f);
+	for (float Side : {-1.f, 1.f})
+	{
+		const FLinearColor ZoneCol = Side < 0 ? BlueField : OrangeField;
+		Box(World, FVector(Side * (FieldHalfLength - 500.f), 0, 1.5f), FVector(1000.f, GoalHalfWidth * 2 + 600, 3), ZoneCol, 0.f, 0.f, 0.f, 0.8f);
+	}
 
 	// --- Weiss Linien: Rand, Mittellinie, Mittelkreis, Torraaeume ---
 	Box(World, FVector(0, 0, 4.f), FVector(60, FieldHalfWidth * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	const float Inset = 160.f;
-	Box(World, FVector(0, -(FieldHalfWidth - Inset), 4.f), FVector(FieldHalfLength * 2 - Inset * 2, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-	Box(World, FVector(0, FieldHalfWidth - Inset, 4.f), FVector(FieldHalfLength * 2 - Inset * 2, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+	// G3: lange Seitenlinien je Haelfte in Teamfarbe (Blau links/-X, Orange rechts/+X)
+	{
+		const float HalfLine = FieldHalfLength - Inset;
+		for (float SY : {-1.f, 1.f})
+		{
+			Box(World, FVector(-HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 4.f), FVector(HalfLine, 60, 3), BlueField, 0.f, 0.f, 0.f, 0.6f);
+			Box(World, FVector(HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 4.f), FVector(HalfLine, 60, 3), OrangeField, 0.f, 0.f, 0.f, 0.6f);
+		}
+	}
 	Box(World, FVector(-(FieldHalfLength - Inset), 0, 4.f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	Box(World, FVector(FieldHalfLength - Inset, 0, 4.f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	// Mittelkreis: weisser Ring (Aussenscheibe + innere Gruenscheibe)
@@ -973,9 +993,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 				// Rueckwand abgerundet in Teamfarbe.
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorGlassP") : TEXT("BFArenaGoalInteriorGlassM"),
 					Side, InteriorGlass, GlassCol, 0.05f, EBFArenaSurface::Glass, FVector2D(1.f, 1.f));
-				const FLinearColor InteriorCol = Side > 0.f ? FLinearColor(0.85f, 0.45f, 0.08f) : FLinearColor(0.10f, 0.40f, 0.95f);
+				// G3: hintere Torwand durchsichtig, aber in Teamfarbe getoent (Glas, Grunddeckung 0,22)
+				const FLinearColor TeamTint = Side > 0.f ? FLinearColor(1.0f, 0.55f, 0.08f) : FLinearColor(0.10f, 0.45f, 1.0f);
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorBackP") : TEXT("BFArenaGoalInteriorBackM"),
-					Side, InteriorSolid, InteriorCol, 0.5f, EBFArenaSurface::Plain, FVector2D(1.f, 1.f));
+					Side, InteriorSolid, TeamTint, 0.05f, EBFArenaSurface::Glass, FVector2D(1.f, 1.f), 0.22f);
 			}
 		}
 

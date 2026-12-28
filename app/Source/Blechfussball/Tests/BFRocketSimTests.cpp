@@ -71,8 +71,10 @@ bool FBFRocketSimMeshExport::RunTest(const FString& Parameters)
 		// BFArenaGeometry::Build(); Aenderung hier = Geometrie-Aenderung.
 		// P12j: Tor-Rampen-Anfasung an der Stirnwand (GoalRampTaper 384,
 		// 6 Stationen) erhoeht die deterministische Zahl (vorher 3592/1912).
-		TestTrue(TEXT("Export-Dreiecke = 4436 (runde Ecken + Tor-Anfasung P12j)"), NumTris == 4436);
-		TestTrue(TEXT("Export-Punkte = 2356 (runde Ecken + Tor-Anfasung P12j)"), NumVerts == 2356);
+		// G3: Torraum-Kollision als abgerundeter Tunnel (2 x 538 statt 2 x 14
+		// Dreiecke -> +1048) ergibt 5484/2922.
+		TestTrue(TEXT("Export-Dreiecke = 5484 (runde Ecken + Tor-Anfasung P12j + Tor-Tunnel G3)"), NumTris == 5484);
+		TestTrue(TEXT("Export-Punkte = 2922 (runde Ecken + Tor-Anfasung P12j + Tor-Tunnel G3)"), NumVerts == 2922);
 	}
 	return true;
 }

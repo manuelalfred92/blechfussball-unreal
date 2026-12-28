@@ -108,16 +108,18 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 	TestTrue(TEXT("SideWalls enden bei X=+-4563.2"), Near(MeshMaxX(Set.SideWalls), FieldHalfLength - CornerRadius) && Near(MeshMinX(Set.SideWalls), -(FieldHalfLength - CornerRadius)));
 	TestTrue(TEXT("EndWalls enden bei Y=+-3385.6"), Near(MeshMaxY(Set.EndWalls), FieldHalfWidth - CornerRadius) && Near(MeshMinY(Set.EndWalls), -(FieldHalfWidth - CornerRadius)));
 
-	// Toroeffnung: Goals erreicht Torbreite/Hoehe, Endwaende haben keine
-	// Vertices im Oeffnungsbereich (|Y| < 1026,66825 und Z < 642,775 bei X=+-5888).
+	// G3: Torraum-Kollision ist ein abgerundeter Tunnel (Querschnitt wie die
+	// Rahmen-Innenkante: Breite GoalHalfWidth-10 = 1016,66825, Hoehe
+	// GoalHeight-10 = 632,775, Eckenradius 130, Tiefe GoalDepth, Rueckwand-
+	// rundung Rb 100). Endwaende haben keine Vertices im Oeffnungsbereich.
 	bool bGoalWidth = false, bGoalHeight = false;
 	for (const FVector& P : Set.Goals.Vertices)
 	{
-		if (Near(FMath::Abs(P.Y), GoalHalfWidth, 0.01f)) bGoalWidth = true;
-		if (Near(P.Z, GoalHeight, 0.01f)) bGoalHeight = true;
+		if (Near(FMath::Abs(P.Y), GoalHalfWidth - 10.f, 0.01f)) bGoalWidth = true;
+		if (Near(P.Z, GoalHeight - 10.f, 0.01f)) bGoalHeight = true;
 	}
-	TestTrue(TEXT("Torbreite 1026,66825 in Goals (P11-6)"), bGoalWidth);
-	TestTrue(TEXT("Torhoehe 642,775 in Goals"), bGoalHeight);
+	TestTrue(TEXT("Tunnel-Innenbreite GoalHalfWidth-10 = 1016,66825 in Goals (G3)"), bGoalWidth);
+	TestTrue(TEXT("Tunnel-Innenhoehe GoalHeight-10 = 632,775 in Goals (G3)"), bGoalHeight);
 	// P12j: Rampen-Endkappen am Torpfosten entfallen (Goals beginnt erst an
 	// der Torlinie |X| >= FieldHalfLength); Rampen-Anfasung endet bei Z=0
 	// am Torpfosten (FloorWallRamps hat Vertex |Y| = GoalHalfWidth, Z = 0).
@@ -213,6 +215,17 @@ bool FBFArenaGeometrySeams::RunTest(const FString& Parameters)
 	// (inkl. Rampen-Eck-Patches und Tor-Endkappen) nachgewiesen.
 	TMap<FString, int32> EdgeCount;
 	int32 TotalEdges = 0;
+	// G3: Die Torraum-Kollision ist ein eigener, offener abgerundeter Tunnel
+	// (Kapsel, nicht wasserdicht mit Boden/Stirnwand des Aussenraums) - Kanten
+	// im Torbereich werden vom Naht-Abgleich ausgenommen; ueberall sonst gilt
+	// weiter "jede Kante genau zweimal".
+	auto InGoalZone = [](const FVector& P)
+	{
+		return FMath::Abs(P.X) >= FieldHalfLength - 0.01f
+			&& FMath::Abs(P.Y) <= GoalHalfWidth + 0.01f
+			&& P.Z <= GoalHeight + 0.01f;
+	};
+	int32 GoalEdgesSkipped = 0;
 	for (const FBFMesh& M : Set.AllMeshes())
 	{
 		for (int32 i = 0; i + 2 < M.Indices.Num(); i += 3)
@@ -220,11 +233,13 @@ bool FBFArenaGeometrySeams::RunTest(const FString& Parameters)
 			const FVector V[3] = { M.Vertices[M.Indices[i]], M.Vertices[M.Indices[i + 1]], M.Vertices[M.Indices[i + 2]] };
 			for (int32 e = 0; e < 3; ++e)
 			{
+				if (InGoalZone(V[e]) && InGoalZone(V[(e + 1) % 3])) { ++GoalEdgesSkipped; continue; }
 				EdgeCount.FindOrAdd(EdgeKey(V[e], V[(e + 1) % 3])) += 1;
 				++TotalEdges;
 			}
 		}
 	}
+	AddInfo(TEXT("Torraum-Kanten vom Naht-Abgleich ausgenommen: ") + FString::FromInt(GoalEdgesSkipped));
 	int32 Bad = 0;
 	for (const TPair<FString, int32>& Pair : EdgeCount)
 	{

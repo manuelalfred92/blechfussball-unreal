@@ -520,38 +520,106 @@ namespace
 		}
 	}
 
+	// G3: Torraum als abgerundeter Tunnel - Kollision passend zur Optik, damit
+	// das Auto die Rundungen fahren kann: Querschnitt = abgerundetes Rechteck
+	// (Wi = GoalHalfWidth - 10, Hi = GoalHeight - 10, innerer Eckenradius
+	// Ri = 130, 8 Segmente je Ecke wie das Sichtmodell), von X = 0 (Tormund) bis
+	// Dt = GoalDepth gezogen; die letzten Rb = 100 laufen ueber eine Viertelrunde
+	// in die Rueckwand (Cap), die Unterkante steigt dabei an (unten gerundet).
+	// Boden kommt vom Arena-Boden; im geraden Ring wird die Unterkante (Z = 0)
+	// ausgelassen (keine coplanare Flaeche auf dem Boden).
 	void BuildGoals(FBFMesh& Mesh, const TArray<FEdge>& Edges)
 	{
 		(void)Edges;
+		const float Wi = GoalHalfWidth - 10.f;
+		const float Hi = GoalHeight - 10.f;
+		const float Ri = 130.f;
+		const float Dt = GoalDepth;
+		const float Rb = 100.f;
+		const int32 ArcN = 8;
+		const int32 BackN = 6;
+
+		auto MakeSection = [Wi, Hi, Ri, ArcN](float Off, TArray<FVector2D>& Pts)
+		{
+			Pts.Reset();
+			const float W = Wi - Off;
+			const float H = Hi - Off;
+			const float R = FMath::Max(1.f, Ri - Off);
+			const float Zc = Off + R; // Unterkante steigt mit Off (unten gerundet)
+			for (int32 i = 0; i <= ArcN; ++i)
+			{
+				const float a = -UE_HALF_PI + UE_HALF_PI * (float)i / (float)ArcN;
+				Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), Zc + R * FMath::Sin(a)));
+			}
+			Pts.Add(FVector2D(W, H - R));
+			for (int32 i = 1; i <= ArcN; ++i)
+			{
+				const float a = UE_HALF_PI * (float)i / (float)ArcN;
+				Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), (H - R) + R * FMath::Sin(a)));
+			}
+			Pts.Add(FVector2D(-(W - R), H));
+			for (int32 i = 1; i <= ArcN; ++i)
+			{
+				const float a = UE_HALF_PI + UE_HALF_PI * (float)i / (float)ArcN;
+				Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), (H - R) + R * FMath::Sin(a)));
+			}
+			Pts.Add(FVector2D(-W, Zc));
+			for (int32 i = 1; i <= ArcN; ++i)
+			{
+				const float a = UE_PI + UE_HALF_PI * (float)i / (float)ArcN;
+				Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), Zc + R * FMath::Sin(a)));
+			}
+		};
+
+		TArray<float> Xs, Offs;
+		Xs.Add(0.f); Offs.Add(0.f);
+		Xs.Add(Dt - Rb); Offs.Add(0.f);
+		for (int32 i = 1; i <= BackN; ++i)
+		{
+			const float t = (float)i / (float)BackN * UE_HALF_PI;
+			Xs.Add((Dt - Rb) + Rb * FMath::Sin(t));
+			Offs.Add(Rb * (1.f - FMath::Cos(t)));
+		}
+		TArray<TArray<FVector2D>> Secs;
+		for (int32 s = 0; s < Xs.Num(); ++s)
+		{
+			TArray<FVector2D> P;
+			MakeSection(Offs[s], P);
+			Secs.Add(P);
+		}
 		for (float SX : { -1.f, 1.f })
 		{
-			const float XFront = SX * FieldHalfLength;                 // +-5888
-			const float XBack = SX * (FieldHalfLength + GoalDepth);    // +-6900
-			// Rueckwand, bei Hoehe = Boden-Wand-Radius gesplittet wie die
-			// Torseitenwande, damit die Eckkanten exakt zusammenpassen.
-			AddQuad(Mesh, FVector(XBack, -GoalHalfWidth, 0.f), FVector(XBack, GoalHalfWidth, 0.f),
-				FVector(XBack, GoalHalfWidth, FloorWallRampRadius), FVector(XBack, -GoalHalfWidth, FloorWallRampRadius));
-			AddQuad(Mesh, FVector(XBack, -GoalHalfWidth, FloorWallRampRadius), FVector(XBack, GoalHalfWidth, FloorWallRampRadius),
-				FVector(XBack, GoalHalfWidth, GoalHeight), FVector(XBack, -GoalHalfWidth, GoalHeight));
-			// Decke des Toraumes
-			AddQuad(Mesh, FVector(XFront, -GoalHalfWidth, GoalHeight), FVector(XBack, -GoalHalfWidth, GoalHeight),
-				FVector(XBack, GoalHalfWidth, GoalHeight), FVector(XFront, GoalHalfWidth, GoalHeight));
-			for (float SY : { -1.f, 1.f })
+			for (int32 s = 0; s + 1 < Xs.Num(); ++s)
 			{
-				const float Y = SY * GoalHalfWidth;
-				// Seitenwande, unterteilt bei Hoehe = Boden-Wand-Radius,
-				// damit untere Kante zur Rampen-Endkappe und obere Kante
-				// zur Endwand passt (s. BuildWalls).
-				AddQuad(Mesh, FVector(XFront, Y, 0.f), FVector(XBack, Y, 0.f),
-					FVector(XBack, Y, FloorWallRampRadius), FVector(XFront, Y, FloorWallRampRadius));
-				AddQuad(Mesh, FVector(XFront, Y, FloorWallRampRadius), FVector(XBack, Y, FloorWallRampRadius),
-					FVector(XBack, Y, GoalHeight), FVector(XFront, Y, GoalHeight));
-				// P12j: Rampen-Endkappe entfaellt - die Stirnwand-Rampe laeuft
-				// zum Torpfosten spitz aus (GoalRampTaper) und trifft dort auf
-				// die Torseitenwand (Kante XFront, Y, Z 0..256).
+				const TArray<FVector2D>& A = Secs[s];
+				const TArray<FVector2D>& B = Secs[s + 1];
+				const int32 N = FMath::Min(A.Num(), B.Num());
+				for (int32 k = 0; k < N; ++k)
+				{
+					if (s == 0 && k == N - 1) continue; // gerade Unterkante auf Z = 0 auslassen
+					const int32 k1 = (k + 1) % N;
+					const float Xa = SX * (FieldHalfLength + Xs[s]);
+					const float Xb = SX * (FieldHalfLength + Xs[s + 1]);
+					const FVector VA(Xa, A[k].X, A[k].Y);
+					const FVector VB(Xa, A[k1].X, A[k1].Y);
+					const FVector VC(Xb, B[k1].X, B[k1].Y);
+					const FVector VD(Xb, B[k].X, B[k].Y);
+					AddQuad(Mesh, VA, VB, VC, VD);
+				}
+			}
+			// Rueckwand (Cap) am Tunnelende
+			const TArray<FVector2D>& A = Secs.Last();
+			const float Xc = SX * (FieldHalfLength + Xs.Last());
+			const FVector CapCenter(Xc, 0.f, Hi * 0.5f);
+			const int32 N = A.Num();
+			for (int32 k = 0; k < N; ++k)
+			{
+				const int32 k1 = (k + 1) % N;
+				AddTri(Mesh, CapCenter, FVector(Xc, A[k].X, A[k].Y), FVector(Xc, A[k1].X, A[k1].Y));
 			}
 		}
 	}
+
 }
 
 FBFMeshSet BFArenaGeometry::Build()
