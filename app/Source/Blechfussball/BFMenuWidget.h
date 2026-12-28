@@ -3,6 +3,9 @@
 #include "Templates/Function.h"
 #include "UObject/NoExportTypes.h"
 #include "Blueprint/UserWidget.h"
+#include "BFKeyBindings.h"
+#include "Input/Events.h"
+#include "Input/Reply.h"
 
 #include "Components/Button.h"
 #include "Components/EditableTextBox.h"
@@ -28,6 +31,7 @@ class BLECHFUSSBALL_API UBFMenuWidget : public UUserWidget
 public:
 	virtual void NativeConstruct() override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	void BuildTree();
 	void ShowMain();
 	void ShowHost();
@@ -36,7 +40,14 @@ public:
 	void ShowTraining();
 	void ShowControls();
 	void ShowSettings();
+	// KeysReturnTarget: 0 = Einstellungen, 1 = Pause, 2 = Steuerung.
+	void ShowKeys(int32 ReturnTarget);
 	void ShowLobby();
+	// Tastatur-Tastenbelegung: Aufnahme laeuft, naechste Taste wird zugeordnet.
+	bool IsCapturingKey() const { return CapturingKeyIndex >= 0; }
+	// Verarbeitet die gedrueckte Taste waehrend der Aufnahme (Menue-Widget und
+	// Rueckfallebene in ABFPlayerController::Tick). true = verarbeitet.
+	bool HandleCapturedKey(const FKey& Pressed);
 	void ShowPause(bool bShow);
 	void ShowResults(bool bShow);
 	void HideAll();
@@ -51,6 +62,9 @@ public:
 	UPROPERTY() UVerticalBox* TrainingPanel = nullptr;
 	UPROPERTY() UVerticalBox* ControlsPanel = nullptr;
 	UPROPERTY() UVerticalBox* SettingsPanel = nullptr;
+	UPROPERTY() UVerticalBox* KeysPanel = nullptr;
+	UPROPERTY() UVerticalBox* ControlsKeyBox = nullptr;
+	UPROPERTY() TArray<UTextBlock*> KeyCaptions;
 	UPROPERTY() UVerticalBox* LobbyPanel = nullptr;
 	UPROPERTY() UVerticalBox* PausePanel = nullptr;
 	UPROPERTY() UVerticalBox* ResultsPanel = nullptr;
@@ -94,6 +108,12 @@ private:
 	UButton* MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width = 340.f, UTextBlock** OutLabel = nullptr);
 	void RefreshDevModeLabel();
 	void RefreshNightLabels();
+	void RefreshKeyLabels();
+	void RefreshControlsList();
+	void BeginKeyCapture(int32 ActionIndex);
+	void CancelKeyCapture();
+	int32 KeysReturnTarget = 0;
+	int32 CapturingKeyIndex = -1;
 	UTextBlock* MakeText(UPanelWidget* Parent, const FString& Label, float Size = 20.f, FLinearColor Col = FLinearColor::White);
 	UEditableTextBox* MakeEdit(UPanelWidget* Parent, const FString& Initial, float Width = 340.f);
 	UVerticalBox* PanelWithTitle(UWidget* Parent, const FString& Title);

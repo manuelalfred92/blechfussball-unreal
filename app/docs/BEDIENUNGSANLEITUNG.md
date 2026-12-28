@@ -19,19 +19,25 @@ Blechfussball ist unser eigenes 3D-Blechfußball-Spiel auf Unreal Engine 5.9 mit
 
 ### Tastatur
 
-| Taste | Wirkung | In der Luft |
+Standardbelegung (jede Aktion hat eine Taste; im Spiel änderbar, siehe unten):
+
+| Taste (Standard) | Wirkung | In der Luft |
 |---|---|---|
 | W | Gas | Nase nach unten |
 | S | Bremse / Rückwärts | Nase nach oben |
 | A / D | Lenken | Gieren links / rechts |
 | Q / E | (am Boden ohne Funktion) | Rollen links / rechts |
 | Leertaste | Springen (tippen = kurz, halten = höher) | mit Richtungstaste Doppelsprung / Flip |
-| Linke oder rechte Umschalttaste | Boost | – |
-| Strg links / rechts | Drift / Handbremse (Powerslide) | – |
+| Shift links | Boost | – |
+| Strg links | Drift / Handbremse (Powerslide) | – |
 | C | Ball-Kamera umschalten | – |
 | Tab | Spielerliste | – |
-| Esc | Pause | – |
+| R | Ball zurücksetzen (Training) | – |
+| T | Auto zurücksetzen (Training) | – |
+| Esc | Pause (fest, nicht änderbar) | – |
 | Alt+Enter oder F11 | Vollbild | – |
+
+**Tastenbelegung ändern (Tastatur):** Im Hauptmenü unter **Einstellungen → „Tastenbelegung ändern (Tastatur)“** (auch über **Steuerung**) und im Pausenmenü unter **„Tastenbelegung ändern (Tastatur)“**. Aktion anklicken, dann die neue Taste drücken; **Esc** bricht die Aufnahme ab. Eine bereits belegte Taste wird mit der anderen Aktion getauscht (alle Tasten bleiben eindeutig). „Standard wiederherstellen“ setzt die Belegung zurück. Die Belegung wird in `blechfussball_settings.txt` gespeichert; die Gamepad-Belegung bleibt fest.
 
 ### Gamepad
 

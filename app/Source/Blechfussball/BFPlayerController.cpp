@@ -590,16 +590,56 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 		}
 	}
 
-	// Tastatur-Sondertasten (Flanke via vorherigen Zustand).
+	// Tastenbelegung (Nutzerauftrag 28.12.2026): Waehrend der Aufnahme einer
+	// neuen Taste im Menue/Pausenmenue laeuft diese Abfrage als Rueckfallebene,
+	// falls das Menue-Widget keinen Tasten-Fokus hat (Hauptweg:
+	// UBFMenuWidget::NativeOnKeyDown). Die Aufnahme zaehlt nur einmal.
+	const bool bCapturingKey = MenuWidget && MenuWidget->IsCapturingKey();
+	if (bCapturingKey)
+	{
+		static TArray<FKey> RebindCandidates;
+		if (RebindCandidates.Num() == 0)
+		{
+			TArray<FKey> AllKeys;
+			EKeys::GetAllKeys(AllKeys);
+			for (const FKey& K : AllKeys)
+				if (BFIsRebindableKey(K) || K == EKeys::Escape) RebindCandidates.Add(K);
+		}
+		for (const FKey& K : RebindCandidates)
+		{
+			if (WasInputKeyJustPressed(K))
+			{
+				MenuWidget->HandleCapturedKey(K);
+				break;
+			}
+		}
+	}
+
+	// Tastatur-Sondertasten (Flanke via vorherigen Zustand). Tasten aus der
+	// Tastenbelegung (Tab/C/R/T) kommen aus G_BFSettings.KeyBindings; Esc und
+	// die Gamepad-Sondertasten bleiben fest.
 	auto Edge = [this](bool& Prev, bool Down) { const bool Hit = Down && !Prev; Prev = Down; return Hit; };
-	if (bInMatch)
+	const FBFKeyBindingTable& Keys = G_BFSettings.KeyBindings;
+	if (bInMatch && !bCapturingKey && !bPrevCapturingKey)
 	{
 		if (Edge(bPrevPauseKey, IsInputKeyDown(EKeys::Escape) || IsInputKeyDown(EKeys::Gamepad_Special_Right))) TogglePause();
-		if (Edge(bPrevTabKey, IsInputKeyDown(EKeys::Tab))) TogglePlayerList();
-		if (Edge(bPrevCamKey, IsInputKeyDown(EKeys::C) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Top))) ToggleBallCam();
-		if (Edge(bPrevResetBallKey, IsInputKeyDown(EKeys::R))) ResetBallTraining();
-		if (Edge(bPrevResetCarKey, IsInputKeyDown(EKeys::T))) ResetCarTraining();
+		if (Edge(bPrevTabKey, IsInputKeyDown(Keys.Get(EBFKeyAction::Scoreboard)))) TogglePlayerList();
+		if (Edge(bPrevCamKey, IsInputKeyDown(Keys.Get(EBFKeyAction::BallCam)) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Top))) ToggleBallCam();
+		if (Edge(bPrevResetBallKey, IsInputKeyDown(Keys.Get(EBFKeyAction::ResetBall)))) ResetBallTraining();
+		if (Edge(bPrevResetCarKey, IsInputKeyDown(Keys.Get(EBFKeyAction::ResetCar)))) ResetCarTraining();
 	}
+	else if (bCapturingKey || bPrevCapturingKey)
+	{
+		// Waehrend und direkt nach der Tastenaufnahme keine Sondertaste
+		// ausloesen; Vorzustaende nachfuehren, damit die aufgenommene Taste
+		// (z. B. Esc = Abbrechen) kein zweites Ereignis (Pause) ausloest.
+		bPrevPauseKey = IsInputKeyDown(EKeys::Escape) || IsInputKeyDown(EKeys::Gamepad_Special_Right);
+		bPrevTabKey = IsInputKeyDown(Keys.Get(EBFKeyAction::Scoreboard));
+		bPrevCamKey = IsInputKeyDown(Keys.Get(EBFKeyAction::BallCam)) || IsInputKeyDown(EKeys::Gamepad_FaceButton_Top);
+		bPrevResetBallKey = IsInputKeyDown(Keys.Get(EBFKeyAction::ResetBall));
+		bPrevResetCarKey = IsInputKeyDown(Keys.Get(EBFKeyAction::ResetCar));
+	}
+	bPrevCapturingKey = bCapturingKey;
 
 	// HUD aktualisieren.
 	if (bInMatch && HudWidget) HudWidget->UpdateHud();
@@ -646,7 +686,8 @@ ABFBallActor* ABFPlayerController::LocalBall() const
 	if (!GetWorld()) return nullptr;
 	if (ABFGameMode* GM = BFGameMode())
 		if (ABFBallActor* B = GM->FindBallActor()) return B;
-	for (TActorIterator<ABFBallActor> It(GetWorld()); It; ++It) return *It;
+	TActorIterator<ABFBallActor> It(GetWorld());
+	if (It) return *It;
 	return nullptr;
 }
 
@@ -763,6 +804,12 @@ void ABFPlayerController::LeaveToMenu()
 		if (GM->IsOnlineLobby() || GM->IsBotMode() || GM->IsTrainingMode())
 			GM->ReturnToLobby();
 	ShowMainMenu();
+}
+
+void ABFPlayerController::QuitFromMenu()
+{
+	UE_LOG(LogTemp, Log, TEXT("Spiel beenden: RequestExit"));
+	FPlatformMisc::RequestExit(false);
 }
 
 void ABFPlayerController::RequestStartMatch()
@@ -927,16 +974,10 @@ FBFInput ABFPlayerController::PollInput()
 	{
 		return PlayerInput ? PlayerInput->GetRawKeyValue(Key) : 0.f;
 	};
-	FBFKeyboardAxes Keyboard;
-	Keyboard.Throttle = (IsInputKeyDown(EKeys::W) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::S) ? 1.f : 0.f);
-	Keyboard.Steer = (IsInputKeyDown(EKeys::D) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::A) ? 1.f : 0.f);
-	Keyboard.Pitch = Keyboard.Throttle;
-	Keyboard.Yaw = Keyboard.Steer;
-	Keyboard.Roll = (IsInputKeyDown(EKeys::E) ? 1.f : 0.f) - (IsInputKeyDown(EKeys::Q) ? 1.f : 0.f);
-	Keyboard.AirRoll = Keyboard.Roll;
-	Keyboard.bJump = IsInputKeyDown(EKeys::SpaceBar);
-	Keyboard.bBoost = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
-	Keyboard.bDrift = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+	// Waehrend der Tastenaufnahme im Menue/Pausenmenue keine Eingaben
+	// einspeisen (die gedrueckte Taste soll das Auto nicht bewegen / ausloesen).
+	if (MenuWidget && MenuWidget->IsCapturingKey()) return In;
+	const FBFKeyboardAxes Keyboard = BFBuildKeyboardAxes(G_BFSettings.KeyBindings, [this](const FKey& K) { return IsInputKeyDown(K); });
 	FBFGamepadAxes Gamepad;
 	Gamepad.LeftX = RawGamepadKey(EKeys::Gamepad_LeftX);
 	Gamepad.LeftY = RawGamepadKey(EKeys::Gamepad_LeftY);

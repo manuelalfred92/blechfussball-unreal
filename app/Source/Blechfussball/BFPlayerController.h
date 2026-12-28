@@ -33,6 +33,9 @@ public:
 	void StartBotMatch();
 	void StartTraining();
 	void LeaveToMenu();
+	// "Spiel beenden" im Hauptmenue: beendet das Spiel (zuvor rief der Button
+	// faelschlich LeaveToMenu() auf und blieb im Hauptmenue wirkungslos).
+	void QuitFromMenu();
 	void RequestStartMatch();
 	void RequestReady();
 	void RequestSwitchTeam();
@@ -134,6 +137,9 @@ private:
 	bool bPrevCamKey = false;
 	bool bPrevResetBallKey = false;
 	bool bPrevResetCarKey = false;
+	// Tastenbelegung: im vorigen Tick wurde eine Taste im Menue aufgenommen.
+	// Dann keine Sondertasten ausloesen und die Vorzustaende nachfuehren.
+	bool bPrevCapturingKey = false;
 	void SendInput(const FBFInput& In); // nutzt den gecachten, je Tick gepollten Zustand
 	void ParseScreenshotCommandLine();
 	void ParseSelfTestCommandLine();

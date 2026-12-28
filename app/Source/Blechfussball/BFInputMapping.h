@@ -1,6 +1,8 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "BFSim.h"
+#include "BFKeyBindings.h"
+#include "Templates/Function.h"
 
 // P10e (Nachbesserung P9-Fahrtest): Weltfreie Eingabe-Zuordnung.
 //
@@ -103,4 +105,32 @@ inline FBFInput BFBuildInput(const FBFKeyboardAxes& Keyboard, const FBFGamepadAx
 	In.Boost = Keyboard.bBoost || Gamepad.bBoost;
 	In.Drift = Keyboard.bDrift || Gamepad.bDrift;
 	return In;
+}
+
+// Tastenbelegung (Nutzerauftrag 28.12.2026): bildet den Tastatur-Zustand aus
+// der konfigurierbaren Tabelle (BFKeyBindings.h). Die Zuordnung der Tasten zu
+// den Achsen/Buttons ist dieselbe wie zuvor bei fester Belegung:
+//   Vorwaerts/Rueckwaerts -> Throttle (+1/-1) und Pitch (wie W/S)
+//   Rechts/Links         -> Steer (+1/-1) und Yaw
+//   Roll rechts/links    -> Roll (+1/-1) und AirRoll
+//   Springen/Boost/Drift -> Jump/Boost/Drift
+// IsDown kapselt die Engine-Abfrage (PollInput: IsInputKeyDown), damit die
+// Logik ohne Welt/Controller testbar bleibt.
+inline FBFKeyboardAxes BFBuildKeyboardAxes(const FBFKeyBindingTable& Keys, TFunctionRef<bool(const FKey&)> IsDown)
+{
+	auto Down = [&IsDown, &Keys](EBFKeyAction Action) -> float
+	{
+		return IsDown(Keys.Get(Action)) ? 1.f : 0.f;
+	};
+	FBFKeyboardAxes Keyboard;
+	Keyboard.Throttle = Down(EBFKeyAction::Forward) - Down(EBFKeyAction::Backward);
+	Keyboard.Steer = Down(EBFKeyAction::SteerRight) - Down(EBFKeyAction::SteerLeft);
+	Keyboard.Pitch = Keyboard.Throttle;
+	Keyboard.Yaw = Keyboard.Steer;
+	Keyboard.Roll = Down(EBFKeyAction::RollRight) - Down(EBFKeyAction::RollLeft);
+	Keyboard.AirRoll = Keyboard.Roll;
+	Keyboard.bJump = IsDown(Keys.Get(EBFKeyAction::Jump));
+	Keyboard.bBoost = IsDown(Keys.Get(EBFKeyAction::Boost));
+	Keyboard.bDrift = IsDown(Keys.Get(EBFKeyAction::Drift));
+	return Keyboard;
 }

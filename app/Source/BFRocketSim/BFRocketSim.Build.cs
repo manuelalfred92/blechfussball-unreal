@@ -26,8 +26,10 @@ public class BFRocketSim : ModuleRules
 		{
 		});
 
-		// Vorkompilierte RocketSim.lib (CMake, Release, /MD, C++20).
-		// Nur Windows; die Lib wurde fuer Win64/x64 gebaut.
+		// Vorkompilierte RocketSim-Bibliothek (CMake, Release, C++20).
+		// Win64: RocketSim.lib (MSVC, /MD). Linux: libRocketSim.a, mit der
+		// UE-Cross-Toolchain v26 (clang 20, rockylinux8-Sysroot, libc++)
+		// aus demselben Commit + Patchstand gebaut.
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			// PublicAdditionalLibraries: UE 5.9-UBT kennt kein
@@ -36,6 +38,11 @@ public class BFRocketSim : ModuleRules
 			// RocketSim-Symbole, bleibt aber über Public verlinkt.
 			PublicAdditionalLibraries.Add(Path.Combine(
 				ModuleDirectory, "..", "ThirdParty", "RocketSim", "lib", "Win64", "Release", "RocketSim.lib"));
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			PublicAdditionalLibraries.Add(Path.Combine(
+				ModuleDirectory, "..", "ThirdParty", "RocketSim", "lib", "Linux", "Release", "libRocketSim.a"));
 		}
 	}
 }

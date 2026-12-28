@@ -31,6 +31,10 @@ void UBFMenuWidget::BuildTree()
 {
 	// RebuildWidget kann vor Initialize() laufen (WidgetTree noch null).
 	if (!WidgetTree) WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	// Fuer die Tastenaufnahme (NativeOnKeyDown) muss das Menue-Widget
+	// Tasten-Fokus annehmen koennen; SetIsFocusable wirkt nur vor dem
+	// ersten Slate-Aufbau (RebuildWidget ruft BuildTree vor Super auf).
+	SetIsFocusable(true);
 	RootCanvas = NewObject<UCanvasPanel>(this);
 	WidgetTree->RootWidget = RootCanvas;
 	RootCanvas->SetVisibility(ESlateVisibility::Visible);
@@ -78,7 +82,7 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(MainPanel, TEXT("Training"), [this](){ ShowTraining(); });
 	MakeButton(MainPanel, TEXT("Steuerung"), [this](){ ShowControls(); });
 	MakeButton(MainPanel, TEXT("Einstellungen"), [this](){ ShowSettings(); });
-	MakeButton(MainPanel, TEXT("Spiel beenden"), [this](){ if (auto* PC = PCOf(this)) PC->LeaveToMenu(); });
+	MakeButton(MainPanel, TEXT("Spiel beenden"), [this](){ if (auto* PC = PCOf(this)) PC->QuitFromMenu(); });
 
 	// --- Hosten ---
 	HostPanel = MakePanel(TEXT("SPIEL HOSTEN"));
@@ -124,20 +128,17 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(TrainingPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
 	// --- Steuerung ---
+	// Tastaturzeilen werden aus der aktuellen Tastenbelegung erzeugt
+	// (RefreshControlsList), damit die Liste nach Aenderungen stimmt.
 	ControlsPanel = MakePanel(TEXT("STEUERUNG"));
-	MakeText(ControlsPanel, TEXT("W/S: Gas, Bremse, Rückwärts"), 18.f);
-	MakeText(ControlsPanel, TEXT("A/D: Lenken und Luftsteuerung"), 18.f);
-	MakeText(ControlsPanel, TEXT("Leertaste: Sprung, Doppelsprung, Flip"), 18.f);
-	MakeText(ControlsPanel, TEXT("Shift: Boost"), 18.f);
-	MakeText(ControlsPanel, TEXT("Strg: Powerslide"), 18.f);
-	MakeText(ControlsPanel, TEXT("Q/E: Air Roll"), 18.f);
-	MakeText(ControlsPanel, TEXT("C: Ballkamera umschalten"), 18.f);
-	MakeText(ControlsPanel, TEXT("Tab: Spielerliste"), 18.f);
-	MakeText(ControlsPanel, TEXT("Esc: Spielmenü"), 18.f);
+	ControlsKeyBox = NewObject<UVerticalBox>(this);
+	ControlsPanel->AddChild(ControlsKeyBox);
+	MakeText(ControlsPanel, TEXT("Esc: Spielmenü (fest)"), 18.f);
+	MakeText(ControlsPanel, TEXT("Air-Roll wirkt nur in der Luft."), 18.f);
 	MakeText(ControlsPanel, TEXT("Gamepad: LT/RT Gas/Bremse, linker Stick lenken,"), 18.f);
 	MakeText(ControlsPanel, TEXT("A Sprung, B Boost, X Powerslide, Y Ballkamera,"), 18.f);
 	MakeText(ControlsPanel, TEXT("Rechter Stick Air Roll, Start Menü"), 18.f);
-	MakeText(ControlsPanel, TEXT("Training: R Ball, T Fahrzeug zurücksetzen"), 18.f);
+	MakeButton(ControlsPanel, TEXT("Tastenbelegung ändern"), [this](){ ShowKeys(2); });
 	MakeButton(ControlsPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
 	// --- Einstellungen ---
@@ -156,6 +157,7 @@ void UBFMenuWidget::BuildTree()
 	FovSlider = NewObject<USlider>(this); FovSlider->SetMinValue(60.f); FovSlider->SetMaxValue(120.f); FovSlider->SetValue(G_BFSettings.CameraFov); SettingsPanel->AddChild(FovSlider);
 	MakeText(SettingsPanel, TEXT("Kamera-Winkel (+ = steiler, - = flacher)"), 18.f);
 	CamAngleSlider = NewObject<USlider>(this); CamAngleSlider->SetMinValue(-15.f); CamAngleSlider->SetMaxValue(15.f); CamAngleSlider->SetValue(G_BFSettings.CameraAngle); SettingsPanel->AddChild(CamAngleSlider);
+	MakeButton(SettingsPanel, TEXT("Tastenbelegung ändern (Tastatur)"), [this](){ ShowKeys(0); });
 	MakeButton(SettingsPanel, TEXT("Arena: TAG"), [ToggleNight](){ ToggleNight(); }, 340.f, &NightLabelSettings);
 	MakeButton(SettingsPanel, TEXT("Stummschalten umschalten"), [this](){ G_BFSettings.bMuted = !G_BFSettings.bMuted; G_BFSettings.Save(); SetStatus(G_BFSettings.bMuted ? TEXT("Stumm") : TEXT("Ton an")); });
 	MakeButton(SettingsPanel, TEXT("Speichern und zurück"), [this]()
@@ -170,6 +172,35 @@ void UBFMenuWidget::BuildTree()
 		G_BFSettings.Save();
 		if (auto* PC = PCOf(this)) { PC->CamDistance = G_BFSettings.CameraDistance; PC->CamHeight = G_BFSettings.CameraHeight; PC->CamFov = G_BFSettings.CameraFov; PC->CamAngle = G_BFSettings.CameraAngle; }
 		ShowMain();
+	});
+
+	// --- Tastenbelegung (Tastatur) ---
+	KeysPanel = MakePanel(TEXT("TASTENBELEGUNG (TASTATUR)"));
+	MakeText(KeysPanel, TEXT("Aktion anklicken, dann neue Taste drücken (Esc bricht ab)."), 16.f);
+	MakeText(KeysPanel, TEXT("Bereits belegte Taste: wird mit der anderen Aktion getauscht."), 16.f);
+	for (int32 i = 0; i < BFKeyActionCount; ++i)
+	{
+		const EBFKeyAction Action = static_cast<EBFKeyAction>(i);
+		UTextBlock* Label = nullptr;
+		MakeButton(KeysPanel, FString::Printf(TEXT("%s: %s"), BFKeyActionLabel(Action), *BFKeyDisplayName(BFKeyDefault(Action))),
+			[this, i](){ BeginKeyCapture(i); }, 340.f, &Label);
+		KeyCaptions.Add(Label);
+	}
+	MakeButton(KeysPanel, TEXT("Standard wiederherstellen"), [this]()
+	{
+		CancelKeyCapture();
+		G_BFSettings.KeyBindings.ResetDefaults();
+		G_BFSettings.Save();
+		RefreshKeyLabels();
+		RefreshControlsList();
+		SetStatus(TEXT("Tastenbelegung zurückgesetzt"));
+	});
+	MakeButton(KeysPanel, TEXT("Zurück"), [this]()
+	{
+		CancelKeyCapture();
+		if (KeysReturnTarget == 1) ShowPause(true);
+		else if (KeysReturnTarget == 2) ShowControls();
+		else ShowSettings();
 	});
 
 	// --- Lobby ---
@@ -190,6 +221,7 @@ void UBFMenuWidget::BuildTree()
 	// --- Pause ---
 	PausePanel = MakePanel(TEXT("PAUSE"));
 	MakeButton(PausePanel, TEXT("Weiter"), [this](){ if (auto* PC = PCOf(this)) PC->TogglePause(); });
+	MakeButton(PausePanel, TEXT("Tastenbelegung ändern (Tastatur)"), [this](){ ShowKeys(1); });
 	MakeButton(PausePanel, TEXT("Dev-Modus: AUS"), [this](){ ToggleBFDevMode(); RefreshDevModeLabel(); }, 340.f, &DevModeLabel);
 	MakeButton(PausePanel, TEXT("Arena: TAG"), [ToggleNight](){ ToggleNight(); }, 340.f, &NightLabelPause);
 	MakeButton(PausePanel, TEXT("Zurück ins Menü"), [this](){ if (auto* PC = PCOf(this)) PC->LeaveToMenu(); });
@@ -205,6 +237,8 @@ void UBFMenuWidget::BuildTree()
 	if (auto* CSlot = Cast<UCanvasPanelSlot>(StatusText->Slot)) { CSlot->SetAnchors(FAnchors(0.5f, 0.92f, 0.5f, 0.92f)); CSlot->SetAlignment(FVector2D(0.5f, 0.5f)); }
 
 	RefreshNightLabels();
+	RefreshKeyLabels();
+	RefreshControlsList();
 	ShowMain();
 }
 
@@ -219,6 +253,85 @@ TSharedRef<SWidget> UBFMenuWidget::RebuildWidget()
 void UBFMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+}
+
+// Tastenaufnahme im Menue/Pausenmenue: nur waehrend CapturingKeyIndex >= 0.
+// Rueckfallebene fuer fehlenden Widget-Fokus: ABFPlayerController::Tick.
+bool UBFMenuWidget::HandleCapturedKey(const FKey& Pressed)
+{
+	if (CapturingKeyIndex < 0 || CapturingKeyIndex >= BFKeyActionCount) return false;
+	if (Pressed == EKeys::Escape)
+	{
+		CancelKeyCapture();
+		SetStatus(TEXT("Tastenbelegung: abgebrochen"));
+		return true;
+	}
+	const EBFKeyAction Action = static_cast<EBFKeyAction>(CapturingKeyIndex);
+	FString Message;
+	if (BFSetKeyBinding(G_BFSettings.KeyBindings, Action, Pressed, &Message))
+	{
+		G_BFSettings.Save();
+		CapturingKeyIndex = -1;
+		RefreshKeyLabels();
+		RefreshControlsList();
+		SetStatus(Message);
+		return true;
+	}
+	// Nicht zulaessige Taste: Aufnahme bleibt aktiv, Hinweis anzeigen.
+	SetStatus(Message);
+	return false;
+}
+
+FReply UBFMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (IsCapturingKey())
+	{
+		HandleCapturedKey(InKeyEvent.GetKey());
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+void UBFMenuWidget::BeginKeyCapture(int32 ActionIndex)
+{
+	if (ActionIndex < 0 || ActionIndex >= BFKeyActionCount) return;
+	CapturingKeyIndex = ActionIndex;
+	RefreshKeyLabels();
+	SetStatus(TEXT("Neue Taste drücken (Esc = abbrechen)"));
+	// Tasten-Fokus auf das Menue-Widget legen, damit NativeOnKeyDown die
+	// naechste Taste erhaelt (auch Tab/Esc).
+	SetKeyboardFocus();
+}
+
+void UBFMenuWidget::CancelKeyCapture()
+{
+	if (CapturingKeyIndex < 0) return;
+	CapturingKeyIndex = -1;
+	RefreshKeyLabels();
+}
+
+void UBFMenuWidget::RefreshKeyLabels()
+{
+	for (int32 i = 0; i < KeyCaptions.Num() && i < BFKeyActionCount; ++i)
+	{
+		if (!KeyCaptions[i]) continue;
+		const EBFKeyAction Action = static_cast<EBFKeyAction>(i);
+		const FString KeyText = (CapturingKeyIndex == i)
+			? FString(TEXT("Taste drücken …"))
+			: BFKeyDisplayName(G_BFSettings.KeyBindings.Get(Action));
+		KeyCaptions[i]->SetText(FText::FromString(FString::Printf(TEXT("%s: %s"), BFKeyActionLabel(Action), *KeyText)));
+	}
+}
+
+void UBFMenuWidget::RefreshControlsList()
+{
+	if (!ControlsKeyBox) return;
+	ControlsKeyBox->ClearChildren();
+	for (int32 i = 0; i < BFKeyActionCount; ++i)
+	{
+		const EBFKeyAction Action = static_cast<EBFKeyAction>(i);
+		MakeText(ControlsKeyBox, FString::Printf(TEXT("%s: %s"), BFKeyActionLabel(Action), *BFKeyDisplayName(G_BFSettings.KeyBindings.Get(Action))), 18.f);
+	}
 }
 
 UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width, UTextBlock** OutLabel)
@@ -289,7 +402,9 @@ UVerticalBox* UBFMenuWidget::PanelWithTitle(UWidget* Parent, const FString& Titl
 
 void UBFMenuWidget::SetOnlyVisible(UWidget* Visible)
 {
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, LobbyPanel, PausePanel, ResultsPanel})
+	// Panelwechsel beendet eine laufende Tastenaufnahme.
+	if (Visible != KeysPanel) CancelKeyCapture();
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, KeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(W == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	for (int32 i = 0; i < PanelBoxes.Num() && i < PanelBackdrops.Num(); ++i)
 		if (PanelBackdrops[i]) PanelBackdrops[i]->SetVisibility(PanelBoxes[i] == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -300,8 +415,16 @@ void UBFMenuWidget::ShowHost() { SetOnlyVisible(HostPanel); }
 void UBFMenuWidget::ShowJoin() { SetOnlyVisible(JoinPanel); }
 void UBFMenuWidget::ShowBots() { SetOnlyVisible(BotsPanel); }
 void UBFMenuWidget::ShowTraining() { SetOnlyVisible(TrainingPanel); }
-void UBFMenuWidget::ShowControls() { SetOnlyVisible(ControlsPanel); }
+void UBFMenuWidget::ShowControls() { RefreshControlsList(); SetOnlyVisible(ControlsPanel); }
 void UBFMenuWidget::ShowSettings() { RefreshNightLabels(); SetOnlyVisible(SettingsPanel); }
+void UBFMenuWidget::ShowKeys(int32 ReturnTarget)
+{
+	KeysReturnTarget = ReturnTarget;
+	CapturingKeyIndex = -1;
+	RefreshKeyLabels();
+	SetOnlyVisible(KeysPanel);
+	SetStatus(TEXT(""));
+}
 void UBFMenuWidget::ShowLobby() { SetOnlyVisible(LobbyPanel); RefreshLobby(); }
 void UBFMenuWidget::ShowPause(bool bShow)
 {
@@ -324,7 +447,8 @@ void UBFMenuWidget::ShowResults(bool bShow)
 }
 void UBFMenuWidget::HideAll()
 {
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, LobbyPanel, PausePanel, ResultsPanel})
+	CancelKeyCapture();
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, KeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(ESlateVisibility::Collapsed);
 	for (UBorder* Frame : PanelBackdrops)
 		if (Frame) Frame->SetVisibility(ESlateVisibility::Collapsed);

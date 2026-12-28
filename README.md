@@ -8,10 +8,12 @@ Eigenständiges 3D-Blechfußball-Spiel mit Godot 4.8 (GDScript): klassischer Sta
 
 ## Download (Alpha)
 
-**Aktuelle Alpha für Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.0-alpha/Blechfussball-Alpha-Win64.zip) (ca. 271 MB) – entpacken und `Blechfussball.exe` starten. Alle Builds: [Releases](https://github.com/manuelalfred92/blechfussball-unreal/releases).
+**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.1-alpha/Blechfussball-Alpha-Win64.zip) (ca. 271 MB) – entpacken und `Blechfussball.exe` starten.
+**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.1-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 372 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
 
-- Der Alpha-Build ist das Unreal-Engine-5.9-Projekt in `app/` (Physik auf RocketSim-Basis).
-- **Linux:** derzeit kein Build verfügbar (weder Unreal- noch Godot-Referenzprojekt).
+Alle Builds: [Releases](https://github.com/manuelalfred92/blechfussball-unreal/releases).
+
+- Die Alpha-Builds sind das Unreal-Engine-5.9-Projekt in `app/` (Physik auf RocketSim-Basis). Der Linux-Build wird auf Windows cross-kompiliert (x86_64) und wurde bisher nur in WSL (Ubuntu) auf Start geprüft (20 s ohne Absturz), nicht auf einem Linux-Desktop.
 - Die übrige README beschreibt das Godot-4.8-Referenzprojekt im Wurzelverzeichnis (`src/`).
 
 ---

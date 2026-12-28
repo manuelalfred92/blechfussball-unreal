@@ -58,7 +58,7 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (80 Tests, zuletzt + Arena.VisualRampClearance Rampenuebergang) - abgeleitet aus den
+# Vollstaendige erwartete Liste (81 Tests, zuletzt + Input.KeyBindings Tastenbelegung) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
@@ -94,7 +94,7 @@ $Expected = @(
     "Blechfussball.Profile.Contact", "Blechfussball.Profile.RLNah",
     "Blechfussball.Settings.NightMode",
     "Blechfussball.Input.Cadence60", "Blechfussball.Input.GamepadMapping",
-    "Blechfussball.Input.JumpEdgeAndHold",
+    "Blechfussball.Input.JumpEdgeAndHold", "Blechfussball.Input.KeyBindings",
     "Blechfussball.RocketSim.AirRoll", "Blechfussball.RocketSim.CarBallReference",
     "Blechfussball.RocketSim.FlightReference", "Blechfussball.RocketSim.InitAndRest",
     "Blechfussball.RocketSim.Jump", "Blechfussball.RocketSim.MeshCollision",

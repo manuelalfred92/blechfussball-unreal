@@ -41,6 +41,7 @@ void BFSettingsData::Load()
 			else if (Key == TEXT("Profile")) { Profile = Value; bProfileSeen = true; }
 			else if (Key == TEXT("CameraRev")) CameraRev = FCString::Atoi(*Value);
 			else if (Key == TEXT("NightMode")) bNightMode = (Value == TEXT("1"));
+			else if (Key.StartsWith(TEXT("Key."), ESearchCase::CaseSensitive)) BFApplyKeyBindingLine(Key, Value, KeyBindings);
 		}
 	}
 	// P12-Migration: fehlende/abweichende Profile-Zeile oder veraltete
@@ -64,6 +65,7 @@ void BFSettingsData::Save() const
 	FString Text = FString::Printf(TEXT("PlayerName=%s\nMasterVolume=%0.3f\nSfxVolume=%0.3f\nMusicVolume=%0.3f\nMuted=%s\nCameraDistance=%0.1f\nCameraHeight=%0.1f\nCameraFov=%0.1f\nCameraAngle=%0.1f\nSensitivity=%0.3f\nProfile=%s\nCameraRev=%d\nNightMode=%d\n"),
 		*PlayerName, MasterVolume, SfxVolume, MusicVolume,
 		bMuted ? TEXT("1") : TEXT("0"), CameraDistance, CameraHeight, CameraFov, CameraAngle, Sensitivity, *Profile, BFCameraDefaultsRev, bNightMode ? 1 : 0);
+	Text += BFSerializeKeyBindings(KeyBindings);
 	FFileHelper::SaveStringToFile(Text, *SettingsPath());
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "BFKeyBindings.h"
 
 struct BFSettingsData
 {
@@ -18,6 +19,8 @@ struct BFSettingsData
 	int32 CameraRev = 0; // P12-2: Merker der Profil-Kamera-Defaults (Migration)
 	bool bNightMode = false; // N2: Arena-Nachtmodus (Standard false = Tag)
 	float Sensitivity = 1.0f;
+	// Tastatur-Tastenbelegung (im Menue/Pausenmenue aenderbar; Standard = bisherige feste Belegung).
+	FBFKeyBindingTable KeyBindings;
 	void Load();
 	void Save() const;
 };

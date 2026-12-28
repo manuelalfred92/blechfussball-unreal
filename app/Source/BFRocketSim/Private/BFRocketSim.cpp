@@ -5,7 +5,17 @@
 // Einzige Stelle im Projekt, die RocketSim-Header einbindet. Framework.h
 // definiert global `typedef uint8_t byte` - deshalb nur hier, nicht in
 // oeffentlichen Headern.
+// Clang (Linux-Build) warnt in den mitgelieferten Bullet-Headern vor der
+// Initialisierungsreihenfolge in btCollisionWorld (MSVC nicht, dort waere es
+// in der Third-Party fehl am Platz); -Werror macht daraus einen Fehler.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wreorder-ctor"
+#endif
 #include "RocketSim.h"
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 namespace
 {
