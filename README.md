@@ -8,12 +8,14 @@ Eigenständiges 3D-Blechfußball-Spiel mit Godot 4.8 (GDScript): klassischer Sta
 
 ## Download (Alpha)
 
-**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.1-alpha/Blechfussball-Alpha-Win64.zip) (ca. 271 MB) – entpacken und `Blechfussball.exe` starten.
-**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.1-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 372 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
+**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.2-alpha/Blechfussball-Alpha-Win64.zip) (ca. 271 MB) – entpacken und `Blechfussball.exe` starten.
+**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.2-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 372 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
+**Linux – Debian/Ubuntu (amd64):** [blechfussball_0.1.2-alpha1_amd64.deb](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.2-alpha/blechfussball_0.1.2-alpha1_amd64.deb) (ca. 337 MB) – `sudo apt install ./blechfussball_0.1.2-alpha1_amd64.deb`, Start über `blechfussball` oder „Blechfussball“ im Anwendungsmenü.
+**Linux – AppImage (x86_64):** [Blechfussball-Alpha-x86_64.AppImage](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.2-alpha/Blechfussball-Alpha-x86_64.AppImage) (ca. 356 MB) – `chmod +x` und starten (braucht FUSE; sonst `--appimage-extract-and-run` anhängen).
 
 Alle Builds: [Releases](https://github.com/manuelalfred92/blechfussball-unreal/releases).
 
-- Die Alpha-Builds sind das Unreal-Engine-5.9-Projekt in `app/` (Physik auf RocketSim-Basis). Der Linux-Build wird auf Windows cross-kompiliert (x86_64) und wurde bisher nur in WSL (Ubuntu) auf Start geprüft (20 s ohne Absturz), nicht auf einem Linux-Desktop.
+- Die Alpha-Builds sind das Unreal-Engine-5.9-Projekt in `app/` (Physik auf RocketSim-Basis). Der Linux-Build wird auf Windows cross-kompiliert (x86_64); Startprobe in WSL (Ubuntu): 20 s ohne Absturz (auch nach Entpacken des .deb und als AppImage mit `--appimage-extract-and-run`). Kein Test auf einem echten Linux-Desktop.
 - Die übrige README beschreibt das Godot-4.8-Referenzprojekt im Wurzelverzeichnis (`src/`).
 
 ---
