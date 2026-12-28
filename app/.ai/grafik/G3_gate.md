@@ -4,6 +4,17 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 12 28.12.2026 - Nutzerfeedback: „es gibt immer noch verschiedene Ebenen“ (Bild Mittelkreis)
+
+Nutzerbild: Mittelkreis-Ring erhaben, Mittelkreis-Gruen (Top 10) und Punkt (Top 13) ueber dem Ring (Top 8,0), Team-Fuellung 5,2, Mahdstreifen 4,0 - **die Mittellinie verschwand unter der Kreis-Gruenflaeche**, sichtbare Stufen ueberall. Die Hoehen-Staffelei (Nachtraege 9-11) war nur ein Kompromiss gegen Z-Fight.
+
+- **Loesung: alle Bodenmarkierungen als Feldtextur auf der Bodenplatte** (eine Ebene, keine Stufen, kein Z-Fight):
+  - `tools/art/gen_field_mask.ps1` erzeugt `tools/art/out/g3/T_FieldMask.png` (4096x3311, RGBA sRGB, 3 uu/px, Feld + 256 uu Saum = X +-6144, Y +-4966,4): RGB = Zielfarbe (Weiss 250, Team-Blau 39/89/173, Team-Orange 196/118/28 = sRGB der bisherigen Linearfarben), A = Deckung; enthaelt Torraum-Fuellung, Mittellinie, Rand-Stirnlinien, Torraum-Quer-/Seitenlinien, Torlinie am Tormund, teamfarbene Seitenlinien (Blau -X / Orange +X), Mittelkreis-Ring 1170..1230 und Mittelpunkt 90 (Kreisflaeche bleibt Rasen, Mittellinie laeuft durch). `T_FieldStripe.png` (Graustufen): helle Mähstreifen (5 Streifen, 1177,6 breit).
+  - `tools/ue/import_g3_field.py` importiert `/Game/Arena/Textures/T_FieldMask` + `T_FieldStripe` (Clamp) und baut `/Game/Arena/Materials/M_BFField`: wie M_BFBase (Color*Tex, NormalTex, Roughness 0,96, Specular 0,06, UVTiling) plus Weltkoordinaten-Maske `UV2 = (WorldXY - FieldOrigin) * FieldScale` (Default -6144/-4966,4, 1/12288, 1/9932,8); `BaseColor = lerp(Gras*(1 + StripeBoost*Stripe.R), FieldMask.RGB, FieldMask.A)`, StripeBoost 0,1698 (Tint-Verhaeltnis 1,24/1,06).
+  - `BFArena.cpp`: Bodenplatte (Top 0) erhaelt `M_BFField` (Log `G3: Feldtextur-Material auf Bodenplatte gesetzt`); die Mähstreifen-Boxen, Team-Fuellungen, alle Linien-Boxen, Mittelkreis-Cylinder und die Torlinien-Box sind entfernt. Die Torraum-Bodenplatten hinter den Torlinien bleiben normales Gras (Saum ist transparent).
+  - Pads wieder flach wie Nachtrag 7 (LED-Oberkante 7,7 gross / 6,3 klein, Gehaeuse 7,0/5,5) - sie sind jetzt die einzige 3D-Lage ueber dem Rasen. Nur Optik; Physik/Kollision/Protokoll unveraendert.
+- **Pruefung:** Build Succeeded; erster Autoshot zeigte „Preparing Shaders“ (grauer Platzhalter), zweiter Lauf Exit 0 (FPS 136,07), Bilder `G3_after_kickoff.png`/`G3_after_drive.png` neu: Rasen, blaue Team-Flaeche, weisse Linie und Torraum flach in einer Ebene, Pads darueber, keine Stufen. Checks siehe unten.
+
 ## Nachtrag 11 28.12.2026 - Nutzerfeedback: Pad wird von der weissen Linie ueberdeckt, alle Linien gleiche Hoehe
 
 Nutzerfeedback (Bild + „hier passt was noch net. Ausserdem sollten alle Linien (ausser die Boost Pads) dieselbe Hoehe haben“): Der kleine Pad bei (4876, 0) liegt auf der weissen Torraum-Querlinie (X 4858..4918); nach Nachtrag 9 lagen die Torraum-/Rand-Stirn-/Torlinien mit Oberkante 9,0 **ueber** dem Pad (6,3), die Linie schnitt den Pad. Ausserdem waren die Linien unterschiedlich hoch (Mittellinie/Team-Seitenlinien 5,5, Torraum-Linien 9,0, Mittelkreis 7..13).
@@ -139,6 +150,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 9 (Linien-Flackern behoben, LED-Band im Torrahmen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 10 (Mittelkreis-Flackern behoben) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 11 (einheitliche Linienhoehe 8,0, Pads darueber 9,7/12,2) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 12 (Feldtextur M_BFField, eine Ebene, Pads flach darueber) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0 (Log `G3: Feldtextur-Material auf Bodenplatte gesetzt (M_BFField)`)
 
 ## Offen
 
