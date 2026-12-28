@@ -4,6 +4,13 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 8 28.12.2026 - Fehlerbericht: Pad wurde bei 100 Boost eingesammelt (Leuchten aus)
+
+- **Ursache:** RocketSim `BoostPad::_PostTickUpdate` sammelte ohne Boost-Pruefung ein (auch bei 100 Boost); der Legacy-Messstand `FBFSim::StepPads` hat `if (C.Boost >= BoostMax) continue;` korrekt.
+- **Fix:** RocketSim-Patch `P12l_BoostPad_fullboost.patch` (`src/Sim/BoostPad/BoostPad.cpp`: Pickup nur bei `boost < RLConst::BOOST_MAX`, sonst bleibt der Pad aktiv); `tools\build_rocketsim.ps1` prueft `BF-Patch P12l` und hat die Lib neu gebaut (BFRocketSim.dll neu gelinkt).
+- **Test** `Blechfussball.Match.PadPickup` erweitert: 100 Boost -> `Ereignisse=0, Pad-aktiv=ja`; 33 Boost -> `Ereignisse=1, Boost=100, Pad-aktiv=nein`.
+- **Pruefung:** `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `assetgate.ps1` OK; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0. Detail `plan\PHYSIK.md` P12l.
+
 ## Nachtrag 7 28.12.2026 - Nutzerfeedback: Pad-Strahlen kuerzer/glasiger, Einsammeln = Leuchten aus statt verschwinden
 
 Nutzerfeedback: „pads leuchten zu hoch (die strahlen), sie sollten auch glasiger sein. und ich möchte beim einsammeln der boost pads nicht das sie verschwinden sondern nicht mehr leuchten".

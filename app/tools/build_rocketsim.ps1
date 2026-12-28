@@ -1,8 +1,8 @@
 # Baut RocketSim als statische Bibliothek und kopiert Header + Lib +
 # Lizenz nach Source\ThirdParty\RocketSim. Quelle muss der Commit
 # c2baacb8f4b441dd8505e63c2aeb5a1679b60b02 sein (MIT, ZealanL) und die
-# lokalen Patches enthalten (P11-6 Arena 1,15x, P12e Compound-Hitbox;
-# Source\ThirdParty\RocketSim\patches).
+# lokalen Patches enthalten (P11-6 Arena 1,15x, P12e Compound-Hitbox,
+# P12l BoostPad nicht bei vollem Boost; Source\ThirdParty\RocketSim\patches).
 # Benoetigt: CMake + Visual Studio 2022 (x64, C++20, Release, /MD).
 # Die RocketSim-.cpp-Dateien werden NICHT kopiert - nur Header und die
 # vorkompilierte RocketSim.lib.
@@ -41,6 +41,15 @@ $CarConfigHeader = Join-Path $RocketSimDir "src\Sim\Car\CarConfig\CarConfig.h"
 $CarConfigText = if (Test-Path $CarConfigHeader) { Get-Content $CarConfigHeader -Raw } else { "" }
 if ($CarConfigText -notmatch "numExtraHitboxes" -or $CarConfigText -notmatch "numHullPoints") {
     Write-Host "ROCKETSIM BUILD FAIL: P12e/P12g-Patch fehlt in src\Sim\Car\CarConfig\CarConfig.h (numExtraHitboxes/numHullPoints). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P12e_CarConfig_compound_hitbox.patch`""
+    exit 1
+}
+# P12l: Lokaler Patch (Pad wird bei vollem Boost nicht eingesammelt, wie RL und
+# Legacy-Messstand) muss im Checkout stehen; sonst wuerde ein Neubau
+# stillschweigend wieder den alten BoostPad-Stand liefern.
+$BoostPadCpp = Join-Path $RocketSimDir "src\Sim\BoostPad\BoostPad.cpp"
+$BoostPadText = if (Test-Path $BoostPadCpp) { Get-Content $BoostPadCpp -Raw } else { "" }
+if ($BoostPadText -notmatch "BF-Patch P12l") {
+    Write-Host "ROCKETSIM BUILD FAIL: P12l-Patch fehlt in src\Sim\BoostPad\BoostPad.cpp (BF-Patch P12l). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P12l_BoostPad_fullboost.patch`""
     exit 1
 }
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {

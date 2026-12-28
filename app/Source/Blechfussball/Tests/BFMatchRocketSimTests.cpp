@@ -153,6 +153,24 @@ bool FBFMatchRocketSimPadPickup::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Pickup-Ereignis vom Adapter uebernommen"), Pickups >= 1);
 	TestTrue(TEXT("Grosses Pad fuellt Boost auf > 90"), Sim.Cars[0].Boost > 90.f);
 	TestTrue(TEXT("Pad nach Abholung inaktiv (Koordinaten-Mapping)"), !Sim.Pads[0].Active);
+	// P12l (G3-Fehlerbericht): Bei vollem Boost (100) wird ein Pad NICHT
+	// eingesammelt (wie RL und wie der Legacy-Messstand) - erst mit weniger
+	// Boost wird es abgeholt.
+	TestTrue(TEXT("Zweites Pad ist gross"), Sim.Pads.IsValidIndex(1) && Sim.Pads[1].Big);
+	Sim.DebugSetCar(0, FVector(Sim.Pads[1].Pos.X, Sim.Pads[1].Pos.Y, BFConfig::CarRestOffset), 0.f, 100.f);
+	int32 FullPickups = 0;
+	for (int32 i = 0; i < FMath::RoundToInt(0.5f / Dt); ++i)
+		FullPickups += CountEvents(StepSim(Sim, FBFInput()), TEXT("pickup"));
+	AddInfo(FString::Printf(TEXT("Pad-Pickup bei 100 Boost: Ereignisse=%d, Boost=%.1f, Pad-aktiv=%s"),
+		FullPickups, Sim.Cars[0].Boost, Sim.Pads[1].Active ? TEXT("ja") : TEXT("nein")));
+	TestTrue(TEXT("Kein Pickup bei 100 Boost (Pad bleibt aktiv)"), FullPickups == 0 && Sim.Pads[1].Active);
+	Sim.DebugSetCar(0, FVector(Sim.Pads[1].Pos.X, Sim.Pads[1].Pos.Y, BFConfig::CarRestOffset), 0.f, 33.f);
+	int32 Pickups2 = 0;
+	for (int32 i = 0; i < FMath::RoundToInt(0.5f / Dt); ++i)
+		Pickups2 += CountEvents(StepSim(Sim, FBFInput()), TEXT("pickup"));
+	AddInfo(FString::Printf(TEXT("Pad-Pickup mit 33 Boost: Ereignisse=%d, Boost=%.1f, Pad-aktiv=%s"),
+		Pickups2, Sim.Cars[0].Boost, Sim.Pads[1].Active ? TEXT("ja") : TEXT("nein")));
+	TestTrue(TEXT("Mit 33 Boost wird das Pad wieder abgeholt"), Pickups2 >= 1 && !Sim.Pads[1].Active);
 	return true;
 }
 

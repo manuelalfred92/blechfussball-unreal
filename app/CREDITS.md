@@ -6,6 +6,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - MIT-Lizenz, Copyright (c) 2022 ZealanL.
 - Commit c2baacb8f4b441dd8505e63c2aeb5a1679b60b02, eingebunden unter `Source/ThirdParty/RocketSim/` (Lizenzkopie dort) und als Modul `Source/BFRocketSim/`.
 - Lokale Anpassung P11-6/P11-7 (26.12.2026): `src/RLConst.h` ARENA_EXTENT_X/Y auf 1,15× (4710,4/5888 uu) fuer die 15 % groessere Arena sowie ARENA_HEIGHT auf 1,15× (2355,2 uu) fuers hoehere Arenadach; `RocketSim.lib` aus c2baacb8 + dieser Aenderung neu gebaut; Patch und Hinweis unter `Source/ThirdParty/RocketSim/patches/` bzw. `README.md`.
+- Lokale Anpassung P12l (28.12.2026): `src/Sim/BoostPad/BoostPad.cpp` sammelt einen Pad nur noch bei `boost < BOOST_MAX` ein (wie RL und der Legacy-Messstand; vorher wurde auch bei 100 Boost eingesammelt); Patch `Source/ThirdParty/RocketSim/patches/P12l_BoostPad_fullboost.patch`; `RocketSim.lib` neu gebaut (`tools/build_rocketsim.ps1` prueft `BF-Patch P12l`).
 - Hinweis des Autors in der README: Vom Verkauf eines spielbaren Rocket-League-Klons wird abgeraten; vor einer Veröffentlichung erneut prüfen.
 
 ## Sichtmodell „Stylized Car“ (Split Studios, Sketchfab Free Standard)

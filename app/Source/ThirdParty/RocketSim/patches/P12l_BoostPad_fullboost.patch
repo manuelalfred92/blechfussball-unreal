@@ -1,0 +1,25 @@
+﻿diff --git a/src/Sim/BoostPad/BoostPad.cpp b/src/Sim/BoostPad/BoostPad.cpp
+index c87d4497..4cba5432 100644
+--- a/src/Sim/BoostPad/BoostPad.cpp
++++ b/src/Sim/BoostPad/BoostPad.cpp
+@@ -93,11 +93,15 @@ void BoostPad::_PostTickUpdate(float tickTime, const MutatorConfig& mutatorConfi
+ 		lockedCarID = _internalState.curLockedCar->id;
+ 
+ 		if (_internalState.isActive) {
+-			float boostToAdd = config.isBig ? BOOST_AMOUNT_BIG : BOOST_AMOUNT_SMALL;
+-			_internalState.curLockedCar->_internalState.boost = RS_MIN(_internalState.curLockedCar->_internalState.boost + boostToAdd, RLConst::BOOST_MAX);
+-
+-			_internalState.isActive = false;
+-			_internalState.cooldown = config.isBig ? mutatorConfig.boostPadCooldown_Big : mutatorConfig.boostPadCooldown_Small;
++			// BF-Patch P12l: Bei vollem Boost wird der Pad NICHT eingesammelt (wie RL
++			// und wie der Legacy-Messstand: Boost >= BOOST_MAX -> Pad bleibt aktiv).
++			if (_internalState.curLockedCar->_internalState.boost < RLConst::BOOST_MAX) {
++				float boostToAdd = config.isBig ? BOOST_AMOUNT_BIG : BOOST_AMOUNT_SMALL;
++				_internalState.curLockedCar->_internalState.boost = RS_MIN(_internalState.curLockedCar->_internalState.boost + boostToAdd, RLConst::BOOST_MAX);
++
++				_internalState.isActive = false;
++				_internalState.cooldown = config.isBig ? mutatorConfig.boostPadCooldown_Big : mutatorConfig.boostPadCooldown_Small;
++			}
+ 		}
+ 	}
+ 

@@ -405,3 +405,9 @@ Nutzerentscheidung (Frage „Hitbox am Tor“): Rampenkappe am Torpfosten behebe
 - `BFArenaGeometry.cpp` `BuildGoals()`: Torraumwaende (Rueckwand/Decke/Seiten) durch einen abgerundeten Tunnel ersetzt, passend zum Sichtmodell: Querschnitt Wi=GoalHalfWidth-10 (1016,66825), Hi=GoalHeight-10 (632,775), Ri=130 (8 Segmente), X von 0 bis GoalDepth (1012); Rueckwand-Rundung Rb=100 (6 Stationen), Cap bei |X|=6900; Unterkante im geraden Ring Z=0 ausgelassen (Boden = Arena-Boden).
 - Export RocketSim-Mesh: **5484 Dreiecke / 2922 Punkte** (vorher 4436/2356). Tests: `Arena.Dimensions` Tunnel-Innenmasse; `Arena.Seams` nimmt Torbereich aus (7018 unique Kanten, 0 fehlerhaft).
 - Messwerte RocketSim (Modus 2): P12i Tor Einfahrt maxY=6883,1 (vorher 6818,9; Auto faehrt die hintere Bodenrundung hoch); P12j Stirnwand-Rampe Ende BF (6005,1; 407,8; 44,0) (vorher (5991,1; -942,2; 16,8); laeuft ueber die Seitenrundung). Legacy-31-Messwerte unveraendert; `physiktest.ps1` 78/78.
+
+### P12l BoostPad bei vollem Boost (28.12.2026, Fehlerbericht Nutzer)
+
+- Fehler: Bei 100 Boost wurde ein Pad trotzdem eingesammelt und erlosch optisch. Ursache: RocketSim `BoostPad::_PostTickUpdate` prueft keinen Boost-Stand; der Legacy-Messstand (`FBFSim::StepPads`) hat `if (C.Boost >= BoostMax) continue;` korrekt.
+- Fix (RocketSim-Patch `P12l_BoostPad_fullboost.patch`, `src/Sim/BoostPad/BoostPad.cpp`): Pickup nur wenn `boost < RLConst::BOOST_MAX`; sonst bleibt der Pad aktiv. `tools\build_rocketsim.ps1` prueft `BF-Patch P12l` und hat die Lib neu gebaut (BFRocketSim.dll neu gelinkt).
+- Test `Blechfussball.Match.PadPickup` erweitert: 100 Boost -> Ereignisse=0, Pad-aktiv=ja; 33 Boost -> Ereignisse=1, Boost=100, Pad-aktiv=nein. `physiktest.ps1` 78/78, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Smoke Exit 0.
