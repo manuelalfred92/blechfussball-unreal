@@ -33,6 +33,11 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 ## Texturen und HDRIs
 - Vorgesehen: CC0-Assets von Poly Haven und ambientCG (Liste im Projekt unter `.ai/plan/ASSETS.md`). Konkrete Zuordnung und Lizenzen werden beim Import in G1 ergänzt.
 
+## HDRI-Himmel (G2, Poly Haven)
+- HDRI **„Kloppenheim 05 (Pure Sky)“** von **Greg Zaal** (Original) und **Jarod Guest** (Sky Edits), Poly Haven, https://polyhaven.com/a/kloppenheim_05_puresky – Lizenz **CC0 1.0** (keine Namensnennung erforderlich; Quelle hier genannt).
+- 2K-Radiance-HDR: `tools\art\out\g2_sky\kloppenheim_05_puresky_2k.hdr` (2048×1024, Skript `tools\art\fetch_g2_sky.ps1`).
+- UE-Import `tools\ue\import_g2_sky.py` → `/Game/Arena/Textures/T_SkyHDRI` (TextureCube) + `/Game/Arena/Materials/M_BFSky` (Unlit: Cube-Sample in Blickrichtung × Intensity). Verwendet in `BFArena.cpp` für die Himmelsfläche über der Arena und als SkyLight-„Specified Cubemap“ (Umgebungslicht + Reflexionen für Metall/Glas).
+
 ## CC0-PBR-Texturen (G1b, ambientCG)
 - Lizenz: CC0 1.0 (keine Namensnennung erforderlich; Quelle/Hersteller: ambientCG).
 - Grass005 (2K-JPG, satter kurzer Rasen; G2-Nachtrag 27.12.2026, ersetzt Grass002), https://ambientcg.com/view?id=Grass005 - `tools\art\out\g2_pbr\Grass005_Color.jpg`, `Grass005_NormalGL.jpg`, `Grass005_Roughness.jpg` (Skript `tools\art\fetch_g2_textures.ps1`).

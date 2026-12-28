@@ -10,6 +10,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/TextureCube.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameters.h"
@@ -55,6 +58,34 @@ static UMaterialInterface* GetGlassParentMaterial()
 			Parent.Reset(Loaded);
 	}
 	return Parent.IsValid() ? Parent.Get() : UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);
+}
+
+// G2: Himmel - HDRI-Cubemap (Poly Haven CC0, T_SkyHDRI) + Unlit-Sky-Material
+// (M_BFSky: Cube-Sample in Blickrichtung, Parameter SkyCube/Intensity).
+static UMaterialInterface* GetSkyParentMaterial()
+{
+	static TStrongObjectPtr<UMaterialInterface> Parent;
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_BFSky")))
+			Parent.Reset(Loaded);
+	}
+	return Parent.IsValid() ? Parent.Get() : nullptr;
+}
+
+static UTextureCube* GetSkyCubemap()
+{
+	static TStrongObjectPtr<UTextureCube> Cube;
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		if (UTextureCube* Loaded = LoadObject<UTextureCube>(nullptr, TEXT("/Game/Arena/Textures/T_SkyHDRI")))
+			Cube.Reset(Loaded);
+	}
+	return Cube.IsValid() ? Cube.Get() : nullptr;
 }
 
 struct FBFArenaSurfaceTextures
@@ -443,7 +474,28 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	}
 
 	// --- Himmel + offenes Dach aus hellen Traegern (Licht + Himmel sichtbar) ---
-	Box(World, FVector(0, 0, 3400.f), FVector(120000, 120000, 40), SkyCol, 0.f, 0.f, 0.f, 1.0f);
+	// G2: HDRI-Himmel (T_SkyHDRI, Poly Haven CC0) auf der Himmelsflaeche.
+	// M_BFSky tastet die Cube-Map in Blickrichtung ab; ohne HDRI/Material
+	// bleibt die bisherige HDR-Tuerkis-Flaeche (SkyCol) als Fallback.
+	AActor* SkyBox = Box(World, FVector(0, 0, 3400.f), FVector(120000, 120000, 40), SkyCol, 0.f, 0.f, 0.f, 1.0f);
+	UTextureCube* SkyCube = GetSkyCubemap();
+	UMaterialInterface* SkyParent = GetSkyParentMaterial();
+	bool bSkyHDRI = false;
+	if (SkyBox && SkyCube && SkyParent)
+	{
+		if (UStaticMeshComponent* SkyMesh = SkyBox->FindComponentByClass<UStaticMeshComponent>())
+		{
+			if (UMaterialInstanceDynamic* SkyMID = UMaterialInstanceDynamic::Create(SkyParent, World))
+			{
+				SkyMID->SetTextureParameterValue(TEXT("SkyCube"), SkyCube);
+				SkyMID->SetScalarParameterValue(TEXT("Intensity"), 1.0f);
+				SkyMesh->SetMaterial(0, SkyMID);
+				bSkyHDRI = true;
+			}
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("G2: Himmel %s (T_SkyHDRI %s, M_BFSky %s)"), bSkyHDRI ? TEXT("HDRI") : TEXT("Tuerkis-Fallback"),
+		SkyCube ? TEXT("da") : TEXT("fehlt"), SkyParent ? TEXT("da") : TEXT("fehlt"));
 	// P11-6: DachtrÃ¤ger auf die neuen ArenahÃ¤lften (FÃ¼nftel-AbstÃ¤nde).
 	for (float Y : {-FieldHalfWidth, -FieldHalfWidth * 0.5f, 0.f, FieldHalfWidth * 0.5f, FieldHalfWidth})
 		Box(World, FVector(0, Y, FieldHeight + 30.f), FVector(FieldHalfLength * 2 + 400, 260, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling);
@@ -501,6 +553,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		C->SetLightColor(FLinearColor(1.0f, 0.97f, 0.90f));
 		C->bAffectsWorld = true;
 		C->SetCastShadows(true);
+		// G2: einziger Forward-Prioritaets-Sun; die Fuell-Suns bleiben auf 0.
+		// Vorher teilten sich vier Directional Lights die hoechste Prioritaet
+		// -> gelbe Engine-Warnung "Multiple directional lights are competing".
+		C->SetForwardShadingPriority(1);
 	}
 	// Bounce-Fill von unten: ein nach oben gerichteter Fuell-Sun beleuchtet alle
 	// Unterseiten (Himmelsebene, Dachtraeger, Tribuehnen) gleichmaessig. Punktlichter
@@ -512,6 +568,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		C->SetIntensity(1.5f);
 		C->SetLightColor(FLinearColor(0.78f, 0.95f, 1.0f));
 		C->SetCastShadows(false);
+		C->SetForwardShadingPriority(0);
 	}
 	// Zwei schraege Fuell-Lichter fuer die vertikalen Waende/Tribuehnenfronten
 	// (steigen nach oben, treffen also nicht den Boden).
@@ -524,14 +581,31 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetIntensity(0.95f);
 			C->SetLightColor(FLinearColor(0.82f, 0.93f, 1.0f));
 			C->SetCastShadows(false);
+			C->SetForwardShadingPriority(0);
 		}
 	}
 	ASkyLight* Sky = World->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform(FRotator(0, 0, 0), FVector(0, 0, 4000), FVector::OneVector));
 	if (Sky) if (auto* C = Sky->GetComponentByClass<USkyLightComponent>())
 	{
 		C->Mobility = EComponentMobility::Movable;
-		C->SetIntensity(1.60f); // staerker: horizontalen Flaechen (Himmel/Dach/Tribuehnen) fehlt Sonnenlicht
-		C->SetLightColor(FLinearColor(0.85f, 0.95f, 1.0f));
+		if (SkyCube)
+		{
+			// G2: HDRI-Cubemap als Umgebungslicht UND Reflexionsumgebung
+			// (Metall/Glas spiegeln den Himmel); untere Halbkugel = dunkles
+			// Rasen-/Tribuenen-Streulicht statt Schwarz.
+			C->SourceType = ESkyLightSourceType::SLS_SpecifiedCubemap;
+			C->bLowerHemisphereIsBlack = true;
+			C->LowerHemisphereColor = FLinearColor(0.20f, 0.26f, 0.16f);
+			C->SetCubemap(SkyCube);
+			C->SetIntensity(1.0f);
+			C->SetLightColor(FLinearColor(1.0f, 1.0f, 1.0f));
+			C->RecaptureSky();
+		}
+		else
+		{
+			C->SetIntensity(1.60f); // staerker: horizontalen Flaechen (Himmel/Dach/Tribuehnen) fehlt Sonnenlicht
+			C->SetLightColor(FLinearColor(0.85f, 0.95f, 1.0f));
+		}
 	}
 	// Unter der Decke (Z=2044), sonst beleuchten sie nur das Dach.
 	// P11-6: Punktlichter mit der Arena horizontal skaliert (5175 / 4025).
@@ -544,6 +618,22 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->SetIntensity(8000.f);
 			C->SetAttenuationRadius(6000.f);
 			C->SetLightColor(FLinearColor(1.0f, 0.95f, 0.85f));
+		}
+	}
+	// G2: dezenter Stadion-Nebel (Tiefe fuer ferne Tribuehnen/Licht, keine
+	// Physik). Dichte bewusst niedrig, damit Rasen/Farben klar bleiben.
+	if (AExponentialHeightFog* Fog = World->SpawnActor<AExponentialHeightFog>(AExponentialHeightFog::StaticClass(), FTransform(FRotator(0, 0, 0), FVector(0, 0, 0), FVector::OneVector)))
+	{
+		if (auto* C = Fog->GetComponentByClass<UExponentialHeightFogComponent>())
+		{
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetFogDensity(0.0025f);
+			C->SetFogHeightFalloff(0.25f);
+			C->SetStartDistance(1500.f);
+			C->SetFogMaxOpacity(0.30f);
+			C->SetFogInscatteringColor(FLinearColor(0.36f, 0.50f, 0.66f));
+			C->SetDirectionalInscatteringColor(FLinearColor(1.0f, 0.94f, 0.84f));
+			C->SetDirectionalInscatteringStartDistance(2500.f);
 		}
 	}
 	// Subtiles Bloom + etwas dunklere Belichtung (kein Auswaschen).
