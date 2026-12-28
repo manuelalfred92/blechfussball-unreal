@@ -23,7 +23,7 @@
 - `nettest.ps1`: NETTEST PASS.
 - Headless-Smoke (`-autotrain`): Exit 0, Log `Lichtpreset TAG (11 Actors)`.
 
-## N3 Client-Befund (offen, vorbestehend)
-- Lokaler Host (Listener, Port 7789) + beigetretener Client (`-autojoin -netmatch --screenshot ... -bf.MaxFPS=15`): Client-Log zeigt nach dem Travel `G4-Nacht: Lichtpreset TAG (0 Actors)`; Client-Screenshot `G4_client_n3.png` = Hauptmenü auf schwarzem Hintergrund („Verbunden: ClientTest“).
-- Ursache: `BFArena::Build` wird nur aus `ABFGameMode::BuildArenaOnce` gerufen; `ABFGameMode` existiert auf `NM_Client` nicht. Beigetretene Clients sehen also keine Arena und damit auch keinen Tag/Nacht-Modus.
-- Nicht durch N1/N2 verursacht. Eigenes Paket nötig (lokaler Arena-Aufbau auf dem Client, Licht nach `BFResolveNightMode()`, Pad-Zustand aus `ABFGameState::PadActive`).
+## N3 Client-Arena (28.12.2026 umgesetzt)
+- **Befund vorher:** Lokaler Host (Listener) + beigetretener Client (`-autojoin -netmatch --screenshot ... -bf.MaxFPS=15`): Client-Log nach dem Travel `G4-Nacht: Lichtpreset TAG (0 Actors)`; Screenshot `G4_client_n3.png` = Hauptmenü auf schwarzem Hintergrund. Ursache: `BFArena::Build` lief nur in `ABFGameMode::BuildArenaOnce`, den es auf `NM_Client` nicht gibt.
+- **Fix:** `BFPlayerController::EnsureClientArena()` (nur `NM_Client` + lokaler Controller, einmal pro Welt): `BFArena::Build(GetWorld(), ClientPadVisuals)` und danach `ApplyArenaLighting()`. `ABFPlayerController::Tick` auf Clients: `BFArena::PulsePads` lokal + `BFArena::SetPadVisible` aus dem replizierten `ABFGameState::PadActive` (Index-Schranke min beider Arrays). Host/ListenServer/Standalone unverändert (`EnsureClientArena` bricht dort ab).
+- **Prüfung:** Build Succeeded. Host (Port 7790) + Client (`-autojoin -netmatch -bf.Night=1 --screenshot ... -bf.MaxFPS=15`): Client-Log `N3: Arena lokal auf Client aufgebaut (34 PadVisuals)`, `G4-Nacht: Lichtpreset NACHT (11 Actors)`; Screenshot `G4_client_n3_night.png` zeigt die Arena in Nacht hinter dem Hauptmenü. Danach `physiktest.ps1` 79/79, `nettest.ps1` NETTEST PASS, `assetgate.ps1` OK, Smoke Exit 0.

@@ -3,6 +3,7 @@
 #include "GameFramework/PlayerController.h"
 #include "BFSim.h"
 #include "BFInputCadence.h"
+#include "BFArena.h"
 #include "BFScreenshotProbe.h"
 #include "Components/BFAudioComponent.h"
 #include "BFPlayerController.generated.h"
@@ -41,6 +42,7 @@ public:
 	void ReturnToLobby();
 	void TogglePause();
 	void ApplyArenaLighting();
+	void EnsureClientArena();
 	void ToggleBallCam();
 	void TogglePlayerList();
 	void ResetBallTraining();
@@ -96,6 +98,9 @@ private:
 	FBFInputCadence InputCadence;
 	FBFInput CachedInput; // neuester abgetasteter Zustand, je Tick aktualisiert
 	float PingTimer = 0.f;
+	TArray<FBFPadVisual> ClientPadVisuals;
+	UWorld* ClientArenaWorld = nullptr;
+	bool bClientArenaBuilt = false;
 	float PingSentTime = 0.f;
 	float JoinElapsed = 0.f;
 	float LobbyHoldTimer = -1.f;

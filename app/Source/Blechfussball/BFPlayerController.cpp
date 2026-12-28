@@ -224,6 +224,7 @@ void ABFPlayerController::BeginPlay()
 	CamHeight = G_BFSettings.CameraHeight;
 	CamFov = G_BFSettings.CameraFov;
 	CamAngle = G_BFSettings.CameraAngle;
+	EnsureClientArena();
 	ApplyArenaLighting();
 
 	// Kommandozeilen-Flags (auch nach ServerTravel erneut ausgewertet).
@@ -369,6 +370,18 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!IsLocalController()) return;
+
+	// N3: Pad-Optik auf dem Client (GameMode::Tick laeuft dort nicht):
+	// Pulsieren lokal, Leuchtzustand aus dem replizierten GameState.
+	if (GetNetMode() == NM_Client && ClientPadVisuals.Num() > 0 && GetWorld())
+	{
+		BFArena::PulsePads(ClientPadVisuals, GetWorld()->GetTimeSeconds());
+		if (ABFGameState* ClientGS = GetWorld()->GetGameState<ABFGameState>())
+		{
+			for (int32 i = 0; i < ClientPadVisuals.Num() && i < ClientGS->PadActive.Num(); ++i)
+				BFArena::SetPadVisible(ClientPadVisuals[i], ClientGS->PadActive[i]);
+		}
+	}
 
 	// --screenshot <file>: ca. 120 Frames zeichnen, dann speichern und beenden.
 	if (bScreenshotExit)
@@ -803,6 +816,20 @@ void ABFPlayerController::ReturnToLobby()
 	if (MenuWidget) MenuWidget->ShowLobby();
 	SetInputMode(FInputModeGameAndUI());
 	SetShowMouseCursor(true);
+}
+
+// N3: Auf beigetretenen Clients existiert kein ABFGameMode, daher baut der
+// lokale Client die Arena-Optik (BFArena::Build) einmal pro Welt selbst auf.
+// Host/ListenServer/Standalone bauen ueber ABFGameMode::BuildArenaOnce.
+void ABFPlayerController::EnsureClientArena()
+{
+	if (GetNetMode() != NM_Client || !IsLocalController() || !GetWorld()) return;
+	if (bClientArenaBuilt && ClientArenaWorld == GetWorld()) return;
+	ClientPadVisuals.Reset();
+	BFArena::Build(GetWorld(), ClientPadVisuals);
+	ClientArenaWorld = GetWorld();
+	bClientArenaBuilt = true;
+	UE_LOG(LogTemp, Log, TEXT("N3: Arena lokal auf Client aufgebaut (%d PadVisuals)"), ClientPadVisuals.Num());
 }
 
 void ABFPlayerController::ApplyArenaLighting()
