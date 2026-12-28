@@ -127,8 +127,9 @@ namespace BFConfig
 	// Unterkante 15,4 uu ueber SimPos (14 uu ueber Octane-Unterkante gegen
 	// Rampen-Schleifen), Oberkante 72,5 uu ueber SimPos (= 89,5 ueber dem
 	// Boden = Skalierungsdach). Raeder bleiben Octane. Modus 0 = Octane
-	// (oben), Modus 2 = formnahe konvexe Huelle (BFGetShapeHullProfile,
-	// rl_nah-Standard). Nur RocketSim; Legacy nutzt eigene Konstanten.
+	// (oben), Modus 2 = formnahe konvexe Huelle (BFGetShapeHullProfile;
+	// seit P12m waehlbar per -bf.HitboxMode=2, rl_nah-Standard ist wieder
+	// Modus 0 = Octane). Nur RocketSim; Legacy nutzt eigene Konstanten.
 	// HitboxModeDefault bleibt der bisherige Ein-Box-Standard fuer custom
 	// und Rueckfallpfade (Tests).
 	constexpr int32 HitboxModeDefault = 1;

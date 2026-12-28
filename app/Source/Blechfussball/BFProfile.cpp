@@ -6,8 +6,11 @@ namespace
 	static EBFPhysicsProfile GPhysicsProfile = EBFPhysicsProfile::RLNah;
 
 	// P12-2 Fahrtest-Feedback: FOV 80 war zu eng (RL-Standard FOV 110), Auto in Ballkamera angeschnitten.
-	// P12e: rl_nah nutzt Hitbox-Modus 2 (formnahe Compound-Hitbox aus 8 Boxen zum Sichtmodell x0,7).
-	const FBFPhysicsProfileData ProfileRLNah = { EBFPhysicsProfile::RLNah, TEXT("rl_nah"), 2, 0.7f, 270.f, 110.f, 110.f };
+	// P12m (Nutzerfeedback: Ballkontakt nicht wie RL): rl_nah nutzt wieder die
+	// Octane-Hitbox (Modus 0) - die formnahe Huelle (Modus 2) traf den Ball an
+	// der niedrigen Nase zu tief und schleuderte ihn zu steil nach oben.
+	// Die Huelle bleibt per -bf.HitboxMode=2 waehlbar.
+	const FBFPhysicsProfileData ProfileRLNah = { EBFPhysicsProfile::RLNah, TEXT("rl_nah"), 0, 0.7f, 270.f, 110.f, 110.f };
 	const FBFPhysicsProfileData ProfileCustom = { EBFPhysicsProfile::Custom, TEXT("custom"), 1, 1.1f, 650.f, 303.6f, 80.5f };
 }
 

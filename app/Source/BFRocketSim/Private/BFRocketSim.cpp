@@ -21,7 +21,7 @@ namespace
 	float GBallMassScale = 1.0f; // P9-Testknopf: ballMass = BALL_MASS_BT * Scale
 	float GGravityScale = 1.0f; // P11-5-Testknopf: gravity = GRAVITY_Z * Scale
 	float GBallHitScale = 1.0f; // P11-7-Testknopf: ballHitExtraForceScale
-	int32 GHitboxMode = 1; // P11-3/P12g: 0 = Octane, 1 = grosse Sichtbox (custom), 2 = formnahe konvexe Huelle (rl_nah-Standard)
+	int32 GHitboxMode = 1; // P11-3/P12g: 0 = Octane (rl_nah-Standard seit P12m), 1 = grosse Sichtbox (custom), 2 = formnahe konvexe Huelle (waehlbar)
 
 	// P12g/P12h: Formnahe, einfache Hitbox-Huelle (Modus 2) - MUSS mit
 	// BFConfig::BFGetShapeHullProfile uebereinstimmen: Seitenprofil (X/Z) in

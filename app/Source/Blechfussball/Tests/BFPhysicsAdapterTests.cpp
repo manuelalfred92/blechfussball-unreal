@@ -996,7 +996,7 @@ namespace
 
 bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 {
-	// --- Parser / Profil-Standard / Konstanten (P12: rl_nah = 0, custom = 1) ---
+	// --- Parser / Profil-Standard / Konstanten (P12m: rl_nah = 0 Octane, custom = 1) ---
 	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
 	TestTrue(TEXT("-bf.HitboxMode=1 -> 1"), BFParseHitboxModeFromCommandLine(TEXT("-autobot -bf.HitboxMode=1 -physics=rocketsim")) == 1);
 	TestTrue(TEXT("-bf.HitboxMode=0 -> 0"), BFParseHitboxModeFromCommandLine(TEXT("-autobot -bf.HitboxMode=0 -physics=rocketsim")) == 0);
@@ -1004,8 +1004,8 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 	TestTrue(TEXT("nacktes HitboxMode=0 -> 0"), BFParseHitboxModeFromCommandLine(TEXT("HitboxMode=0")) == 0);
 	TestTrue(TEXT("-bf.HitboxMode=2 -> 2 (Compound)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=2")) == 2);
 	TestTrue(TEXT("-bf.HitboxMode=3 -> 1 (unbekannt -> Standard 1)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=3")) == 1);
-	TestTrue(TEXT("-bf.HitboxMode=abc -> Profil-Standard 2 (rl_nah)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=abc")) == 2);
-	TestTrue(TEXT("ohne HitboxMode -> Profil-Standard 2 (rl_nah)"), BFParseHitboxModeFromCommandLine(TEXT("-autotrain -physics=rocketsim")) == 2);
+	TestTrue(TEXT("-bf.HitboxMode=abc -> Profil-Standard 0 (rl_nah, Octane)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=abc")) == 0);
+	TestTrue(TEXT("ohne HitboxMode -> Profil-Standard 0 (rl_nah, Octane)"), BFParseHitboxModeFromCommandLine(TEXT("-autotrain -physics=rocketsim")) == 0);
 	SetBFPhysicsProfile(EBFPhysicsProfile::Custom);
 	TestTrue(TEXT("ohne HitboxMode -> Profil-Standard 1 (custom)"), BFParseHitboxModeFromCommandLine(TEXT("-autotrain -physics=rocketsim")) == 1);
 	TestTrue(TEXT("-bf.HitboxMode=0 -> 0 (custom)"), BFParseHitboxModeFromCommandLine(TEXT("-bf.HitboxMode=0")) == 0);

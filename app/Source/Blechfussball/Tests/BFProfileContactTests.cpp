@@ -1,7 +1,9 @@
-// P12-3/P12-5 - Messung nur (keine Physik-Aenderung): zentrale /
-// aussermittige / Dach-Kanten-Treffer und Dach-Balancing mit
-// rl_nah/Octane (Hitbox-Modus 0, Ballmasse 1.0, Gravity 1.0,
-// BallHitScale 1.0 ausser ausdruecklicher Varianten-Messung in 5).
+// P12-3/P12-5/P12m - Messung nur (keine Physik-Aenderung): zentrale /
+// aussermittige / Dach-Kanten-Treffer und Dach-Balancing mit der Hitbox
+// des aktiven Profils (rl_nah = Octane-Hitbox Modus 0 seit P12m;
+// Ballmasse 1.0, Gravity 1.0, BallHitScale 1.0 ausser ausdruecklicher
+// Varianten-Messung in 5). Wachen (c) pruefen, dass rl_nah die Octane-Box
+// ist, und (d), dass die formnahe Huelle (Modus 2) davon abweicht.
 // Koordinaten sind RS-Koordinaten: Auto faehrt in +RS.X (RS.x =
 // Vorwaertsachse), RS.z = hoch. Arena ist 15 % groesser aktiv.
 // Harte Asserts nur fuer Messgueltigkeit (Kontakt gefunden, Werte
@@ -9,6 +11,8 @@
 // Alle anderen Werte werden per AddInfo protokolliert.
 #include "../BFArenaGeometry.h"
 #include "../BFConfig.h"
+#include "../BFDebug.h"
+#include "../BFProfile.h"
 #include "BFRocketSim.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -33,13 +37,21 @@ namespace
 		return FMath::RadiansToDegrees(FMath::Atan2(V.Y, V.X));
 	}
 
-	int32 MakeArena(float BallHitScale, FString& OutError)
+	// P12m: Modus = Hitbox des aktiven Profils (Standard rl_nah = 0 Octane).
+	// Feste 0 war der Fehler: seit P12e galt rl_nah mit Modus 2 als
+	// "Octane-Referenz", obwohl die Huelle andere Kontaktwinkel liefert.
+	int32 MakeArenaFor(float BallHitScale, int32 HitboxMode, FString& OutError)
 	{
 		BFRS::SetBallMassScale(1.0f);
 		BFRS::SetGravityScale(1.0f);
 		BFRS::SetBallHitScale(BallHitScale);
-		BFRS::SetHitboxMode(0); // Octane / rl_nah
+		BFRS::SetHitboxMode(HitboxMode);
 		return BFRS::CreateArena(120.f, &OutError);
+	}
+
+	int32 MakeArena(float BallHitScale, FString& OutError)
+	{
+		return MakeArenaFor(BallHitScale, GetBFPhysicsProfileData().HitboxMode, OutError);
 	}
 
 	struct FHitMeasurement
@@ -59,11 +71,12 @@ namespace
 		FVector FinalCarVel = FVector::ZeroVector;
 	};
 
-	FHitMeasurement RunHit(const FVector& CarStart, const FVector& CarVel, float Throttle, const FVector& BallStart)
+	FHitMeasurement RunHit(const FVector& CarStart, const FVector& CarVel, float Throttle, const FVector& BallStart,
+		int32 HitboxMode = -1)
 	{
 		FHitMeasurement R;
 		FString Err;
-		const int32 Arena = MakeArena(1.0f, Err);
+		const int32 Arena = HitboxMode < 0 ? MakeArena(1.0f, Err) : MakeArenaFor(1.0f, HitboxMode, Err);
 		if (Arena < 0) return R;
 		R.bArenaOk = true;
 		const int32 Car = BFRS::AddOctaneCar(Arena, 0, 0);
@@ -598,7 +611,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFProfileContact, TEXT("Blechfussball.Profile.
 
 bool FBFProfileContact::RunTest(const FString& Parameters)
 {
-	// Roh-BFRS-Arenen mit Saved\BFRocketSim\meshes, RL-Werte 1.0 / Modus 0.
+	// Roh-BFRS-Arenen mit Saved\BFRocketSim\meshes, RL-Werte 1.0 und der
+	// Hitbox des aktiven Profils (P12m: rl_nah = Octane Modus 0).
+	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
+	const int32 ActiveMode = GetBFPhysicsProfileData().HitboxMode;
 	const FString Root = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("BFRocketSim"), TEXT("meshes"));
 	FString ExportError;
 	if (!TestTrue(TEXT("Mesh-Export"), BFArenaGeometry::ExportRocketSimMesh(Root, ExportError)))
@@ -615,7 +631,61 @@ bool FBFProfileContact::RunTest(const FString& Parameters)
 	BFRS::SetBallMassScale(1.0f);
 	BFRS::SetGravityScale(1.0f);
 	BFRS::SetBallHitScale(1.0f);
-	BFRS::SetHitboxMode(0);
+	BFRS::SetHitboxMode(ActiveMode);
+
+	// P12m Referenzwache (c): Standardprofil rl_nah nutzt die Octane-Hitbox.
+	// Die formnahe Huelle (Modus 2) bleibt als Schalter waehlbar, ist aber
+	// nicht die Referenz (sie traf den Ball zu tief -> zu steiler Ballflug).
+	TestTrue(TEXT("(c) rl_nah HitboxMode = 0 (Octane-Hitbox)"), ActiveMode == 0);
+	// Modus 0 muss die belegte Octane-Box sein (RocketSim
+	// CAR_CONFIG_OCTANE: 120,507 x 86,6994 x 38,6591, Versatz 13,8757/0/20,755).
+	{
+		FString ArenaError;
+		const int32 Arena = MakeArenaFor(1.0f, 0, ArenaError);
+		if (TestTrue(TEXT("(c) Arena Modus 0"), Arena >= 0))
+		{
+			const int32 Car = BFRS::AddOctaneCar(Arena, 0, 0);
+			if (TestTrue(TEXT("(c) AddOctaneCar Modus 0"), Car >= 0))
+			{
+				FVector Size, Offset;
+				if (TestTrue(TEXT("(c) GetCarHitbox"), BFRS::GetCarHitbox(Arena, Car, Size, Offset)))
+				{
+					AddInfo(FString::Printf(TEXT("(c) Octane-Hitbox: Size=(%.3f, %.3f, %.3f) Offset=(%.3f, %.3f, %.3f)"), Size.X, Size.Y, Size.Z, Offset.X, Offset.Y, Offset.Z));
+					TestTrue(TEXT("(c) Octane-Hitbox 120.507 x 86.699 x 38.659"), (Size - FVector(120.507f, 86.6994f, 38.6591f)).Size() < 0.01f);
+					TestTrue(TEXT("(c) Versatz 13.8757 / 0 / 20.755"), (Offset - FVector(13.8757f, 0.f, 20.755f)).Size() < 0.01f);
+				}
+			}
+			BFRS::DestroyArena(Arena);
+		}
+		else AddInfo(TEXT("(c) Arena-Fehler: ") + ArenaError);
+	}
+
+	// P12m Referenzwache (d): Die Huelle (Modus 2) muss in den
+	// Kontaktwerten von der Octane-Box abweichen - sonst haetten die
+	// frueheren Messungen den Fehler erkannt (sie pinnten Modus 0 als
+	// "Octane-Referenz", waehrend rl_nah laengst Modus 2 war).
+	// Zentralschuss, Ball (0,0,93.15), Auto (-400,0,17.03), gleiche Arena:
+	// gemessen (roter Lauf P12m) 1400: Huelle 19,51 Grad / 1460,9 vs Octane
+	// 17,47 / 1797,5; 2200: Huelle 20,51 / 2179,3 vs Octane 18,18 / 2834,4.
+	// Die Huelle trifft an der niedrigen Nase: ~2 Grad steiler und 19-23 %
+	// weniger Balltempo.
+	for (const float Speed : { 1400.f, 2200.f })
+	{
+		const FHitMeasurement R0 = RunHit(FVector(-400.f, 0.f, 17.03f), FVector(Speed, 0.f, 0.f), 0.f, FVector(0.f, 0.f, 93.15f), 0);
+		const FHitMeasurement R2 = RunHit(FVector(-400.f, 0.f, 17.03f), FVector(Speed, 0.f, 0.f), 0.f, FVector(0.f, 0.f, 93.15f), 2);
+		if (TestTrue(FString::Printf(TEXT("(d) Octane %.0f: Kontakt"), Speed), R0.bContact)
+			&& TestTrue(FString::Printf(TEXT("(d) Huelle %.0f: Kontakt"), Speed), R2.bContact))
+		{
+			const float Elev0 = ElevationDeg(R0.BallVelAtContact);
+			const float Spd0 = R0.BallVelAtContact.Size();
+			const float Elev2 = ElevationDeg(R2.BallVelAtContact);
+			const float Spd2 = R2.BallVelAtContact.Size();
+			AddInfo(FString::Printf(TEXT("(d) Zentral %.0f Octane: elev=%.2f Grad speed=%.1f carAngVelPost=%.4f | Huelle Modus 2: elev=%.2f Grad speed=%.1f carAngVelPost=%.4f"),
+				Speed, Elev0, Spd0, R0.CarAngVelPost, Elev2, Spd2, R2.CarAngVelPost));
+			TestTrue(FString::Printf(TEXT("(d) Huelle %.0f: hoehenwinkel > Octane + 1,5 Grad"), Speed), Elev2 > Elev0 + 1.5f);
+			TestTrue(FString::Printf(TEXT("(d) Huelle %.0f: Balltempo < Octane - 100 uu/s"), Speed), Spd2 < Spd0 - 100.f);
+		}
+	}
 
 	// Referenzwache (b): rl_nah/Octane-Roharena == Modus 0 (dieselbe Konfiguration).
 	{
@@ -680,10 +750,16 @@ bool FBFProfileContact::RunTest(const FString& Parameters)
 					IsFiniteVec(R.BallVelAtContact) && IsFiniteVec(R.CarVelPost) && IsFiniteF(R.MaxHeight3s) && IsFiniteF(R.CarAngVelPost));
 				TestTrue(FString::Printf(TEXT("Zentral %.0f/thr %.0f: BallTempo > 50"), Cfg.Speed, Cfg.Throttle), R.BallVelAtContact.Size() > 50.f);
 				// Referenzwache (a): 1400 ausrollend und 1400 mit Throttle 1.
+				// P12-3-Referenz (Octane): 17,47 Grad / 1797,5 uu/s (ausrollend)
+				// bzw. 17,24 Grad / 1938,8 uu/s (Throttle 1). Fenster statt
+				// Punktwert: die Huelle lag mit 19,51 Grad / 1460,9 uu/s ausserhalb.
 				if (Cfg.Speed == 1400.f)
 				{
 					const float Elev = ElevationDeg(R.BallVelAtContact);
-					TestTrue(FString::Printf(TEXT("(a) Zentral 1400/thr %.0f: Hoehenwinkel %.2f Grad >= 10"), Cfg.Throttle, Elev), Elev >= 10.f);
+					const float Spd = R.BallVelAtContact.Size();
+					AddInfo(FString::Printf(TEXT("(a) Zentral 1400/thr %.0f: elev=%.2f Grad speed=%.1f"), Cfg.Throttle, Elev, Spd));
+					TestTrue(FString::Printf(TEXT("(a) Zentral 1400/thr %.0f: Hoehenwinkel %.2f Grad in 16..19"), Cfg.Throttle, Elev), Elev >= 16.f && Elev <= 19.f);
+					TestTrue(FString::Printf(TEXT("(a) Zentral 1400/thr %.0f: Balltempo %.1f uu/s in 1700..2000"), Cfg.Throttle, Spd), Spd >= 1700.f && Spd <= 2000.f);
 				}
 			}
 		}
@@ -895,6 +971,8 @@ bool FBFProfileContact::RunTest(const FString& Parameters)
 	BFRS::SetBallMassScale(1.0f);
 	BFRS::SetGravityScale(1.0f);
 	BFRS::SetBallHitScale(1.0f);
+	SetBFHitboxMode(BFConfig::HitboxModeDefault);
 	BFRS::SetHitboxMode(BFConfig::HitboxModeDefault);
+	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
 	return true;
 }
