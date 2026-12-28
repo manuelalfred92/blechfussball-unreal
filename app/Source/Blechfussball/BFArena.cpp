@@ -722,39 +722,46 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		Box(World, FVector(Side * (FieldHalfLength - 500.f), 0, 2.6f), FVector(1000.f, GoalHalfWidth * 2 + 600, 5.2f), ZoneCol, 0.f, 0.f, 0.f, 0.8f);
 	}
 
-	// --- Weiss Linien: Rand, Mittellinie, Mittelkreis, Torraaeume ---
-	Box(World, FVector(0, 0, 4.f), FVector(60, FieldHalfWidth * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+	// --- Weiss Linien: Rand, Mittellinie, Mittelkreis, Torraeume ---
+	// G3-Nachtrag 11 (Nutzerfeedback): ALLE Linien (weiss und teamfarben)
+	// auf derselben Hoehe Z = 6,5 (Oberkante 8,0) - vorher lagen Mittellinie/
+	// Seitenlinien bei 5,5 und die Torraum-/Rand-Stirn-/Torlinien bei 9,0.
+	// Die Team-Fuellung bleibt darunter (Oberkante 5,2; Abstand 2,8 gegen
+	// Z-Fight), die Pads liegen darueber (siehe unten).
+	Box(World, FVector(0, 0, 6.5f), FVector(60, FieldHalfWidth * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	const float Inset = 160.f;
 	// G3: lange Seitenlinien je Haelfte in Teamfarbe (Blau links/-X, Orange rechts/+X)
 	{
 		const float HalfLine = FieldHalfLength - Inset;
 		for (float SY : {-1.f, 1.f})
 		{
-			Box(World, FVector(-HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 4.f), FVector(HalfLine, 60, 3), BlueField, 0.f, 0.f, 0.f, 0.6f);
-			Box(World, FVector(HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 4.f), FVector(HalfLine, 60, 3), OrangeField, 0.f, 0.f, 0.f, 0.6f);
+			Box(World, FVector(-HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 6.5f), FVector(HalfLine, 60, 3), BlueField, 0.f, 0.f, 0.f, 0.6f);
+			Box(World, FVector(HalfLine * 0.5f, SY * (FieldHalfWidth - Inset), 6.5f), FVector(HalfLine, 60, 3), OrangeField, 0.f, 0.f, 0.f, 0.6f);
 		}
 	}
-	// G3: Rand-Stirnlinien auf Z = 7,5 (Oberkante 9,0) - sie kreuzen die eingefaerbte
-	// Torraum-Flaeche (Oberkante 5,2); mit 0,7 uu Abstand flackerten sie (Z-Fight).
-	Box(World, FVector(-(FieldHalfLength - Inset), 0, 7.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-	Box(World, FVector(FieldHalfLength - Inset, 0, 7.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+	// G3-Nachtrag 11: Rand-Stirnlinien auf derselben Hoehe wie alle Linien
+	// (Z = 6,5, Oberkante 8,0) - ueber der Team-Fuellung (5,2) = 2,8 uu Abstand
+	// (0,7 uu flackerte in G3; seitdem 3,8, jetzt 2,8).
+	Box(World, FVector(-(FieldHalfLength - Inset), 0, 6.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+	Box(World, FVector(FieldHalfLength - Inset, 0, 6.5f), FVector(60, FieldHalfWidth * 2 - Inset * 2, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	// Mittelkreis: weisser Ring (Aussenscheibe + innere Gruenscheibe)
-	// G3: gestaffelt anheben (Flacker-Fix Video 2): der weisse Ring lag mit
-	// Oberkante 4,5 nur 0,5 uu ueber dem Mahdstreifen (4,0), der Mittelpunkt
-	// (6,0) exakt deckungsgleich mit der inneren Gruenscheibe (6,0) -> Z-Fight.
-	// Jetzt: Ring 4..7, innere Gruenscheibe 6..10, Mittelpunkt 9..13 (Abstand 3).
-	Cylinder(World, FVector(0, 0, 5.5f), 1230.f, 3.f, WhiteCol, 0.f, 0.6f);
+	// G3-Nachtrag 11: weisser Ring auf der gemeinsamen Linienhoehe Z = 6,5
+	// (Oberkante 8,0, vorher 5,5/7,0); innere Gruenscheibe und Mittelpunkt
+	// mussten darueber bleiben (Z-Fight aus Video 2: 0,5 bzw. 0 uu Abstand):
+	// Gruenscheibe 6..10, Mittelpunkt 9..13 (Abstand 2,0 bzw. 3,0).
+	Cylinder(World, FVector(0, 0, 6.5f), 1230.f, 3.f, WhiteCol, 0.f, 0.6f);
 	Cylinder(World, FVector(0, 0, 8.f), 1170.f, 4.f, GrassStripe, 0.f, 0.95f, nullptr, EBFArenaSurface::Grass);
 	Cylinder(World, FVector(0, 0, 11.f), 90.f, 4.f, WhiteCol, 0.f, 0.6f);
 	// Torraum-Linien (je Seite: Querlinie + zwei Seitenlinien)
 	for (float Side : {-1.f, 1.f})
 	{
-		// G3: auf Z = 7,5 (Oberkante 9,0) - ueber der Team-Fuellung (5,2) statt 0,7 uu
-		// Abstand, sonst Tiefenstreit/Flackern aus der Distanz.
+		// G3-Nachtrag 11: Torraum-Linien auf der gemeinsamen Linienhoehe
+		// Z = 6,5 (Oberkante 8,0, vorher 7,5/9,0) - ueber der Team-Fuellung
+		// (5,2) = 2,8 uu Abstand gegen Z-Fight.
 		float Lx = Side * (FieldHalfLength - 1000.f);
-		Box(World, FVector(Lx, 0, 7.5f), FVector(60, GoalHalfWidth * 2 + 600, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-		Box(World, FVector(Side * (FieldHalfLength - 500), -(GoalHalfWidth + 300), 7.5f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
-		Box(World, FVector(Side * (FieldHalfLength - 500), GoalHalfWidth + 300, 7.5f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Lx, 0, 6.5f), FVector(60, GoalHalfWidth * 2 + 600, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Side * (FieldHalfLength - 500), -(GoalHalfWidth + 300), 6.5f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		Box(World, FVector(Side * (FieldHalfLength - 500), GoalHalfWidth + 300, 6.5f), FVector(1000, 60, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 	}
 
 	// --- Seitenwaende (Y): helle Paneele + abwechselnde Akzentstreifen + Goldkante ---
@@ -832,7 +839,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// G3: Torraum-Boxen entfallen - der Innenraum entsteht weiter unten als
 		// ProzeduralMesh (Seiten/Dach durchsichtig, Rueckwand abgerundet in
 		// Teamfarbe). Weisse Torlinie am Tormund.
-		Box(World, FVector(Side * FieldHalfLength, 0, 7.5f), FVector(60, GoalHalfWidth * 2 - 20, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
+		// G3-Nachtrag 11: Torlinie am Tormund auf gemeinsamer Linienhoehe 6,5
+		Box(World, FVector(Side * FieldHalfLength, 0, 6.5f), FVector(60, GoalHalfWidth * 2 - 20, 3), WhiteCol, 0.f, 0.f, 0.f, 0.6f);
 		// G3: Torrahmen (abgerundet) - die Rahmen-Actoren entstehen weiter unten
 		// nach dem Aufraeumen (BFArenaGoalFrameMesh*). Kein Netz mehr: das
 		// Masken-Netz flackerte stark und wurde nach Nutzerfeedback entfernt,
@@ -1158,8 +1166,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	}
 	// --- Boost-Pads (Positionen identisch zur Simulation) ---
 	// G3 (Nutzerfeedback): Pads 20 % kleiner, flach, orange wie eingelassene LEDs
-	// und ueber allen anderen Feldlagen: LED-Oberkante 7,7 (gross) / 6,3 (klein)
-	// liegt ueber den weissen Linien (top 5,5) und dem Mittelkreis (top 6,0).
+	// und ueber allen anderen Feldlagen: LED-Oberkante 12,2 (gross) / 9,7 (klein)
+	// liegt jetzt ueber den einheitlichen Linien (top 8,0, G3-Nachtrag 11;
+	// vorher top 5,5 - die auf 9,0 angehobenen Torraum-/Randlinien hatten die
+	// Pads wieder ueberdeckt).
 	// Leuchten wie die Referenz: zusaetzlich transparente orange Gluehsaeulen
 	// (M_BFPadGlow, nach oben ausblendend): gross = breite Mittelsaeule + 4
 	// schmale Ecksaeulen, klein = Mittelsaeule + 2 Seitensaeulen.
@@ -1200,9 +1210,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			V.BaseColor = OrangeCore;
 			V.RingColor = OrangeLed;
 			const float R = PadBigVisualRadius * 0.8f; // 20 % kleiner (88 statt 110)
-			V.HousingActor = Cylinder(World, P + FVector(0, 0, 3.5f), R * 1.48f, 7.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
-			V.RingActor = Cylinder(World, P + FVector(0, 0, 6.9f), R * 1.27f, 1.6f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
-			V.Actor = Cylinder(World, P + FVector(0, 0, 6.9f), R * 0.32f, 1.6f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			// G3-Nachtrag 11: ueber den Linien (top 8,0) - Gehaeuse 0..10,8, LED 10,6..12,2
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 5.4f), R * 1.48f, 10.8f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 11.4f), R * 1.27f, 1.6f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 11.4f), R * 0.32f, 1.6f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
 			// G3-Feedback: Strahlen kuerzer und glasiger (Hoehe halbiert, Deckung ~ halbiert)
 			AddPadGlow(V, P, R * 0.88f, 130.f, 0.30f);
 			for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
@@ -1215,9 +1226,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			V.BaseColor = OrangeCore;
 			V.RingColor = OrangeLed;
 			const float R = PadSmallVisualRadius * 0.8f; // 20 % kleiner (49,6 statt 62)
-			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.75f), R * 1.55f, 5.5f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
-			V.RingActor = Cylinder(World, P + FVector(0, 0, 5.6f), R * 1.28f, 1.4f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
-			V.Actor = Cylinder(World, P + FVector(0, 0, 5.6f), R * 0.34f, 1.4f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			// G3-Nachtrag 11: ueber den Linien (top 8,0) - Gehaeuse 0..8,4, LED 8,3..9,7
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 4.2f), R * 1.55f, 8.4f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 9.0f), R * 1.28f, 1.4f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 9.0f), R * 0.34f, 1.4f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
 			AddPadGlow(V, P, R * 0.72f, 95.f, 0.28f);
 			for (float SX : {-1.f, 1.f})
 				AddPadGlow(V, P + FVector(SX * R * 1.32f, 0.f, 0.f), R * 0.24f, 48.f, 0.20f);

@@ -4,6 +4,14 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 11 28.12.2026 - Nutzerfeedback: Pad wird von der weissen Linie ueberdeckt, alle Linien gleiche Hoehe
+
+Nutzerfeedback (Bild + „hier passt was noch net. Ausserdem sollten alle Linien (ausser die Boost Pads) dieselbe Hoehe haben“): Der kleine Pad bei (4876, 0) liegt auf der weissen Torraum-Querlinie (X 4858..4918); nach Nachtrag 9 lagen die Torraum-/Rand-Stirn-/Torlinien mit Oberkante 9,0 **ueber** dem Pad (6,3), die Linie schnitt den Pad. Ausserdem waren die Linien unterschiedlich hoch (Mittellinie/Team-Seitenlinien 5,5, Torraum-Linien 9,0, Mittelkreis 7..13).
+
+- **Alle Linien auf derselben Hoehe:** Mittellinie, Team-Seitenlinien, Rand-Stirnlinien, Torraum-Quer-/Seitenlinien, Torlinie am Tormund und der weisse Mittelkreis-Ring jetzt **Z = 6,5 (Oberkante 8,0)**; vorher 4,0/7,5/5,5. Abstand zur Team-Fuellung (Oberkante 5,2) = 2,8 uu, ueber dem Mahdstreifen (4,0) = 4,0 uu. (Team-Fuellung bleibt darunter, sonst droht wieder Z-Fight wie in Nachtrag 9; Mittelkreis-Gruenscheibe 6..10 und Mittelpunkt 9..13 bleiben darueber.)
+- **Pads darueber:** gross Gehaeuse 0..10,8 / LED 10,6..12,2; klein Gehaeuse 0..8,4 / LED 8,3..9,7. LED-Oberkante liegt damit 1,7 (klein) bzw. 4,2 uu (gross) ueber den Linien (8,0). Pads bleiben nur Optik; die Ueberlappung mit der Torraumlinie selbst ist eine Folge der +15-%-Arena (Pad 4876 vs. Linie 4888; in RL Abstand 120) und verschwindet mit dem Originalmass.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 141,09), Bilder `G3_after_kickoff.png` (Pad ueber der weissen Linie), `G3_after_drive.png` neu. Checks siehe unten.
+
 ## Nachtrag 10 28.12.2026 - Video 2: Flackern ist der Mittelkreis (Z-Fight), Video-Analysewerkzeuge
 
 - **Analyse Video 2** (3836x2152, 308 Frames, 30 fps): Frames ueber Blender-VSE exportiert (960 breit + 3 Full-Res-Frames), Frame-Diff, Zeilen- und Blockprofil. Hotspot nur im Band y_top 1086..1119 ueber die Breite des Mittelkreises. Ursache: Mittelkreis-Aufbau - die weisse Aussenscheibe (Radius 1230) hatte Oberkante 4,5, nur 0,5 uu ueber dem Mahdstreifen (Oberkante 4,0); der weisse Mittelpunkt (Oberkante 6,0) war exakt deckungsgleich mit der inneren Gruenscheibe (Oberkante 6,0) -> Z-Fight beim flachen Blick ueber das Feld.
@@ -130,6 +138,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 8 (P12l Pad-Pickup bei 100 Boost) erneut geprueft:** `physiktest.ps1` **78/78** (PadPickup-Wache: 100 Boost -> 0 Ereignisse, Pad aktiv; 33 Boost -> Pickup); `assetgate.ps1` OK; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 9 (Linien-Flackern behoben, LED-Band im Torrahmen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 10 (Mittelkreis-Flackern behoben) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 11 (einheitliche Linienhoehe 8,0, Pads darueber 9,7/12,2) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 
