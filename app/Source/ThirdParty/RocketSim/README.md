@@ -11,8 +11,8 @@
   Keine RocketSim-`.cpp`-Dateien, kein Spielcode aus Rocket League.
 - Erneutes Bauen Win64: `tools\build_rocketsim.ps1 -RocketSimDir <Checkout>`
   (CMake, Visual Studio 17 2022, x64, Release, C++20, `/MD`).
-- Erneutes Bauen Linux (28.12.2026, x64): statische `libRocketSim.a` aus demselben
-  Checkout (Commit c2baacb8 + Patches, gleiche Header) mit der UE-Cross-Toolchain
+- Erneutes Bauen Linux (28.12.2026, x64; P13: Originalmass): statische `libRocketSim.a` aus demselben
+  Checkout (Commit c2baacb8 + Patches P12e/P12l, gleiche Header) mit der UE-Cross-Toolchain
   `v26_clang-20.1.8-rockylinux8` (clang 20.1.8, rockylinux8-Sysroot, `-stdlib=libc++`,
   `-fPIC`, Release, C++20) per CMake + Ninja
   (`-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64`,
@@ -21,12 +21,10 @@
   `CMAKE_CXX_FLAGS="-stdlib=libc++ -fPIC"`).
 - Verbrauch: Unreal-Modul `Source/BFRocketSim` (`BFRocketSim.Build.cs`
   verlinkt die Lib, `Private/BFRocketSim.cpp` bindet die Header ein).
-- **Lokale Anpassung P11-6 (26.12.2026):** In `src/RLConst.h` sind
-  `ARENA_EXTENT_X` und `ARENA_EXTENT_Y` von 4096/5120 auf `* 1.15` gesetzt
-  (4710,4 / 5888 uu). Grund: RocketSim legt fuer Soccar feste Seitenwand-Ebenen
-  bei `|RS.x| = ARENA_EXTENT_X` an; bei der 15-%-Arena lagen die sonst als
-  unsichtbare Wand bei 4096 uu im Feld. `RocketSim.lib` aus dem Spike-Checkout
-  (Commit c2baacb8 + diese Änderungen) neu gebaut. Zusätzlich P11-7 (26.12.2026):
-  `ARENA_HEIGHT = 2048.f * 1.15` (2355,2 uu, Arenadach 15 % höher).
-  Bei einem erneuten Build mit `tools\build_rocketsim.ps1` muss die Änderung in
-  `RLConst.h` des Checkouts vorhanden sein.
+- **Arena im Originalmass (P13, 28.12.2026):** `src/RLConst.h` ist unveraendert
+  (ARENA_EXTENT_X 4096, ARENA_EXTENT_Y 5120, ARENA_HEIGHT 2048). Die fruehere
+  lokale Anpassung P11-6/P11-7 (1,15x: 4710,4/5888/2355,2) ist zurueckgenommen,
+  der Patch `patches/P11-6_RLConst_arenascale.patch` geloescht;
+  `tools\build_rocketsim.ps1` bricht ab, wenn die 1,15x-Werte wieder im Checkout
+  stehen. Patches im Checkout: P12e (`CarConfig`, Compound-Hitbox) und
+  P12l (`BoostPad.cpp`, kein Pickup bei vollem Boost).

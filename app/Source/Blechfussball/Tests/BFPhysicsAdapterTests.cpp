@@ -1,5 +1,5 @@
 // P5b - RocketSim-Adapter (FBFPhysicsRocketSim, IBFPhysics).
-// Alle Zustände in BF-Koordinaten (UU): X = Länge (Tore +-5888, P11-6),
+// Alle Zustände in BF-Koordinaten (UU): X = Länge (Tore +-5120, P13 Originalmass),
 // Y = Breite, Z = Höhe. Jeder Test erzeugt eine eigene Arena; Init ist
 // prozessweit einmalig (BFRS::Init gibt bei gültigem Mesh true zurück).
 #include "../BFPhysicsRocketSim.h"
@@ -292,8 +292,8 @@ bool FBFPhysicsAdapterGoalEvent::RunTest(const FString& Parameters)
 			if (Ev.Type == EBFPhysEventType::Goal) { bGoal = true; GoalTeam = Ev.Team; }
 		}
 	}
-	AddInfo(FString::Printf(TEXT("Ball: max X=%.1f (Torlinie 5892.25), Goal=%d Team=%d"), MaxBallX, bGoal ? 1 : 0, GoalTeam));
-	TestTrue(TEXT("Ball überschreitet Torlinie (> 5892.25) oder Tor-Event"), bGoal || MaxBallX > 5892.25f);
+	AddInfo(FString::Printf(TEXT("Ball: max X=%.1f (Torlinie 5124.25), Goal=%d Team=%d"), MaxBallX, bGoal ? 1 : 0, GoalTeam));
+	TestTrue(TEXT("Ball überschreitet Torlinie (> 5124.25) oder Tor-Event"), bGoal || MaxBallX > 5124.25f);
 	TestTrue(TEXT("Tor-Event vorhanden"), bGoal);
 	TestTrue(TEXT("Tor für Team 0 (Blau, +X-Tor)"), GoalTeam == 0);
 	return true;
@@ -472,8 +472,8 @@ bool FBFPhysicsAdapterSanitize::RunTest(const FString& Parameters)
 // P10b: Effektive MutatorConfig nach Init gegen RocketSim-Quellwerte
 // (RLConst: GRAVITY_Z=-650, BALL_MASS_BT=30, BALL_COLLISION_RADIUS_SOCCAR=
 // 91.25, BALL_DRAG=0.03, BALL_MAX_SPEED=6000,
-// SOCCAR_GOAL_SCORE_BASE_THRESHOLD_Y=5124.25; P11-6: ueberschrieben auf
-// BFConfig::GoalBaseThresholdY=5892.25). Toleranz 1e-4.
+// SOCCAR_GOAL_SCORE_BASE_THRESHOLD_Y=5124.25; P13: BFConfig::GoalBaseThresholdY
+// ist wieder 5124.25 (Originalmass), wird aber weiter explizit gesetzt). Toleranz 1e-4.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsAdapterEffectiveRocketSimConfig, TEXT("Blechfussball.Adapter.EffectiveRocketSimConfig"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FBFPhysicsAdapterEffectiveRocketSimConfig::RunTest(const FString& Parameters)
@@ -491,7 +491,7 @@ bool FBFPhysicsAdapterEffectiveRocketSimConfig::RunTest(const FString& Parameter
 	TestTrue(TEXT("BallRadius = 91.25"), FMath::IsNearlyEqual(Eff.BallRadius, 91.25f, 1e-4f));
 	TestTrue(TEXT("BallDrag = 0.03"), FMath::IsNearlyEqual(Eff.BallDrag, 0.03f, 1e-4f));
 	TestTrue(TEXT("BallMaxSpeed = 6000"), FMath::IsNearlyEqual(Eff.BallMaxSpeed, 6000.f, 1e-4f));
-	TestTrue(TEXT("GoalBaseThresholdY = 5892.25 (P11-6)"), FMath::IsNearlyEqual(Eff.GoalBaseThresholdY, 5892.25f, 1e-4f));
+	TestTrue(TEXT("GoalBaseThresholdY = 5124.25 (P13)"), FMath::IsNearlyEqual(Eff.GoalBaseThresholdY, 5124.25f, 1e-4f));
 	TestTrue(TEXT("CarMass = 180"), FMath::IsNearlyEqual(Eff.CarMass, 180.f, 1e-4f));
 	return true;
 }
@@ -978,10 +978,10 @@ namespace
 	}
 
 	// Rampenfahrt: Auto faehrt mit Anfangstempo nach +RS.X (Seitenwand/
-	// Rampe bei |RS.X| = 4710,4, Fuss 4454,4) mit Vollgas.
+	// Rampe bei |RS.X| = 4096, Fuss 3840) mit Vollgas.
 	float RampMaxZ(int32 Arena, int32 Car, float Speed)
 	{
-		if (!BFRS::SetCarState(Arena, Car, FVector(4000.f, 300.f, 17.03f), FQuat::Identity, FVector(Speed, 0.f, 0.f), FVector::ZeroVector, 33.f)) return -1.f;
+		if (!BFRS::SetCarState(Arena, Car, FVector(3400.f, 300.f, 17.03f), FQuat::Identity, FVector(Speed, 0.f, 0.f), FVector::ZeroVector, 33.f)) return -1.f;
 		BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
 		float MaxZ = 17.03f;
 		for (int32 i = 0; i < 240; ++i)
@@ -1091,8 +1091,8 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		if (TestTrue(TEXT("P12i Wandfuss: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
 		{
 			// Langsamer Ansatz (400 uu/s + Vollgas) an die Wandfuss-Rundung
-			// (Fuss bei RS.x = 4454,4): Auto muss klettern, nicht haengen bleiben.
-			BFRS::SetCarState(Arena, Car, FVector(4200.f, 300.f, 17.03f), FQuat::Identity, FVector(400.f, 0.f, 0.f), FVector::ZeroVector, 33.f);
+			// (Fuss bei RS.x = 3840): Auto muss klettern, nicht haengen bleiben.
+			BFRS::SetCarState(Arena, Car, FVector(3400.f, 300.f, 17.03f), FQuat::Identity, FVector(400.f, 0.f, 0.f), FVector::ZeroVector, 33.f);
 			BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
 			float MaxZ = 17.03f;
 			for (int32 i = 0; i < 480; ++i)
@@ -1111,11 +1111,11 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		FString Err;
 		if (TestTrue(TEXT("P12i Tor: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
 		{
-			// Gerade ins Tor (+RS.Y = BF +X; Torlinie RS.y = 5888, Rueckwand 6900).
+			// Gerade ins Tor (+RS.Y = BF +X; Torlinie RS.y = 5120, Rueckwand 6000).
 			const FQuat Yaw90(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(90.f));
-			BFRS::SetCarState(Arena, Car, FVector(0.f, 5200.f, 17.03f), Yaw90, FVector(0.f, 800.f, 0.f), FVector::ZeroVector, 33.f);
+			BFRS::SetCarState(Arena, Car, FVector(0.f, 4520.f, 17.03f), Yaw90, FVector(0.f, 800.f, 0.f), FVector::ZeroVector, 33.f);
 			BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
-			float MaxY = 5200.f;
+			float MaxY = 4520.f;
 			for (int32 i = 0; i < 360; ++i)
 			{
 				BFRS::Step(Arena, 1);
@@ -1123,7 +1123,7 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 				if (BFRS::GetCarState(Arena, Car, S)) MaxY = FMath::Max(MaxY, S.Position.Y);
 			}
 			AddInfo(FString::Printf(TEXT("P12i Tor Einfahrt Modus 2: maxY=%.1f"), MaxY));
-			TestTrue(TEXT("P12i Modus 2 faehrt ins Tor (maxY > 6300)"), MaxY > 6300.f);
+			TestTrue(TEXT("P12i Modus 2 faehrt ins Tor (maxY > 5400)"), MaxY > 5400.f);
 			BFRS::DestroyArena(Arena);
 		}
 	}
@@ -1134,11 +1134,11 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 		FString Err;
 		if (TestTrue(TEXT("P12j Stirnwand-Rampe: Arena"), MakeHitboxArena(2, Arena, Car, Err)))
 		{
-			// Auf der Stirnwand-Rampe (BF X=5750, Y=2000, Z=52) mit 700 uu/s
+			// Auf der Stirnwand-Rampe (BF X=4982, Y=1739, Z=52) mit 700 uu/s
 			// Richtung -Y (BF) = +RS.X auf das Tor zu. Frueher stoppte die
-			// Rampen-Endkappe bei BF Y ~ +1027; jetzt rollt das Auto ueber die
-			// Anfasung ins Tor (Torraum BF X > 5888).
-			BFRS::SetCarState(Arena, Car, FVector(-2000.f, 5750.f, 52.f), FQuat::Identity, FVector(700.f, 0.f, 0.f), FVector::ZeroVector, 33.f);
+			// Rampen-Endkappe am Torpfosten; jetzt rollt das Auto ueber die
+			// Anfasung ins Tor (Torraum BF X > 5120).
+			BFRS::SetCarState(Arena, Car, FVector(-1739.f, 4982.f, 52.f), FQuat::Identity, FVector(700.f, 0.f, 0.f), FVector::ZeroVector, 33.f);
 			BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, false, false);
 			FVector Last = FVector::ZeroVector;
 			for (int32 i = 0; i < 600; ++i)
@@ -1149,7 +1149,7 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 			}
 			AddInfo(FString::Printf(TEXT("P12j Stirnwand-Rampe Modus 2: Ende RS=(%.1f, %.1f, %.1f) = BF (%.1f, %.1f, %.1f)"),
 				Last.X, Last.Y, Last.Z, Last.Y, -Last.X, Last.Z));
-			TestTrue(TEXT("P12j Modus 2 rollt ueber die Anfasung ins Tor (BF X > 5900)"), Last.Y > 5900.f);
+			TestTrue(TEXT("P12j Modus 2 rollt ueber die Anfasung ins Tor (BF X > 5200)"), Last.Y > 5200.f);
 			BFRS::DestroyArena(Arena);
 		}
 	}

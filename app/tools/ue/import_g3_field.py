@@ -172,7 +172,8 @@ def create_field_material():
 
     origin = expr(unreal.MaterialExpressionVectorParameter, -2700, 350)
     origin.set_editor_property("ParameterName", "FieldOrigin")
-    origin.set_editor_property("DefaultValue", unreal.LinearColor(-6144.0, -4966.4, 0.0, 0.0))
+    # P13: Originalmass (Feld + 256 uu Saum: X -5376..5376, Y -4352..4352)
+    origin.set_editor_property("DefaultValue", unreal.LinearColor(-5376.0, -4352.0, 0.0, 0.0))
     origin_mask = expr(unreal.MaterialExpressionComponentMask, -2450, 350)
     origin_mask.set_editor_property("R", True)
     origin_mask.set_editor_property("G", True)
@@ -182,7 +183,7 @@ def create_field_material():
 
     scale = expr(unreal.MaterialExpressionVectorParameter, -2700, 500)
     scale.set_editor_property("ParameterName", "FieldScale")
-    scale.set_editor_property("DefaultValue", unreal.LinearColor(1.0 / 12288.0, 1.0 / 9932.8, 0.0, 0.0))
+    scale.set_editor_property("DefaultValue", unreal.LinearColor(1.0 / 10752.0, 1.0 / 8704.0, 0.0, 0.0))
     scale_mask = expr(unreal.MaterialExpressionComponentMask, -2450, 500)
     scale_mask.set_editor_property("R", True)
     scale_mask.set_editor_property("G", True)

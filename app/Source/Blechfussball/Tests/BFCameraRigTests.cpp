@@ -58,7 +58,7 @@ namespace
 		float MaxYawRate = 0.f, MaxStep = 0.f, PrevYaw = 0.f;
 		for (float X = -2000.f; X <= 2000.f + 1e-4f; X += 1000.f * Dt)
 		{
-			const FVector Car(X, BFConfig::FieldHalfWidth - 17.f, 623.7f); // P11-6: Wand bei 4710.4
+			const FVector Car(X, BFConfig::FieldHalfWidth - 17.f, 623.7f); // P13: Wand bei 4096
 			const auto Desired = BFCameraRig::ComputeBallCamera(Car, BallPos,
 				TestDistance, TestHeight, TestFov, TestAspect, CarUp, true);
 			const bool bHold = Desired.HorizontalDist < 150.f;
@@ -116,15 +116,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFCameraRigBallCamFraming, TEXT("Blechfussball
 
 bool FBFCameraRigBallCamFraming::RunTest(const FString& Parameters)
 {
-	// --- Raster wie Referenz, P11-6 horizontal mal 1.15 (inkl. der
-	// InsideArena-Raender 30/60, damit die Eckfilterung dieselbe bleibt) ---
+	// --- Raster wie Referenz, P13 Originalmass (Faktor 1,0; P11-6 hatte 1,15;
+	// inkl. der InsideArena-Raender 30/60, damit die Eckfilterung dieselbe bleibt) ---
 	int64 Total = 0, CarVisible = 0, BothVisible = 0;
 	float MinLength = FLT_MAX;
-	for (float X = -5750.f; X <= 5750.f; X += 575.f)
-		for (float Y = -4542.5f; Y <= 4542.5f; Y += 568.1f)
+	for (float X = -5000.f; X <= 5000.f; X += 500.f)
+		for (float Y = -3950.f; Y <= 3950.f; Y += 494.f)
 			for (const float Cz : { 40.7f, 400.f, 1000.f, 1700.f })
-				for (float Bx = -5750.f; Bx <= 5750.f; Bx += 1150.f)
-					for (float By = -4485.f; By <= 4485.f; By += 1121.25f)
+				for (float Bx = -5000.f; Bx <= 5000.f; Bx += 1000.f)
+					for (float By = -3900.f; By <= 3900.f; By += 975.f)
 						for (const float Bz : { 93.f, 400.f, 900.f, 1500.f, 1900.f })
 						{
 							const FVector Car(X, Y, Cz);
@@ -194,7 +194,7 @@ bool FBFCameraRigBallCamFraming::RunTest(const FString& Parameters)
 
 	// --- Autokamera: stufenlose Klemmung, Position in der Arena ---
 	{
-		const FVector Center(5750.f, 0.f, 40.f); // P11-6: 138 uu vor der Wand (5888)
+		const FVector Center(5000.f, 0.f, 40.f); // P13: 120 uu vor der Wand (5120)
 		const FVector Fwd(1.f, 0.f, 0.f);
 		const FVector Pos = BFCameraRig::ComputeCarCameraPosition(Center, Fwd,
 			TestDistance, TestHeight);
@@ -205,11 +205,11 @@ bool FBFCameraRigBallCamFraming::RunTest(const FString& Parameters)
 		const FVector Free = BFCameraRig::ComputeCarCameraPosition(FVector(0.f, 0.f, 40.f), Fwd,
 			TestDistance, TestHeight);
 		TestTrue(TEXT("Autokamera im Freien: voller Abstand"), FMath::Abs((Free - FVector(0.f, 0.f, 40.f)).Size() - BFCameraRig::Hypot(TestDistance, TestHeight)) < 1e-3f);
-		// Stufenlosigkeit: 1-Grad-Schritte an der Wand (Zentrum 5635) aendern
+		// Stufenlosigkeit: 1-Grad-Schritte an der Wand (Zentrum 4900) aendern
 		// den Abstand nur stetig (bis ca. 40 uu/Grad an der Klemmgrenze,
 		// aber nie sprunghaft wie die alten Stufen {1, .75, .55, .35, .18, 0}).
 		float MaxStep = 0.f;
-		const FVector NearWall(5635.f, 0.f, 40.f);
+		const FVector NearWall(4900.f, 0.f, 40.f);
 		for (float A = 0.f; A < 360.f; A += 1.f)
 		{
 			const FVector P0 = BFCameraRig::ComputeCarCameraPosition(NearWall,
@@ -222,8 +222,8 @@ bool FBFCameraRigBallCamFraming::RunTest(const FString& Parameters)
 	}
 
 	// --- Runde Ecken / Innenraum ---
-	TestTrue(TEXT("Ecke (5865, 4600) ausserhalb (runder Bogen, P11-6)"), !BFCameraRig::InsideArena(FVector(5865.f, 4600.f, 100.f)));
-	TestTrue(TEXT("Innenpunkt (5520, 4025) innerhalb (P11-6)"), BFCameraRig::InsideArena(FVector(5520.f, 4025.f, 100.f)));
+	TestTrue(TEXT("Ecke (5100, 4000) ausserhalb (runder Bogen, P13)"), !BFCameraRig::InsideArena(FVector(5100.f, 4000.f, 100.f)));
+	TestTrue(TEXT("Innenpunkt (4800, 3500) innerhalb (P13)"), BFCameraRig::InsideArena(FVector(4800.f, 3500.f, 100.f)));
 	TestTrue(TEXT("Ueber der Decke ausserhalb (FieldHeight)"), !BFCameraRig::InsideArena(FVector(0.f, 0.f, BFConfig::FieldHeight)));
 
 	return true;
@@ -237,12 +237,12 @@ bool FBFCameraRigWallCamera::RunTest(const FString& Parameters)
 	const float HalfTol = VerticalHalfDeg + 2.f; // kleine Toleranz ueber dem Halbwinkel
 	struct FCase { const char* Name; FVector Car; FVector CarUp; };
 	const FCase Cases[] = {
-		{ "Wand Y=4693.4 Z=623.7", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f), FVector(0.f, -1.f, 0.f) },
-		{ "Wand Y=4693.4 Z=1500", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 1500.f), FVector(0.f, -1.f, 0.f) },
+		{ "Wand Y=4079 Z=623.7", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f), FVector(0.f, -1.f, 0.f) },
+		{ "Wand Y=4079 Z=1500", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 1500.f), FVector(0.f, -1.f, 0.f) },
 		{ "Decke (FieldHeight-41)", FVector(0.f, 0.f, BFConfig::FieldHeight - 41.f), FVector(0.f, 0.f, -1.f) },
 	};
 	const FVector Balls[] = {
-		FVector(0.f, 0.f, 93.f), FVector(1500.f, 0.f, 1500.f), FVector(0.f, 4025.f, 93.f)
+		FVector(0.f, 0.f, 93.f), FVector(1500.f, 0.f, 1500.f), FVector(0.f, 3500.f, 93.f)
 	};
 	for (const auto& Case : Cases)
 	{
@@ -331,7 +331,7 @@ bool FBFCameraRigGoalCamera::RunTest(const FString& Parameters)
 
 	// --- Auto im Tor, Ball auf dem Feld / hoch / im Tor ---
 	const float GoalXOffsets[] = { 50.f, 100.f, 250.f, 400.f, 600.f, 800.f };
-	const float GoalYs[] = { 0.f, 345.f, -345.f, 690.f, -920.f }; // P11-6: Basis mal 1.15, innerhalb +-GoalHalfWidth (1026.66825)
+	const float GoalYs[] = { 0.f, 300.f, -300.f, 600.f, -800.f }; // P13: Originalwerte, innerhalb +-GoalHalfWidth (892.755)
 	const float GoalZs[] = { 40.7f, 250.f, 500.f };
 	int32 Cases = 0;
 	float MinLength = FLT_MAX;
@@ -402,7 +402,7 @@ bool FBFCameraRigGoalCamera::RunTest(const FString& Parameters)
 		BFCameraRig::FBallCameraSmoothed State;
 		bool bOk = true, bFirst = true;
 		FString FirstBadApproach;
-		for (float X = 5520.f; X <= 6790.f + 1e-3f; X += 1000.f * Dt) // P11-6: mal 1.15
+		for (float X = 4800.f; X <= 5890.f + 1e-3f; X += 1000.f * Dt) // P13: 320 vor Torlinie bis 110 vor Rueckwand
 		{
 			const FVector Car(X, 0.f, 40.7f);
 			const FVector Ball(0.f, 0.f, 93.f);
@@ -433,7 +433,7 @@ bool FBFCameraRigGoalCamera::RunTest(const FString& Parameters)
 
 	// --- Puffer: Feldpunkte verhalten sich unveraendert (Stichprobe) ---
 	TestTrue(TEXT("Feldpunkt (0,0,40.7) weiterhin innen"), BFCameraRig::InsideArena(FVector(0.f, 0.f, 40.7f)));
-	TestTrue(TEXT("Feldpunkt (5520,4025,100) weiterhin innen (P11-6)"), BFCameraRig::InsideArena(FVector(5520.f, 4025.f, 100.f)));
+	TestTrue(TEXT("Feldpunkt (4800,3500,100) weiterhin innen (P13)"), BFCameraRig::InsideArena(FVector(4800.f, 3500.f, 100.f)));
 
 	return true;
 }
@@ -459,11 +459,11 @@ bool FBFCameraRigRLCameraFraming::RunTest(const FString& Parameters)
 	// --- Raster exakt wie BallCamFraming ---
 	int64 Total = 0, CarVisible = 0, BothVisible = 0;
 	float MinLength = FLT_MAX;
-	for (float X = -5750.f; X <= 5750.f; X += 575.f)
-		for (float Y = -4542.5f; Y <= 4542.5f; Y += 568.1f)
+	for (float X = -5000.f; X <= 5000.f; X += 500.f)
+		for (float Y = -3950.f; Y <= 3950.f; Y += 494.f)
 			for (const float Cz : { 40.7f, 400.f, 1000.f, 1700.f })
-				for (float Bx = -5750.f; Bx <= 5750.f; Bx += 1150.f)
-					for (float By = -4485.f; By <= 4485.f; By += 1121.25f)
+				for (float Bx = -5000.f; Bx <= 5000.f; Bx += 1000.f)
+					for (float By = -3900.f; By <= 3900.f; By += 975.f)
 						for (const float Bz : { 93.f, 400.f, 900.f, 1500.f, 1900.f })
 						{
 							const FVector Car(X, Y, Cz);
@@ -491,12 +491,12 @@ bool FBFCameraRigRLCameraFraming::RunTest(const FString& Parameters)
 		const float VerticalHalfDeg = FMath::RadiansToDegrees(BFCameraRig::VerticalHalfFovRad(RLFov, Aspect));
 		struct FCase { const char* Name; FVector Car; FVector CarUp; };
 		const FCase Cases[] = {
-			{ "Wand Y=4693.4 Z=623.7", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f), FVector(0.f, -1.f, 0.f) },
-			{ "Wand Y=4693.4 Z=1500", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 1500.f), FVector(0.f, -1.f, 0.f) },
+			{ "Wand Y=4079 Z=623.7", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 623.7f), FVector(0.f, -1.f, 0.f) },
+			{ "Wand Y=4079 Z=1500", FVector(0.f, BFConfig::FieldHalfWidth - 17.f, 1500.f), FVector(0.f, -1.f, 0.f) },
 			{ "Decke (FieldHeight-41)", FVector(0.f, 0.f, BFConfig::FieldHeight - 41.f), FVector(0.f, 0.f, -1.f) },
 		};
 		const FVector Balls[] = {
-			FVector(0.f, 0.f, 93.f), FVector(1500.f, 0.f, 1500.f), FVector(0.f, 4025.f, 93.f)
+			FVector(0.f, 0.f, 93.f), FVector(1500.f, 0.f, 1500.f), FVector(0.f, 3500.f, 93.f)
 		};
 		for (const auto& Case : Cases)
 		{
@@ -517,7 +517,7 @@ bool FBFCameraRigRLCameraFraming::RunTest(const FString& Parameters)
 	{
 		const float FL = BFConfig::FieldHalfLength;
 		const float GoalXOffsets[] = { 50.f, 100.f, 250.f, 400.f, 600.f, 800.f };
-		const float GoalYs[] = { 0.f, 345.f, -345.f, 690.f, -920.f };
+		const float GoalYs[] = { 0.f, 300.f, -300.f, 600.f, -800.f };
 		const float GoalZs[] = { 40.7f, 250.f, 500.f };
 		int32 Cases = 0;
 		float MinLengthGoal = FLT_MAX;

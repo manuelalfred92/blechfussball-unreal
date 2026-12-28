@@ -78,7 +78,7 @@ bool FBFProfileRLNah::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Gravity.Z = -650"), FMath::IsNearlyEqual(Eff.Gravity.Z, -650.f, 0.5f));
 			TestTrue(TEXT("BallWorldRestitution = 0.6"), FMath::IsNearlyEqual(Eff.BallWorldRestitution, 0.6f, 0.002f));
 			TestTrue(TEXT("BallHitExtraForceScale = 1.0"), FMath::IsNearlyEqual(Eff.BallHitExtraForceScale, 1.0f, 1e-4f));
-			TestTrue(TEXT("GoalBaseThresholdY = 5892.25"), FMath::IsNearlyEqual(Eff.GoalBaseThresholdY, 5892.25f, 0.01f));
+			TestTrue(TEXT("GoalBaseThresholdY = 5124.25 (P13)"), FMath::IsNearlyEqual(Eff.GoalBaseThresholdY, 5124.25f, 0.01f));
 		}
 		const int32 Car = BFRS::AddOctaneCar(Arena, 0, 0);
 		if (TestTrue(TEXT("AddOctaneCar (rl_nah, Modus 0)"), Car >= 0))

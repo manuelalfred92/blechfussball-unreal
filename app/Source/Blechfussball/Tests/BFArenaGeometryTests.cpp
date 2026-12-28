@@ -64,7 +64,7 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Abschnitt nicht leer ") + FString::FromInt(i), !All[i].IsEmpty());
 	}
-	TestTrue(TEXT("Decke = 2355.2 (2048 * 1.15, P11-7)"), Near(FieldHeight, 2048.f * 1.15f));
+	TestTrue(TEXT("Decke = 2048 (P13 Originalmass)"), Near(FieldHeight, 2048.f));
 	TestTrue(TEXT("Gesamt-Dreieckszahl sinnvoll (> 100)"), Set.TriangleCount() > 100);
 
 	// Ausdehnung ueber alle Abschnitte: X bis zu den Torrueckwaenden,
@@ -78,16 +78,16 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 		MinY = FMath::Min(MinY, MeshMinY(M)); MaxY = FMath::Max(MaxY, MeshMaxY(M));
 		MinZ = FMath::Min(MinZ, MeshMinZ(M)); MaxZ = FMath::Max(MaxZ, MeshMaxZ(M));
 	}
-	TestTrue(TEXT("MinX = -6900 (Torraumtiefe, P11-6)"), Near(MinX, -(FieldHalfLength + GoalDepth)));
-	TestTrue(TEXT("MaxX = +6900 (Torraumtiefe, P11-6)"), Near(MaxX, FieldHalfLength + GoalDepth));
-	TestTrue(TEXT("MinY = -4710.4 (P11-6)"), Near(MinY, -FieldHalfWidth));
-	TestTrue(TEXT("MaxY = +4710.4 (P11-6)"), Near(MaxY, FieldHalfWidth));
+	TestTrue(TEXT("MinX = -6000 (Torraumtiefe, P13)"), Near(MinX, -(FieldHalfLength + GoalDepth)));
+	TestTrue(TEXT("MaxX = +6000 (Torraumtiefe, P13)"), Near(MaxX, FieldHalfLength + GoalDepth));
+	TestTrue(TEXT("MinY = -4096 (P13)"), Near(MinY, -FieldHalfWidth));
+	TestTrue(TEXT("MaxY = +4096 (P13)"), Near(MaxY, FieldHalfWidth));
 	TestTrue(TEXT("MinZ = 0"), Near(MinZ, 0.f));
-	TestTrue(TEXT("MaxZ = FieldHeight (Decke, P11-7)"), Near(MaxZ, FieldHeight));
+	TestTrue(TEXT("MaxZ = FieldHeight (Decke 2048, P13)"), Near(MaxZ, FieldHeight));
 
 	// Runde Ecken (P9-Feedback 10): alle Vertices der Corners liegen auf
-	// dem Viertelkreis Radius CornerRadius um (SX*4563.2, SY*3385.6), und die
-	// Tangenzpunkte sind exakt (4563.2, 4710.4) bzw. (5888, 3385.6) je Vorzeichen.
+	// dem Viertelkreis Radius CornerRadius um (SX*3968, SY*2944), und die
+	// Tangenzpunkte sind exakt (3968, 4096) bzw. (5120, 2944) je Vorzeichen.
 	bool bHasTangentSide = false, bHasTangentEnd = false;
 	for (const FVector& P : Set.Corners.Vertices)
 	{
@@ -95,21 +95,21 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 		const float SY = P.Y >= 0.f ? 1.f : -1.f;
 		const float Dist = FVector2D(P.X - SX * (FieldHalfLength - CornerRadius),
 			P.Y - SY * (FieldHalfWidth - CornerRadius)).Size();
-		TestTrue(TEXT("Eckpunkt auf Viertelkreis R=1324.8 (P11-6)"), Near(Dist, CornerRadius, 1.f));
+		TestTrue(TEXT("Eckpunkt auf Viertelkreis R=1152 (P13)"), Near(Dist, CornerRadius, 1.f));
 		if (Near(FMath::Abs(P.X), FieldHalfLength - CornerRadius) && Near(FMath::Abs(P.Y), FieldHalfWidth)) bHasTangentSide = true;
 		if (Near(FMath::Abs(P.X), FieldHalfLength) && Near(FMath::Abs(P.Y), FieldHalfWidth - CornerRadius)) bHasTangentEnd = true;
 	}
 	TestTrue(TEXT("Corners hat Vertices"), Set.Corners.Vertices.Num() > 0);
-	TestTrue(TEXT("Ecke beruehrt Seitenwand bei X=4563.2, Y=4710.4"), bHasTangentSide);
-	TestTrue(TEXT("Ecke beruehrt Stirnwand bei X=5888, Y=3385.6"), bHasTangentEnd);
+	TestTrue(TEXT("Ecke beruehrt Seitenwand bei X=3968, Y=4096"), bHasTangentSide);
+	TestTrue(TEXT("Ecke beruehrt Stirnwand bei X=5120, Y=2944"), bHasTangentEnd);
 	// 4 Ecken * CornerSegments Segmente * 2 Quads (unter/ueber Torhoehe) * 2 Dreiecke.
 	TestTrue(TEXT("Corners-Dreiecke = 4*CornerSegments*4"), Set.Corners.TriangleCount() == 4 * CornerSegments * 4);
-	// Seitenwaende enden bei X = +-4563.2, Stirnwaende bei Y = +-3385.6.
-	TestTrue(TEXT("SideWalls enden bei X=+-4563.2"), Near(MeshMaxX(Set.SideWalls), FieldHalfLength - CornerRadius) && Near(MeshMinX(Set.SideWalls), -(FieldHalfLength - CornerRadius)));
-	TestTrue(TEXT("EndWalls enden bei Y=+-3385.6"), Near(MeshMaxY(Set.EndWalls), FieldHalfWidth - CornerRadius) && Near(MeshMinY(Set.EndWalls), -(FieldHalfWidth - CornerRadius)));
+	// Seitenwaende enden bei X = +-3968, Stirnwaende bei Y = +-2944.
+	TestTrue(TEXT("SideWalls enden bei X=+-3968"), Near(MeshMaxX(Set.SideWalls), FieldHalfLength - CornerRadius) && Near(MeshMinX(Set.SideWalls), -(FieldHalfLength - CornerRadius)));
+	TestTrue(TEXT("EndWalls enden bei Y=+-2944"), Near(MeshMaxY(Set.EndWalls), FieldHalfWidth - CornerRadius) && Near(MeshMinY(Set.EndWalls), -(FieldHalfWidth - CornerRadius)));
 
 	// G3: Torraum-Kollision ist ein abgerundeter Tunnel (Querschnitt wie die
-	// Rahmen-Innenkante: Breite GoalHalfWidth-10 = 1016,66825, Hoehe
+	// Rahmen-Innenkante: Breite GoalHalfWidth-10 = 882,755, Hoehe
 	// GoalHeight-10 = 632,775, Eckenradius 130, Tiefe GoalDepth, Rueckwand-
 	// rundung Rb 100). Endwaende haben keine Vertices im Oeffnungsbereich.
 	bool bGoalWidth = false, bGoalHeight = false;
@@ -118,7 +118,7 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 		if (Near(FMath::Abs(P.Y), GoalHalfWidth - 10.f, 0.01f)) bGoalWidth = true;
 		if (Near(P.Z, GoalHeight - 10.f, 0.01f)) bGoalHeight = true;
 	}
-	TestTrue(TEXT("Tunnel-Innenbreite GoalHalfWidth-10 = 1016,66825 in Goals (G3)"), bGoalWidth);
+	TestTrue(TEXT("Tunnel-Innenbreite GoalHalfWidth-10 = 882,755 in Goals (G3)"), bGoalWidth);
 	TestTrue(TEXT("Tunnel-Innenhoehe GoalHeight-10 = 632,775 in Goals (G3)"), bGoalHeight);
 	// P12j: Rampen-Endkappen am Torpfosten entfallen (Goals beginnt erst an
 	// der Torlinie |X| >= FieldHalfLength); Rampen-Anfasung endet bei Z=0
@@ -135,7 +135,7 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 		if (Near(P.Z, 0.f, 0.01f) && Near(FMath::Abs(P.Y), GoalHalfWidth, 0.01f)) bTaperTip = true;
 	}
 	TestTrue(TEXT("Rampen-Anfasung endet am Torpfosten (GoalHalfWidth, Z=0)"), bTaperTip);
-	TestTrue(TEXT("Torrueckwand bei |X| = 6900 (5888 + 1012, P11-6)"), Near(MeshMaxX(Set.Goals), FieldHalfLength + GoalDepth) && Near(MeshMinX(Set.Goals), -(FieldHalfLength + GoalDepth)));
+	TestTrue(TEXT("Torrueckwand bei |X| = 6000 (5120 + 880, P13)"), Near(MeshMaxX(Set.Goals), FieldHalfLength + GoalDepth) && Near(MeshMinX(Set.Goals), -(FieldHalfLength + GoalDepth)));
 	for (const FVector& P : Set.EndWalls.Vertices)
 	{
 		if (Near(FMath::Abs(P.X), FieldHalfLength) && FMath::Abs(P.Y) < GoalHalfWidth - 0.5f && P.Z < GoalHeight - 0.5f)
@@ -148,7 +148,7 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 
 	// Rampenparameter: Boden-Wand-Rampe endet auf Hoehe 256 und faengt
 	// 256 vor der Wand an; Wand-Decke-Rampe endet auf der Decke und
-	// beginnt 2048 - Radius unter der Decke.
+	// beginnt 2048 - 256 = 1792 unter der Decke (P13).
 	TestTrue(TEXT("Boden-Wand-Rampe Radius 256"), Near(FloorWallRampRadius, 256.f));
 	TestTrue(TEXT("Boden-Wand-Rampe max Z = 256"), Near(MeshMaxZ(Set.FloorWallRamps), FloorWallRampRadius));
 	TestTrue(TEXT("Boden-Wand-Rampe min Z = 0"), Near(MeshMinZ(Set.FloorWallRamps), 0.f));
@@ -162,9 +162,9 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 	// kleiner als die volle Rechteckflaeche zzgl. Tor-Auslaeufe.
 	const float FloorArea = MeshArea(Set.Floor);
 	AddInfo(TEXT("Bodenflaeche = ") + FString::SanitizeFloat(FloorArea));
-	// Rechteck mit runden Ecken plus zwei Tor-Auslaeufe (je 1012 x 2053,3365,
-	// P11-6) minus Rampen-Einschnitt - als Sanity-Schranke 105M..120M.
-	TestTrue(TEXT("Bodenflaeche zwischen 105M und 120M (P11-6)"), FloorArea > 105000000.f && FloorArea < 120000000.f);
+	// Rechteck mit runden Ecken plus zwei Tor-Auslaeufe (je 880 x 1785,51,
+	// P13) minus Rampen-Einschnitt - als Sanity-Schranke 75M..92M.
+	TestTrue(TEXT("Bodenflaeche zwischen 75M und 92M (P13)"), FloorArea > 75000000.f && FloorArea < 92000000.f);
 	TestTrue(TEXT("Deckenflaeche sinnvoll (> 60M)"), MeshArea(Set.Ceiling) > 60000000.f);
 	TestTrue(TEXT("Rampenflaeche sinnvoll (> 1M)"), MeshArea(Set.FloorWallRamps) > 1000000.f && MeshArea(Set.WallCeilingRamps) > 1000000.f);
 	return true;

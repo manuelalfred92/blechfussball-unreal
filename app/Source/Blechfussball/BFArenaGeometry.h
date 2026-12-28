@@ -9,13 +9,13 @@
 // UWorld, keine Komponenten, nur Punkte und Dreiecke in den Koordinaten
 // des Projekts (X = Laenge, Tore bei +-FieldHalfLength; Y = Breite; Z = Hoehe).
 //
-// Maße aus BFConfig (P11-6: Basismaesse mal ArenaHorizontalScale = 1,15):
-// Stirnwaende X = +-5888, Seitenwaende Y = +-4710,4, Decke 2048, Ecken:
-// Viertelkreis-Radius CornerRadius = 1324,8 (tangential an Seiten- und
+// Maße aus BFConfig (P13: Originalmass, ArenaHorizontalScale = 1,0):
+// Stirnwaende X = +-5120, Seitenwaende Y = +-4096, Decke 2048, Ecken:
+// Viertelkreis-Radius CornerRadius = 1152 (tangential an Seiten- und
 // Stirnwand, Mittelpunkt (SX*(FieldHalfLength-CornerRadius),
-// SY*(FieldHalfWidth-CornerRadius))), Tor: halbe Breite 1026,66825,
-// Hoehe 642,775, Tiefe 1012.
-// BFConfig::CornerSum (|X|+|Y| = 9273,6) gilt nur noch fuer die Legacy-Physik
+// SY*(FieldHalfWidth-CornerRadius))), Tor: halbe Breite 892,755,
+// Hoehe 642,775, Tiefe 880.
+// BFConfig::CornerSum (|X|+|Y| = 8064) gilt nur noch fuer die Legacy-Physik
 // in BFSim::StepBall; die Arena-Geometrie benutzt den Rundungsbogen.
 // Die Rampe Boden-Wand hat Radius ca. 256 (in RL nicht kreisfoermig, hier
 // als Rundung mit Segmenten angenaehrt). Der Radius der Rampe Wand-Decke
@@ -36,7 +36,7 @@ namespace BFArenaGeometry
 	constexpr float WallCeilingRampRadius = 256.f; // UNGEPRUEFT (keine Quelle in REFERENZWERTE.md)
 	constexpr int32 FloorWallRampSegments = 8;      // Rundungssegmente der Boden-Wand-Rampe
 	constexpr int32 WallCeilingRampSegments = 8;    // Rundungssegmente der Wand-Decke-Rampe
-	// P11-6: CornerRadius nur noch in BFConfig (1324,8 = 1152 * 1,15) -
+	// P11-6: CornerRadius nur noch in BFConfig (1152) -
 	// hier kein Alias, damit `using namespace` beider Namespaces nicht
 	// mehrdeutig wird. Aufrufer nutzen BFConfig::CornerRadius.
 	constexpr int32 CornerSegments = 12;           // Bogensegmente je Ecke (Winkel 90 Grad -> 0 Grad)
@@ -55,8 +55,8 @@ namespace BFArenaGeometry
 
 	// Die Arena in benannten Abschnitten, damit P5 und G3 sie einzeln nutzen
 	// koennen. Floor/Ceiling: Grundflaeche inkl. Torauslaeufe bzw. Dach.
-	// SideWalls: Y = +-4710,4, X von -4563,2 bis +4563,2 (FieldHalfLength-CornerRadius).
-	// EndWalls: X = +-5888 mit Toroeffnung, Y von -3385,6 bis +3385,6 (FieldHalfWidth-CornerRadius).
+	// SideWalls: Y = +-4096, X von -3968 bis +3968 (FieldHalfLength-CornerRadius).
+	// EndWalls: X = +-5120 mit Toroeffnung, Y von -2944 bis +2944 (FieldHalfWidth-CornerRadius).
 	// Corners: Viertelkreis-Boegen (CornerSegments je Ecke, Z Lo..GoalHeight
 	// und GoalHeight..ZHi wie die anderen Waende). FloorWallRamps:
 	// Boden-Wand-Rampen inkl.
@@ -100,9 +100,9 @@ namespace BFArenaGeometry
 
 	// P5a: Exportiert die fuer RocketSim noetigen Abschnitte (EndWalls,
 	// Corners, FloorWallRamps, WallCeilingRamps, Goals) als eine .cmf-Datei
-	// nach <TargetRootDir>\soccar\bf_arena_soccar_s115_h115.cmf (P11-6/P11-7:
+	// nach <TargetRootDir>\soccar\bf_arena_soccar_s100_h100.cmf (P13:
 	// versionierter Name, damit alte Caches nicht faelschlich geladen werden).
-	// Boden, Decke und die Seitenwaende (RS: X = +-4710,4, Z = 0 / FieldHeight)
+	// Boden, Decke und die Seitenwaende (RS: X = +-4096, Z = 0 / FieldHeight)
 	// liefert RocketSim als
 	// Ebenen und werden nicht exportiert. Format wie
 	// CollisionMeshFile::ReadFromStream: int32 Dreieckszahl, int32

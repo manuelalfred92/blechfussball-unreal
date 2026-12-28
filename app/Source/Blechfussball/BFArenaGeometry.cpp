@@ -62,7 +62,7 @@ namespace
 		if (FMath::Abs(C) < 1e-6f) C = 0.f;
 		if (FMath::Abs(S) < 1e-6f) S = 0.f;
 		// P11-6: Bei Vielfachen von 90 Grad die Wandkonstante direkt
-		// verwenden statt Center +- Radius: mit CornerRadius 1324,8
+		// verwenden statt Center +- Radius: mit krummem CornerRadius
 		// rundet (FieldHalfLength - R) + R nicht exakt auf FieldHalfLength
 		// zurueck (1 ULP), die Tangenzpunkte wuerden sich dann von den
 		// geraden Kanten-Endpunkten unterscheiden (Dubletten im Export).
@@ -77,11 +77,11 @@ namespace
 	TArray<FEdge> WallEdges()
 	{
 		// P9-Feedback 10: runde Ecken statt 45-Grad-Flachwaenden. Je Ecke
-		// ein Viertelkreis Radius CornerRadius (P11-6: 1324,8), tangential an
-		// Seitenwand (Y = +-4710,4) und Stirnwand (X = +-5888), Kreismittel-
+		// ein Viertelkreis Radius CornerRadius (P13: 1152), tangential an
+		// Seitenwand (Y = +-4096) und Stirnwand (X = +-5120), Kreismittel-
 		// punkt (SX*(FieldHalfLength-R), SY*(FieldHalfWidth-R))
-		// = (SX*4563,2, SY*3385,6). Die Seitenkanten laufen daher von X = -4563,2
-		// bis +4563,2, die Stirnkanten von Y = -3385,6 bis +3385,6. Die 4 Ecken
+		// = (SX*3968, SY*2944). Die Seitenkanten laufen daher von X = -3968
+		// bis +3968, die Stirnkanten von Y = -2944 bis +2944. Die 4 Ecken
 		// werden je in CornerSegments Bogensegmente zerlegt, Winkel Theta
 		// von 90 Grad bis 0 Grad (je Ecke im Welt-System entsprechend
 		// versetzt, immer abnehmend), Punkt P(Theta) = C + R*(cos, sin);
@@ -119,8 +119,8 @@ namespace
 			}
 		};
 
-		const float Tx = FieldHalfLength - BFConfig::CornerRadius; // 4563,2: Seitenwand-Ende
-		const float Ty = FieldHalfWidth - BFConfig::CornerRadius;  // 3385,6: Stirnwand-Ende
+		const float Tx = FieldHalfLength - BFConfig::CornerRadius; // 3968: Seitenwand-Ende
+		const float Ty = FieldHalfWidth - BFConfig::CornerRadius;  // 2944: Stirnwand-Ende
 		AddStraight(Edges, FVector2D(-Tx, FieldHalfWidth), FVector2D(Tx, FieldHalfWidth));
 		AddCorner(1.f, 1.f);
 		AddStraight(Edges, FVector2D(FieldHalfLength, Ty), FVector2D(FieldHalfLength, -Ty));
@@ -390,7 +390,7 @@ namespace
 			{
 				FBFMesh& M = Set.EndWalls;
 				const float X = E.A.X;
-				const float CornerY = FMath::Abs(E.A.Y); // FieldHalfWidth - CornerRadius = 3385,6
+				const float CornerY = FMath::Abs(E.A.Y); // FieldHalfWidth - CornerRadius = 2944
 				// P12j: Unterkante der Stirnwand folgt der Tor-Rampen-Anfasung
 				// (ab GoalHalfWidth + GoalRampTaper wieder auf ZLo = 256, zum
 				// Torpfosten hin bis Z = 0). Zellen an denselben Y-Stationen
@@ -724,7 +724,7 @@ bool BFArenaGeometry::ExportRocketSimMesh(const FString& TargetRootDir, FString&
 
 	const FString SoccarDir = FPaths::Combine(TargetRootDir, TEXT("soccar"));
 	IFileManager::Get().MakeDirectory(*SoccarDir, true);
-	const FString FilePath = FPaths::Combine(SoccarDir, TEXT("bf_arena_soccar_s115_h115.cmf")); // P11-7: Decke +15 %
+	const FString FilePath = FPaths::Combine(SoccarDir, TEXT("bf_arena_soccar_s100_h100.cmf")); // P13: Originalmass
 
 	// Binary-Buffer im little-endian Layout der .cmf-Datei (x86-Plattform).
 	TArray<uint8> Data;

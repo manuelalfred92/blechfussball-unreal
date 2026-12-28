@@ -3,7 +3,7 @@
 #include "BFSim.h"
 
 // P5b - Physik-Adapter-Schnittstelle.
-// Alle Zustände in BF-Koordinaten (UU): X = Länge, Tore bei +-5888 (P11-6);
+// Alle Zustände in BF-Koordinaten (UU): X = Länge, Tore bei +-5120 (P13: Originalmass);
 // Y = Breite; Z = Höhe (1 UU = 1 cm). Teams: 0 = Blau, 1 = Orange.
 // Diese Headerdatei bindet nur UE-Typen ein (keine RocketSim-Header).
 // Die Legacy-Physik (FBFSim) bleibt unverändert; P10a macht RocketSim zum

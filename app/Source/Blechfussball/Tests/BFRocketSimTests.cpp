@@ -53,7 +53,7 @@ bool FBFRocketSimMeshExport::RunTest(const FString& Parameters)
 	FString Err;
 	TestTrue(TEXT("Export schlägt nicht fehl"), BFArenaGeometry::ExportRocketSimMesh(MeshRoot(), Err));
 	if (!Err.IsEmpty()) AddInfo(TEXT("Export-Fehler: ") + Err);
-	const FString File = FPaths::Combine(MeshRoot(), TEXT("soccar"), TEXT("bf_arena_soccar_s115_h115.cmf"));
+	const FString File = FPaths::Combine(MeshRoot(), TEXT("soccar"), TEXT("bf_arena_soccar_s100_h100.cmf")); // P13: Originalmass
 	TestTrue(TEXT(".cmf-Datei existiert"), FPaths::FileExists(File));
 	FArchive* Reader = IFileManager::Get().CreateFileReader(*File);
 	TestNotNull(TEXT(".cmf lesbar"), Reader);
@@ -166,16 +166,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFRocketSimMeshCollision, TEXT("Blechfussball.
 bool FBFRocketSimMeshCollision::RunTest(const FString& Parameters)
 {
 	// Mesh-Kollision (P5a-Auflage): Ball in RS-Koordinaten (RS.y = BF.X,
-	// Endwand bei RS.y = 5888, Tor-Rueckwand bei RS.y = 6900, Ballradius
-	// 93,15; P11-6). vel.y = 3000, keine Eingaben.
+	// Endwand bei RS.y = 5120, Tor-Rueckwand bei RS.y = 6000, Ballradius
+	// 93,15; P13 Originalmass). vel.y = 3000, keine Eingaben.
 	FString Err;
 	const int32 Arena = MakeArena(Err);
 	TestTrue(TEXT("Arena erstellt"), Arena >= 0);
 	if (Arena < 0) return false;
 
 	// 1) RS x = 2000 (BF Y = -2000): ausserhalb der Toroeffnung
-	//    (Torbreite |RS.x| <= 1026,66825) -> Endwand bei y = 5888.
-	//    Ballzentrum: 5888 - Ballradius 93,15 = 5794,85 (+- 30).
+	//    (Torbreite |RS.x| <= 892,755) -> Endwand bei y = 5120.
+	//    Ballzentrum: 5120 - Ballradius 93,15 = 5026,85 (+- 30).
 	BFRS::SetBallState(Arena, FVector(2000.f, 0.f, 93.15f), FQuat::Identity, FVector(0.f, 3000.f, 0.f));
 	float MaxY = -FLT_MAX;
 	bool bReversed = false;
@@ -193,12 +193,12 @@ bool FBFRocketSimMeshCollision::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("Endwand: max y=%.2f, umkehrt=%s"), MaxY, bReversed ? TEXT("ja") : TEXT("nein")));
-	TestTrue(TEXT("Endwand: max y < 5824.85 (5794.85 + 30, nicht durch die Wand)"), MaxY < 5824.85f);
-	TestTrue(TEXT("Endwand: max y > 5764.85 (5794.85 - 30, Wand wurde erreicht)"), MaxY > 5764.85f);
+	TestTrue(TEXT("Endwand: max y < 5056.85 (5026.85 + 30, nicht durch die Wand)"), MaxY < 5056.85f);
+	TestTrue(TEXT("Endwand: max y > 4996.85 (5026.85 - 30, Wand wurde erreicht)"), MaxY > 4996.85f);
 	TestTrue(TEXT("Endwand: Ball kehrt um (vel.y < 0)"), bReversed);
 
 	// 2) RS x = 0: durch die Toroeffnung bis zur Tor-Rueckwand
-	//    (RS.y = 6900 - Ballradius = 6806,85 erwartet, Toleranz +-30).
+	//    (RS.y = 6000 - Ballradius = 5906,85 erwartet, Toleranz +-30).
 	BFRS::SetBallState(Arena, FVector(0.f, 0.f, 93.15f), FQuat::Identity, FVector(0.f, 3000.f, 0.f));
 	MaxY = -FLT_MAX;
 	bReversed = false;
@@ -214,14 +214,14 @@ bool FBFRocketSimMeshCollision::RunTest(const FString& Parameters)
 		}
 	}
 	AddInfo(FString::Printf(TEXT("Tor: max y=%.2f, umkehrt=%s"), MaxY, bReversed ? TEXT("ja") : TEXT("nein")));
-	TestTrue(TEXT("Tor: max y > 6776.85 (6806.85 - 30, durch die Oeffnung)"), MaxY > 6776.85f);
-	TestTrue(TEXT("Tor: max y < 6836.85 (6806.85 + 30, Tor-Rueckwand)"), MaxY < 6836.85f);
+	TestTrue(TEXT("Tor: max y > 5876.85 (5906.85 - 30, durch die Oeffnung)"), MaxY > 5876.85f);
+	TestTrue(TEXT("Tor: max y < 5936.85 (5906.85 + 30, Tor-Rueckwand)"), MaxY < 5936.85f);
 	TestTrue(TEXT("Tor: Ball kehrt um (vel.y < 0)"), bReversed);
 
-	// 3) P11-7 Decke: 2355,2 uu (2048 * 1,15). Ball von z=2000 mit
-	//    vel.z = 3000 -> Ballzentrum max. 2355,2 - 93,15 = 2262,05 (+- 30),
+	// 3) P13 Decke: 2048 uu (Originalmass). Ball von z=1500 mit
+	//    vel.z = 3000 -> Ballzentrum max. 2048 - 93,15 = 1954,85 (+- 30),
 	//    keine Durchdringung.
-	BFRS::SetBallState(Arena, FVector(0.f, 0.f, 2000.f), FQuat::Identity, FVector(0.f, 0.f, 3000.f));
+	BFRS::SetBallState(Arena, FVector(0.f, 0.f, 1500.f), FQuat::Identity, FVector(0.f, 0.f, 3000.f));
 	float MaxZ = -FLT_MAX;
 	bool bCeilingReversed = false;
 	for (int32 i = 0; i < 360; ++i)
@@ -231,12 +231,12 @@ bool FBFRocketSimMeshCollision::RunTest(const FString& Parameters)
 		if (BFRS::GetBallState(Arena, Ball))
 		{
 			MaxZ = FMath::Max(MaxZ, Ball.Position.Z);
-			if (Ball.Velocity.Z < 0.f && MaxZ > 2200.f) { bCeilingReversed = true; break; }
+			if (Ball.Velocity.Z < 0.f && MaxZ > 1800.f) { bCeilingReversed = true; break; }
 		}
 	}
-	AddInfo(FString::Printf(TEXT("Decke: max z=%.2f (Soll 2262.05 +- 30), umkehrt=%s"), MaxZ, bCeilingReversed ? TEXT("ja") : TEXT("nein")));
-	TestTrue(TEXT("Decke: max z < 2292.05 (2262.05 + 30, nicht durch die Decke)"), MaxZ < 2292.05f);
-	TestTrue(TEXT("Decke: max z > 2232.05 (2262.05 - 30, Decke wurde erreicht)"), MaxZ > 2232.05f);
+	AddInfo(FString::Printf(TEXT("Decke: max z=%.2f (Soll 1954.85 +- 30), umkehrt=%s"), MaxZ, bCeilingReversed ? TEXT("ja") : TEXT("nein")));
+	TestTrue(TEXT("Decke: max z < 1984.85 (1954.85 + 30, nicht durch die Decke)"), MaxZ < 1984.85f);
+	TestTrue(TEXT("Decke: max z > 1924.85 (1954.85 - 30, Decke wurde erreicht)"), MaxZ > 1924.85f);
 	TestTrue(TEXT("Decke: Ball faellt zurueck (vel.z < 0)"), bCeilingReversed);
 	BFRS::DestroyArena(Arena);
 	return true;
@@ -290,51 +290,49 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFRocketSimSideWallExtent, TEXT("Blechfussball
 
 bool FBFRocketSimSideWallExtent::RunTest(const FString& Parameters)
 {
-	// P11-6-Nachtrag: RocketSim legt fuer Soccar feste Seitenwand-Ebenen bei
-	// |RS.x| = RLConst::ARENA_EXTENT_X an (RS.x = -BF.Y). Nach der Arena-
-	// Vergroesserung (Breite 2 * 4710,4) muss die Ebene bei 4710,4 liegen;
-	// vorher (4096) stand dort eine unsichtbare Wand im Feld und das Auto
-	// kam nicht an die sichtbare Wand/Rampe heran.
+	// P13: RocketSim legt fuer Soccar feste Seitenwand-Ebenen bei
+	// |RS.x| = RLConst::ARENA_EXTENT_X an (RS.x = -BF.Y). Im Originalmass
+	// (Breite 2 * 4096) muss die Ebene bei 4096 liegen; eine zu grosse
+	// Ebene (4710,4) wuerde das Auto erst hinter der sichtbaren Wand stoppen.
 	FString Err;
 	const int32 Arena = MakeArena(Err);
 	TestTrue(TEXT("Arena erstellt"), Arena >= 0);
 	if (Arena < 0) return false;
 
-	// 1) Ball ruht im neuen Randstreifen auf ebenem Boden: BF.Y = +4400 -> RS.x = -4400
-	//    (Rampenfuss bei 4710,4 - 256 = 4454,4; alte 4096-Ebene wuerde ihn auf ~-4005 druecken).
-	BFRS::SetBallState(Arena, FVector(-4400.f, 0.f, 93.15f), FQuat::Identity, FVector::ZeroVector);
+	// 1) Ball ruht im Randstreifen auf ebenem Boden: BF.Y = +3800 -> RS.x = -3800
+	//    (Rampenfuss bei 4096 - 256 = 3840).
+	BFRS::SetBallState(Arena, FVector(-3800.f, 0.f, 93.15f), FQuat::Identity, FVector::ZeroVector);
 	BFRS::Step(Arena, 240);
 	BFRS::FBFRSBall Ball;
 	TestTrue(TEXT("Ball-Zustand lesbar"), BFRS::GetBallState(Arena, Ball));
-	AddInfo(FString::Printf(TEXT("SideWall Ball: nach 2 s RS.x=%.2f (Soll -4400, alte Wand -4005)"), Ball.Position.X));
-	TestTrue(FString::Printf(TEXT("Ball nicht von alter 4096-Ebene verschoben (RS.x=%.2f)"), Ball.Position.X),
-		FMath::Abs(Ball.Position.X - (-4400.f)) < 30.f);
+	AddInfo(FString::Printf(TEXT("SideWall Ball: nach 2 s RS.x=%.2f (Soll -3800)"), Ball.Position.X));
+	TestTrue(FString::Printf(TEXT("Ball von der Wand nicht verschoben (RS.x=%.2f)"), Ball.Position.X),
+		FMath::Abs(Ball.Position.X - (-3800.f)) < 30.f);
 
-	// 2) Auto ruht im neuen Randstreifen auf ebenem Boden, abseits des Balls:
-	//    RS (-4400, 300, 17.03) = BF (X=300, Y=4400). Identity: Laengsachse entlang
-	//    RS.x (Laenge 120,5) -> bei BF.Y=4400 bleibt es vor dem Rampenfuss 4454,4.
-	//    Alte 4096-Ebene wuerde es auf ~-4053 druecken.
+	// 2) Auto ruht im Randstreifen auf ebenem Boden, abseits des Balls:
+	//    RS (-3800, 300, 17.03) = BF (X=300, Y=3800). Identity: Laengsachse entlang
+	//    RS.x (Laenge 120,5) -> bei BF.Y=3800 bleibt es vor dem Rampenfuss 3840.
 	const int32 Car = BFRS::AddOctaneCar(Arena, 0, 0);
 	TestTrue(TEXT("Octane angelegt"), Car >= 0);
 	if (Car >= 0)
 	{
-		TestTrue(TEXT("Auto gesetzt"), BFRS::SetCarState(Arena, Car, FVector(-4400.f, 300.f, 17.03f),
+		TestTrue(TEXT("Auto gesetzt"), BFRS::SetCarState(Arena, Car, FVector(-3800.f, 300.f, 17.03f),
 			FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector, 0.f));
 		BFRS::Step(Arena, 180);
 		BFRS::FBFRSMappedCar CarState;
 		TestTrue(TEXT("Auto-Zustand lesbar"), BFRS::GetCarState(Arena, Car, CarState));
 		AddInfo(FString::Printf(TEXT("SideWall Auto: nach 1,5 s RS.x=%.2f Z=%.2f onGround=%d"), CarState.Position.X, CarState.Position.Z, CarState.IsOnGround ? 1 : 0));
-		TestTrue(FString::Printf(TEXT("Auto nicht von alter 4096-Ebene verschoben (RS.x=%.2f)"), CarState.Position.X),
-			FMath::Abs(CarState.Position.X - (-4400.f)) < 60.f);
+		TestTrue(FString::Printf(TEXT("Auto von der Wand nicht verschoben (RS.x=%.2f)"), CarState.Position.X),
+			FMath::Abs(CarState.Position.X - (-3800.f)) < 60.f);
 	}
-	// 3) Fahrt zur Seitenwand: Auto startet bei RS (-3000, 300) = BF (X=300, Y=3000)
+	// 3) Fahrt zur Seitenwand: Auto startet bei RS (-2600, 300) = BF (X=300, Y=2600)
 	//    mit Fahrtrichtung -RS.x (BF +Y), Vollgas+Boost; Versatz 300 in RS.y meidet
-	//    den ruhenden Ball. Alte 4096-Ebene wuerde bei ~-4022 stoppen; jetzt bis
-	//    an die neue Wand/Rampe (~-4636), ohne durch die Wand (4710,4) zu gehen.
+	//    den ruhenden Ball. Es muss bis an die Wand/Rampe (~-3990) kommen, ohne
+	//    durch die Wand (4096) zu gehen.
 	if (Car >= 0)
 	{
 		const FQuat TowardWall(FVector(0.f, 0.f, 1.f), PI); // +RS.x -> -RS.x
-		BFRS::SetCarState(Arena, Car, FVector(-3000.f, 300.f, 17.03f), TowardWall, FVector::ZeroVector, FVector::ZeroVector, 100.f);
+		BFRS::SetCarState(Arena, Car, FVector(-2600.f, 300.f, 17.03f), TowardWall, FVector::ZeroVector, FVector::ZeroVector, 100.f);
 		BFRS::SetCarInput(Arena, Car, 1.f, 0.f, 0.f, 0.f, 0.f, false, true, false);
 		float MinX = 0.f, MaxZ = 0.f, MaxSpeed = 0.f;
 		for (int32 i = 0; i < 360; ++i)
@@ -349,8 +347,8 @@ bool FBFRocketSimSideWallExtent::RunTest(const FString& Parameters)
 			}
 		}
 		AddInfo(FString::Printf(TEXT("SideWall Fahrt: min RS.x=%.1f max Z=%.1f max Tempo=%.0f"), MinX, MaxZ, MaxSpeed));
-		TestTrue(FString::Printf(TEXT("Fahrt erreicht die neue Seitenwand (min RS.x=%.1f < -4500, alte Wand waere ~-4022)"), MinX), MinX < -4500.f);
-		TestTrue(FString::Printf(TEXT("Fahrt nicht durch die Wand (min RS.x=%.1f > -4710.4)"), MinX), MinX > -4710.4f);
+		TestTrue(FString::Printf(TEXT("Fahrt erreicht die Seitenwand (min RS.x=%.1f < -3900)"), MinX), MinX < -3900.f);
+		TestTrue(FString::Printf(TEXT("Fahrt nicht durch die Wand (min RS.x=%.1f > -4096.4)"), MinX), MinX > -4096.4f);
 		TestTrue(FString::Printf(TEXT("Fahrt klettert Rampe/Wand hoch (max Z=%.1f > 1500)"), MaxZ), MaxZ > 1500.f);
 	}
 	BFRS::DestroyArena(Arena);

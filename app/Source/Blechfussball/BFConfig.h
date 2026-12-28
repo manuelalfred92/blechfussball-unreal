@@ -8,25 +8,26 @@
 namespace BFConfig
 {
 	// Arena (X = Laenge mit Toren bei +-FieldHalfLength, Y = Breite, Z = Hoehe)
-	// P11-6: 15 % groesser, alles horizontal. Eine Quelle: Basismaesse
-	// (REFERENZWERTE.md) mal ArenaHorizontalScale. P11-7: nur die Hoehe
-	// zusaetzlich 15 % (ArenaVerticalScale); Torhoehe bleibt unveraendert.
-	constexpr float ArenaHorizontalScale = 1.15f;
-	constexpr float ArenaVerticalScale   = 1.15f;
+	// Eine Quelle: Basismaesse (REFERENZWERTE.md) mal Scale. P13 (Nutzerauftrag
+	// 28.12.2026): zurueck auf das RL-Originalmass (Faktor 1,0); die frueheren
+	// P11-6/P11-7-15-%-Skalen sind aufgehoben (RocketSim-Patch und Mesh
+	// s115_h115 zurueckgenommen, jetzt s100_h100). Torhoehe war nie skaliert.
+	constexpr float ArenaHorizontalScale = 1.0f;
+	constexpr float ArenaVerticalScale   = 1.0f;
 	constexpr float FieldHalfLengthBase = 5120.f;  // 102,4 m
 	constexpr float FieldHalfWidthBase  = 4096.f;  // 81,92 m
 	constexpr float GoalHalfWidthBase   = 892.755f; // 17,8551 m
 	constexpr float GoalDepthBase       = 880.f;   // 8,8 m
 	constexpr float CornerRadiusBase    = 1152.f;  // 11,52 m
 	constexpr float CornerSumBase       = 8064.f;  // 45-Grad-Ecken |X|+|Y| = 80,64 m
-	constexpr float FieldHalfLength = FieldHalfLengthBase * ArenaHorizontalScale; // 5888
-	constexpr float FieldHalfWidth  = FieldHalfWidthBase * ArenaHorizontalScale;  // 4710,4
-	constexpr float FieldHeight     = 2048.f * ArenaVerticalScale; // 2355,2 uu (P11-7: Decke +15 %)
-	constexpr float GoalHalfWidth   = GoalHalfWidthBase * ArenaHorizontalScale;   // 1026,66825
+	constexpr float FieldHalfLength = FieldHalfLengthBase * ArenaHorizontalScale; // 5120
+	constexpr float FieldHalfWidth  = FieldHalfWidthBase * ArenaHorizontalScale;  // 4096
+	constexpr float FieldHeight     = 2048.f * ArenaVerticalScale; // 2048 uu
+	constexpr float GoalHalfWidth   = GoalHalfWidthBase * ArenaHorizontalScale;   // 892,755
 	constexpr float GoalHeight      = 642.775f; // 6,42775 m - unveraendert
-	constexpr float GoalDepth       = GoalDepthBase * ArenaHorizontalScale;        // 1012
-	constexpr float CornerRadius    = CornerRadiusBase * ArenaHorizontalScale;    // 1324,8
-	constexpr float CornerSum       = CornerSumBase * ArenaHorizontalScale;       // 9273,6
+	constexpr float GoalDepth       = GoalDepthBase * ArenaHorizontalScale;        // 880
+	constexpr float CornerRadius    = CornerRadiusBase * ArenaHorizontalScale;    // 1152
+	constexpr float CornerSum       = CornerSumBase * ArenaHorizontalScale;       // 8064
 	// R2 (Nutzerfeedback Pfostenfuss wie RL-Referenz, eigene Modellierung):
 	// Torrahmen-Sichtmasse (BFArena.cpp BuildGoalFrameMesh/LedMesh) und
 	// Passung der Sicht-Rampe (BFArenaGeometry.cpp BuildVisualFloorWallRamps).
@@ -36,8 +37,8 @@ namespace BFConfig
 	constexpr float GoalFrameFootRadius = 130.f;       // Flare des Pfostenfusses nach aussen (Y-Z-Ebene)
 	constexpr float GoalFrameFootOuterY = GoalFrameOuterY + GoalFrameFootRadius; // 1236,66825
 	constexpr float GoalFrameToeRadius = 60.f;         // Front-Rundung nach vorn auf den Rasen (X), 60 uu
-	// RocketSim-Mutator: Tor-Erkennung an der neuen Torlinie (FieldHalfLength + 4,25).
-	constexpr float GoalBaseThresholdY = FieldHalfLength + 4.25f; // 5892,25
+	// RocketSim-Mutator: Tor-Erkennung an der Torlinie (FieldHalfLength + 4,25).
+	constexpr float GoalBaseThresholdY = FieldHalfLength + 4.25f; // 5124,25
 
 	// Ball
 	constexpr float BallRadius      = 91.25f;   // 0,9125 m
@@ -461,5 +462,5 @@ namespace BFConfig
 	// Sim-Schritts gelten als Teleport (Reset/Kickoff/Respawn).
 	constexpr float CarRenderSnapDistance = 2.f * BoostMaxSpeed / TickRate;  // 76,7 uu
 	constexpr float BallRenderSnapDistance = 2.f * BallMaxSpeed / TickRate;  // 200 uu
-	constexpr int32 ProtocolVersion = 4; // 4: Autowahl (CarModel)
+	constexpr int32 ProtocolVersion = 5; // 4: Autowahl (CarModel); 5: Arena Originalmass (P13)
 }

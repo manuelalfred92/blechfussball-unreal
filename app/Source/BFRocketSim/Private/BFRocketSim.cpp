@@ -32,6 +32,10 @@ namespace
 	float GGravityScale = 1.0f; // P11-5-Testknopf: gravity = GRAVITY_Z * Scale
 	float GBallHitScale = 1.0f; // P11-7-Testknopf: ballHitExtraForceScale
 	int32 GHitboxMode = 1; // P11-3/P12g: 0 = Octane (rl_nah-Standard seit P12m), 1 = grosse Sichtbox (custom), 2 = formnahe konvexe Huelle (waehlbar)
+	// P13: Arena-Skala (Originalmass 1,0, entspricht BFConfig::ArenaHorizontalScale).
+	// BFRocketSim darf BFConfig nicht einbinden - Bounds, Custom-Boost-Pads
+	// und goalBaseThresholdY werden wie dort mit dieser Skala gebildet.
+	constexpr float GArenaScale = 1.0f;
 
 	// P12g/P12h: Formnahe, einfache Hitbox-Huelle (Modus 2) - MUSS mit
 	// BFConfig::BFGetShapeHullProfile uebereinstimmen: Seitenprofil (X/Z) in
@@ -75,11 +79,11 @@ namespace
 	// gestartet werden (Mutex kann haengen bleiben). Validierungsfehler
 	// setzen diesen Merker NICHT - sie haben RocketSim::Init nie erreicht.
 	bool bInitFailed = false;
-	// P11-6: Aktives (1,15x) Arena-Mesh. RocketSim::Init laedt ALLE .cmf
-	// im soccar-Ordner - der alte 1,0x-Cache duerfte daher NICHT im
-	// uebergebenen Ordner liegen. Init kopiert deshalb nur diese Datei
-	// in einen Staging-Ordner und initialisiert mit dem.
-	const FString ActiveMeshFileName = TEXT("bf_arena_soccar_s115_h115.cmf"); // P11-7: Decke +15 %
+	// P13: Aktives Arena-Mesh im Originalmass (5120 x 4096, Decke 2048).
+	// RocketSim::Init laedt ALLE .cmf im soccar-Ordner - alte Caches duerfen
+	// daher nicht mit. Init kopiert nur diese Datei in einen Staging-Ordner,
+	// leert ihn vorher und initialisiert mit dem.
+	const FString ActiveMeshFileName = TEXT("bf_arena_soccar_s100_h100.cmf");
 
 	int32 CarIndexOf(const FArenaEntry& Entry, const RocketSim::Car* Car)
 	{
@@ -244,8 +248,8 @@ bool BFRS::ValidateMeshRoot(const FString& CollisionMeshesRoot, FString& OutErro
 		OutError = FString(TEXT("BFRocketSim: Ordner soccar fehlt: ")) + SoccarDir;
 		return false;
 	}
-	// Nur die versionierte 1,15x-Datei zaehlt (P11-6): der alte
-	// 1,0x-Cache im selben Ordner darf Init nicht vergiften, da
+	// Nur die versionierte Datei zaehlt (P13: Originalmass s100_h100):
+	// aeltere Caches im selben Ordner duerfen Init nicht vergiften, da
 	// RocketSim::Init alle .cmf laedt. Andere Dateien werden ignoriert.
 	const FString ActiveFile = FPaths::Combine(SoccarDir, ActiveMeshFileName);
 	if (!FPaths::FileExists(ActiveFile))
@@ -406,53 +410,52 @@ int32 BFRS::CreateArena(float TickRate, FString* OutError)
 		// von RocketSim aktualisiert statt eingefroren zu bleiben.
 		RocketSim::ArenaConfig Config;
 		Config.noBallRot = false;
-		// P11-6: Arena horizontal 1,15x groesser (BF: FieldHalfLength 5888,
-		// FieldHalfWidth 4710,4, Torrueckwand +-6900). RS.x = -BF.Y,
-		// RS.y = BF.X. Bounds = RL-Defaults (5600/6000) mal 1,15, damit
-		// x +-6440 und y +-6900 (inkl. Torraum) abgedeckt sind.
-		Config.minPos = RocketSim::Vec(-5600.f * 1.15f, -6000.f * 1.15f, 0.f);
-		// P11-7: Decke 2355,2 uu - maxPos.z darueber (sonst Clamp unter der Decke).
-		Config.maxPos = RocketSim::Vec( 5600.f * 1.15f,  6000.f * 1.15f, 2400.f);
-		// P11-6: Custom-Boost-Pads = BFConfig::BoostPadDefs (Basis mal 1,15),
+		// P13: Arena im Originalmass (BF: FieldHalfLength 5120,
+		// FieldHalfWidth 4096, Torrueckwand +-6000). RS.x = -BF.Y, RS.y = BF.X.
+		// Bounds = RL-Defaults (5600/6000) mal GArenaScale (1,0); Z bis 2200
+		// (RL-Default, ueber der Decke 2048).
+		Config.minPos = RocketSim::Vec(-5600.f * GArenaScale, -6000.f * GArenaScale, 0.f);
+		Config.maxPos = RocketSim::Vec( 5600.f * GArenaScale,  6000.f * GArenaScale, 2200.f);
+		// P13: Custom-Boost-Pads = BFConfig::BoostPadDefs (Basis mal GArenaScale),
 		// hier gespiegelt (BFRocketSim darf BFConfig nicht einbinden).
 		// RS-Koordinaten: x = -BF.Y, y = BF.X, z = 70. Reihenfolge: 6 grosse,
 		// dann 28 kleine - wie BFSim::Setup.
 		Config.useCustomBoostPads = true;
 		Config.customBoostPads = {
-			{RocketSim::Vec( 3072.f * 1.15f, -4096.f * 1.15f, 70.f), true},
-			{RocketSim::Vec(-3072.f * 1.15f, -4096.f * 1.15f, 70.f), true},
-			{RocketSim::Vec( 3584.f * 1.15f, 0.f, 70.f), true},
-			{RocketSim::Vec(-3584.f * 1.15f, 0.f, 70.f), true},
-			{RocketSim::Vec( 3072.f * 1.15f,  4096.f * 1.15f, 70.f), true},
-			{RocketSim::Vec(-3072.f * 1.15f,  4096.f * 1.15f, 70.f), true},
-			{RocketSim::Vec(0.f, -4240.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(1792.f * 1.15f, -4184.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-1792.f * 1.15f, -4184.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 940.f * 1.15f, -3308.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-940.f * 1.15f, -3308.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(0.f, -2816.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 3584.f * 1.15f, -2484.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-3584.f * 1.15f, -2484.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 1788.f * 1.15f, -2300.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-1788.f * 1.15f, -2300.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 2048.f * 1.15f, -1036.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-2048.f * 1.15f, -1036.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(0.f, -1024.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(1024.f * 1.15f, 0.f, 70.f), false},
-			{RocketSim::Vec(-1024.f * 1.15f, 0.f, 70.f), false},
-			{RocketSim::Vec(0.f, 1024.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 2048.f * 1.15f,  1036.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-2048.f * 1.15f,  1036.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 1788.f * 1.15f,  2300.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-1788.f * 1.15f,  2300.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 3584.f * 1.15f,  2484.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-3584.f * 1.15f,  2484.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(0.f,  2816.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 940.f * 1.15f,  3308.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-940.f * 1.15f,  3308.f * 1.15f, 70.f), false},
-			{RocketSim::Vec( 1792.f * 1.15f,  4184.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(-1792.f * 1.15f,  4184.f * 1.15f, 70.f), false},
-			{RocketSim::Vec(0.f,  4240.f * 1.15f, 70.f), false},
+			{RocketSim::Vec( 3072.f * GArenaScale, -4096.f * GArenaScale, 70.f), true},
+			{RocketSim::Vec(-3072.f * GArenaScale, -4096.f * GArenaScale, 70.f), true},
+			{RocketSim::Vec( 3584.f * GArenaScale, 0.f, 70.f), true},
+			{RocketSim::Vec(-3584.f * GArenaScale, 0.f, 70.f), true},
+			{RocketSim::Vec( 3072.f * GArenaScale,  4096.f * GArenaScale, 70.f), true},
+			{RocketSim::Vec(-3072.f * GArenaScale,  4096.f * GArenaScale, 70.f), true},
+			{RocketSim::Vec(0.f, -4240.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(1792.f * GArenaScale, -4184.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-1792.f * GArenaScale, -4184.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 940.f * GArenaScale, -3308.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-940.f * GArenaScale, -3308.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(0.f, -2816.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 3584.f * GArenaScale, -2484.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-3584.f * GArenaScale, -2484.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 1788.f * GArenaScale, -2300.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-1788.f * GArenaScale, -2300.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 2048.f * GArenaScale, -1036.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-2048.f * GArenaScale, -1036.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(0.f, -1024.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(1024.f * GArenaScale, 0.f, 70.f), false},
+			{RocketSim::Vec(-1024.f * GArenaScale, 0.f, 70.f), false},
+			{RocketSim::Vec(0.f, 1024.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 2048.f * GArenaScale,  1036.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-2048.f * GArenaScale,  1036.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 1788.f * GArenaScale,  2300.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-1788.f * GArenaScale,  2300.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 3584.f * GArenaScale,  2484.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-3584.f * GArenaScale,  2484.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(0.f,  2816.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 940.f * GArenaScale,  3308.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-940.f * GArenaScale,  3308.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec( 1792.f * GArenaScale,  4184.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(-1792.f * GArenaScale,  4184.f * GArenaScale, 70.f), false},
+			{RocketSim::Vec(0.f,  4240.f * GArenaScale, 70.f), false},
 		};
 		Arena = RocketSim::Arena::Create(RocketSim::GameMode::SOCCAR, Config, TickRate);
 	}
@@ -477,14 +480,15 @@ int32 BFRS::CreateArena(float TickRate, FString* OutError)
 	// ohnehin immer laeuft).
 	const bool bBallMassChanged = !FMath::IsNearlyEqual(GBallMassScale, 1.0f, 0.001f);
 	const bool bGravityChanged = !FMath::IsNearlyEqual(GGravityScale, 1.0f, 0.001f);
-	// P11-6: goalBaseThresholdY MUSS immer mitgesetzt werden (neue Torlinie
-	// 5888 + 4,25 = 5892,25), sonst greift der RL-Default 5124,25. Daher
-	// immer ein SetMutatorConfig-Aufruf; ballMass/gravity nur bei Skala != 1.
+	// P13: goalBaseThresholdY MUSS immer mitgesetzt werden (Torlinie
+	// 5120 + 4,25 = 5124,25); setzt den Wert explizit statt auf den
+	// RL-Default zu vertrauen. Daher immer ein SetMutatorConfig-Aufruf;
+	// ballMass/gravity nur bei Skala != 1.
 	{
 		RocketSim::MutatorConfig Mut = Arena->GetMutatorConfig();
 		if (bBallMassChanged) Mut.ballMass = RocketSim::RLConst::BALL_MASS_BT * GBallMassScale;
 		if (bGravityChanged) Mut.gravity = RocketSim::Vec(0.f, 0.f, RocketSim::RLConst::GRAVITY_Z * GGravityScale);
-		Mut.goalBaseThresholdY = 5888.f + 4.25f; // BFConfig::GoalBaseThresholdY (5888 = 5120 * 1,15)
+		Mut.goalBaseThresholdY = 5120.f * GArenaScale + 4.25f; // BFConfig::GoalBaseThresholdY (5124,25)
 		Mut.ballHitExtraForceScale = GBallHitScale; // P11-7: immer (Standard 1.0 = RL-Wert)
 		Arena->SetMutatorConfig(Mut);
 	}

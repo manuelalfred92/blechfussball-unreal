@@ -1,8 +1,10 @@
 # Baut RocketSim als statische Bibliothek und kopiert Header + Lib +
 # Lizenz nach Source\ThirdParty\RocketSim. Quelle muss der Commit
 # c2baacb8f4b441dd8505e63c2aeb5a1679b60b02 sein (MIT, ZealanL) und die
-# lokalen Patches enthalten (P11-6 Arena 1,15x, P12e Compound-Hitbox,
-# P12l BoostPad nicht bei vollem Boost; Source\ThirdParty\RocketSim\patches).
+# lokalen Patches enthalten (P12e Compound-Hitbox, P12l BoostPad nicht bei
+# vollem Boost; Source\ThirdParty\RocketSim\patches). Arena im Originalmass
+# (P13: Arena_EXTENT_X/Y 4096/5120, ARENA_HEIGHT 2048 - der fruehere
+# P11-6/P11-7-Patch mit 1,15x ist zurueckgenommen).
 # Benoetigt: CMake + Visual Studio 2022 (x64, C++20, Release, /MD).
 # Die RocketSim-.cpp-Dateien werden NICHT kopiert - nur Header und die
 # vorkompilierte RocketSim.lib.
@@ -21,17 +23,18 @@ $Head = (git -C $RocketSimDir rev-parse HEAD).Trim()
 if ($Head -ne $ExpectedCommit) {
     Write-Host "ROCKETSIM BUILD FAIL: Erwarteter Commit $ExpectedCommit, gefunden $Head"; exit 1
 }
-# P11-6: Lokaler Patch (Arena 15 %, Seitenwaende 4710,4 statt 4096) muss im
-# Checkout stehen; sonst wuerde ein Neubau stillschweigend wieder die alte
-# 4096-Lib liefern (unsichtbare Wand).
+# P13: Arena muss im Originalmass im Checkout stehen (Seitenwand-Ebene
+# 4096, ARENA_EXTENT_Y 5120, Decke 2048). Der fruehere P11-6/P11-7-Patch
+# (1,15x) darf NICHT mehr drin sein, sonst wuerde ein Neubau wieder die
+# 4710,4-Lib liefern (unsichtbare Wand hinter der 4096-Sichtwand).
 $RlConst = Join-Path $RocketSimDir "src\RLConst.h"
 $RlText = if (Test-Path $RlConst) { Get-Content $RlConst -Raw } else { "" }
-if ($RlText -notmatch "ARENA_EXTENT_X\s*=\s*4096\.f\s*\*\s*1\.15f") {
-    Write-Host "ROCKETSIM BUILD FAIL: P11-6-Patch fehlt in src\RLConst.h (ARENA_EXTENT_X = 4096.f * 1.15f). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P11-6_RLConst_arenascale.patch`""
+if ($RlText -match "ARENA_EXTENT_X\s*=\s*4096\.f\s*\*\s*1\.15f" -or $RlText -match "ARENA_HEIGHT\s*=\s*2048\.f\s*\*\s*1\.15f" -or $RlText -match "ARENA_EXTENT_Y\s*=\s*5120\.f\s*\*\s*1\.15f") {
+    Write-Host "ROCKETSIM BUILD FAIL: Alter P11-6/P11-7-Patch (1,15x) steht noch in src\RLConst.h. Originalmass wiederherstellen: ARENA_EXTENT_X = 4096, ARENA_EXTENT_Y = 5120, ARENA_HEIGHT = 2048."
     exit 1
 }
-if ($RlText -notmatch "ARENA_HEIGHT\s*=\s*2048\.f\s*\*\s*1\.15f") {
-    Write-Host "ROCKETSIM BUILD FAIL: P11-7-Patch fehlt in src\RLConst.h (ARENA_HEIGHT = 2048.f * 1.15f). Patch anwenden: git -C `"$RocketSimDir`" apply `"$PSScriptRoot\..\Source\ThirdParty\RocketSim\patches\P11-6_RLConst_arenascale.patch`""
+if ($RlText -notmatch "ARENA_EXTENT_X\s*=\s*4096\s*," -or $RlText -notmatch "ARENA_EXTENT_Y\s*=\s*5120\s*," -or $RlText -notmatch "ARENA_HEIGHT\s*=\s*2048\s*,") {
+    Write-Host "ROCKETSIM BUILD FAIL: Originalmass fehlt in src\RLConst.h (erwartet ARENA_EXTENT_X = 4096, ARENA_EXTENT_Y = 5120, ARENA_HEIGHT = 2048)."
     exit 1
 }
 # P12e: Lokaler Patch (mehrteilige Compound-Hitbox im CarConfig) muss im

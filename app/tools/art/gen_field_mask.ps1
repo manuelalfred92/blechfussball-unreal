@@ -3,10 +3,11 @@
 #   A = Deckung. T_FieldLed.png (RGBA, sRGB): RGB = LED-Farbe, A = 255 auf den Linien, sonst 0
 #   (eingelassene LED-Streifen in Teamfarben). T_FieldStripe.png (Graustufen):
 #   helle Mähstreifen (1.0) = Aufhellung.
-# Rechteck = Feld + 256 uu Saum: X -6144..6144, Y -4966.4..4966.4; 3 uu/px
-# (4096 x 3311). Ausserhalb des Feldes transparent (Saum). Quelle der Masse:
-# BFConfig (FieldHalfLength 5888, FieldHalfWidth 4710.4, GoalHalfWidth 1026.66825,
-# Inset 160) und BFArena.cpp (Linienbreite 60, Torraum 1000, Ring 1230/1170, Punkt 90).
+# Rechteck = Feld + 256 uu Saum: X -5376..5376, Y -4352..4352; 3 uu/px
+# (3584 x 2901). Ausserhalb des Feldes transparent (Saum). Quelle der Masse:
+# BFConfig (P13 Originalmass: FieldHalfLength 5120, FieldHalfWidth 4096,
+# GoalHalfWidth 892.755, Inset 160) und BFArena.cpp (Linienbreite 60,
+# Torraum 1000, Ring 1230/1170, Punkt 90).
 # Keine Fremddaten - eigene erzeugte Textur.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -14,9 +15,9 @@ Add-Type -AssemblyName System.Drawing
 $outDir = Join-Path $PSScriptRoot 'out\g3'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-$W = 4096; $H = 3311
-$HalfX = 6144.0; $HalfY = 4966.4; $PPU = 3.0
-$FHL = 5888.0; $FHW = 4710.4; $GHW = 1026.66825; $Inset = 160.0
+$W = 3584; $H = 2901
+$HalfX = 5376.0; $HalfY = 4352.0; $PPU = 3.0
+$FHL = 5120.0; $FHW = 4096.0; $GHW = 892.755; $Inset = 160.0
 
 function RX([double]$x) { return [int][math]::Round(($x + $HalfX) / $PPU) }
 function RY([double]$y) { return [int][math]::Round(($y + $HalfY) / $PPU) }
@@ -45,7 +46,7 @@ $gm = [System.Drawing.Graphics]::FromImage($mask)
 $gm.Clear([System.Drawing.Color]::FromArgb(0, 0, 0, 0))
 $gm.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 
-# 1) Torraum-Fuellung (Teamfarbe): X 4888..5888 (Seite), Y +-1326.66825
+# 1) Torraum-Fuellung (Teamfarbe): X 4120..5120 (Seite), Y +-1192.755
 $zoneY = $GHW + 300.0
 FillRect $gm $blue (-$FHL) (-($FHL - 1000.0)) (-$zoneY) $zoneY
 FillRect $gm $orange ($FHL - 1000.0) $FHL (-$zoneY) $zoneY
@@ -63,31 +64,31 @@ $gl = [System.Drawing.Graphics]::FromImage($led)
 $gl.Clear([System.Drawing.Color]::FromArgb(0, 0, 0, 0))
 $gl.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 
-$lineInsetY = $FHW - $Inset   # 4550.4
+$lineInsetY = $FHW - $Inset   # 3936.0
 # Mittellinie (60 breit)
 FillRect $gl $ledBlue (-30) 0 (-$FHW) $FHW
 FillRect $gl $ledOrange 0 30 (-$FHW) $FHW
-# Rand-Stirnlinien (X = +-(FieldHalfLength - Inset) = +-5728, Y = +-(FieldHalfWidth - Inset))
+# Rand-Stirnlinien (X = +-(FieldHalfLength - Inset) = +-4960, Y = +-(FieldHalfWidth - Inset))
 FillRect $gl $ledBlue (-($FHL - $Inset) - 30) (-($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
 FillRect $gl $ledOrange (($FHL - $Inset) - 30) (($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
-# Torraum-Querlinien (X = +-(FieldHalfLength - 1000) = +-4888)
+# Torraum-Querlinien (X = +-(FieldHalfLength - 1000) = +-4120)
 $xq = $FHL - 1000.0
 FillRect $gl $ledBlue (-$xq - 30) (-$xq + 30) (-$zoneY) $zoneY
 FillRect $gl $ledOrange ($xq - 30) ($xq + 30) (-$zoneY) $zoneY
-# Torraum-Seitenlinien (X 4888..5888, Y = +-(GoalHalfWidth + 300))
+# Torraum-Seitenlinien (X 4120..5120, Y = +-(GoalHalfWidth + 300))
 foreach ($s in @(-1.0, 1.0)) {
     $brush = if ($s -lt 0) { $ledBlue } else { $ledOrange }
     $xa = $s * ($FHL - 1000.0); $xb = $s * $FHL
     FillRect $gl $brush $xa $xb ($zoneY - 30) ($zoneY + 30)
     FillRect $gl $brush $xa $xb (-($zoneY + 30)) (-($zoneY - 30))
 }
-# Torlinie am Tormund (X = +-5888, Y +-(GoalHalfWidth - 10))
+# Torlinie am Tormund (X = +-5120, Y +-(GoalHalfWidth - 10))
 foreach ($s in @(-1.0, 1.0)) {
     $brush = if ($s -lt 0) { $ledBlue } else { $ledOrange }
     $x = $s * $FHL
     FillRect $gl $brush ($x - 30) ($x + 30) (-($GHW - 10)) ($GHW - 10)
 }
-# Team-Seitenlinien (Y = +-(FieldHalfWidth - Inset) +-30, X -5728..0 blau / 0..5728 orange)
+# Team-Seitenlinien (Y = +-(FieldHalfWidth - Inset) +-30, X -4960..0 blau / 0..4960 orange)
 foreach ($sy in @(-1.0, 1.0)) {
     $y = $sy * $lineInsetY
     FillRect $gl $ledBlue (-($FHL - $Inset)) 0 ($y - 30) ($y + 30)
@@ -109,12 +110,12 @@ $gl.FillPie($ledOrange, [single]($cx - 30), [single]($cy - 30), 60, 60, 270, 180
 $led.Save((Join-Path $outDir 'T_FieldLed.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 $ledBluePen.Dispose(); $ledOrangePen.Dispose(); $gl.Dispose(); $led.Dispose()
 
-# 5) Mähstreifen (helle Streifen i = 0,2,4,6,8; Breite 1177.6 = 1024*1.15; ab -5888)
+# 5) Mähstreifen (helle Streifen i = 0,2,4,6,8; Breite 1024; ab -5120)
 $stripe = New-Object System.Drawing.Bitmap($W, $H, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
 $gs = [System.Drawing.Graphics]::FromImage($stripe)
 $gs.Clear([System.Drawing.Color]::Black)
 $wbrush = MakeBrush 255 255 255 255
-$sw = 1024.0 * 1.15
+$sw = 1024.0
 for ($i = 0; $i -lt 10; $i++) {
     if (($i % 2) -eq 0) {
         $x0 = -$FHL + $i * $sw

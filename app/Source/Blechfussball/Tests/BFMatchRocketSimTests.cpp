@@ -114,9 +114,9 @@ bool FBFMatchRocketSimGoalOnce::RunTest(const FString& Parameters)
 	RocketGuard Guard;
 	FBFSim Sim;
 	InitSim(Sim);
-	// P11-6: Ballstart hinter dem 1v1-Kickoff-Auto (X = 4608*1,15 = 5299,2),
+	// P13: Ballstart hinter dem 1v1-Kickoff-Auto (X = 4608, Originalmass),
 	// sonst kollidiert der Ball mit dem geparkten Auto statt ins Tor zu laufen.
-	Sim.DebugSetBall(FVector(5500.f, 0.f, BFConfig::BallRadius), FVector(4000.f, 0.f, 0.f));
+	Sim.DebugSetBall(FVector(4783.f, 0.f, BFConfig::BallRadius), FVector(4000.f, 0.f, 0.f));
 	int32 GoalEvents = 0;
 	bool bSawGoal = false;
 	for (int32 i = 0; i < 120 && !bSawGoal; ++i)
@@ -265,8 +265,8 @@ bool FBFMatchRocketSimTrainingModes::RunTest(const FString& Parameters)
 			// Start() spawnt den Trainingsball: Modus 1 bodennah, Modus 2 in der Luft.
 			TestTrue(FString::Printf(TEXT("Modus %d: Trainingsball gesetzt"), Mode), Sim.Ball.Pos.X > 500.f);
 			if (Mode == 2) TestTrue(TEXT("Modus 2: Ball in der Luft"), Sim.Ball.Pos.Z > 300.f);
-			// P11-6: Start hinter dem 1v1-Kickoff-Auto (X = 5299,2), s. GoalOnce.
-			Sim.DebugSetBall(FVector(5500.f, 0.f, BFConfig::BallRadius), FVector(4000.f, 0.f, 0.f));
+			// P13: Start hinter dem 1v1-Kickoff-Auto (X = 4608), s. GoalOnce.
+			Sim.DebugSetBall(FVector(4783.f, 0.f, BFConfig::BallRadius), FVector(4000.f, 0.f, 0.f));
 			int32 Goals = 0;
 			for (int32 i = 0; i < 120 && Goals == 0; ++i)
 				Goals += CountEvents(StepSim(Sim, FBFInput()), TEXT("goal"));
@@ -768,14 +768,14 @@ bool FBFMatchRocketSimPadsAssignment::RunTest(const FString& Parameters)
 	FBFSim Sim;
 	InitSim(Sim);
 	TestTrue(TEXT("34 Pads"), Sim.Pads.Num() == 34);
-	// P11-6: Basiswerte mal 1.15 (BFConfig::BoostPadDefs).
-	const float Big[][2] = {{-4710.4f,-3532.8f},{-4710.4f,3532.8f},{0.f,-4121.6f},{0.f,4121.6f},{4710.4f,-3532.8f},{4710.4f,3532.8f}};
+	// P13: Basiswerte (ArenaHorizontalScale 1,0; BFConfig::BoostPadDefs).
+	const float Big[][2] = {{-4096.f,-3072.f},{-4096.f,3072.f},{0.f,-3584.f},{0.f,3584.f},{4096.f,-3072.f},{4096.f,3072.f}};
 	const float Small[][2] = {
-		{-4876.f,0.f},{-4811.6f,-2060.8f},{-4811.6f,2060.8f},{-3804.2f,-1081.f},{-3804.2f,1081.f},{-3238.4f,0.f},
-		{-2856.6f,-4121.6f},{-2856.6f,4121.6f},{-2645.f,-2056.2f},{-2645.f,2056.2f},{-1191.4f,-2355.2f},{-1191.4f,2355.2f},
-		{-1177.6f,0.f},{0.f,-1177.6f},{0.f,1177.6f},{1177.6f,0.f},{1191.4f,-2355.2f},{1191.4f,2355.2f},
-		{2645.f,-2056.2f},{2645.f,2056.2f},{2856.6f,-4121.6f},{2856.6f,4121.6f},{3238.4f,0.f},{3804.2f,-1081.f},{3804.2f,1081.f},
-		{4811.6f,-2060.8f},{4811.6f,2060.8f},{4876.f,0.f}
+		{-4240.f,0.f},{-4184.f,-1792.f},{-4184.f,1792.f},{-3308.f,-940.f},{-3308.f,940.f},{-2816.f,0.f},
+		{-2484.f,-3584.f},{-2484.f,3584.f},{-2300.f,-1788.f},{-2300.f,1788.f},{-1036.f,-2048.f},{-1036.f,2048.f},
+		{-1024.f,0.f},{0.f,-1024.f},{0.f,1024.f},{1024.f,0.f},{1036.f,-2048.f},{1036.f,2048.f},
+		{2300.f,-1788.f},{2300.f,1788.f},{2484.f,-3584.f},{2484.f,3584.f},{2816.f,0.f},{3308.f,-940.f},{3308.f,940.f},
+		{4184.f,-1792.f},{4184.f,1792.f},{4240.f,0.f}
 	};
 	bool bOk = true;
 	for (int32 i = 0; i < 6 && Sim.Pads.IsValidIndex(i); ++i)

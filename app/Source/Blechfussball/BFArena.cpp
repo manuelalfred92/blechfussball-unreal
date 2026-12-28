@@ -533,7 +533,7 @@ static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaG
 	const float Wi = GoalHalfWidth - 10.f;
 	const float Hi = GoalHeight - 10.f;
 	const float Ri = 130.f;
-	const float Dt = GoalDepth; // = Kollisions-Cap (6900)
+	const float Dt = GoalDepth; // = Kollisions-Cap (6000)
 	const float Rb = 100.f;
 	const float StartX = 40.f; // Rueckseite des Rahmens (XBack), kein Ueberlapp
 	const float ZSink = 3.f;
@@ -797,7 +797,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			}
 		}
 	}
-	// P9-Feedback 11: Rasenboden bis zur Torrueckwand (X = +-6900, P11-6) - die
+	// P9-Feedback 11: Rasenboden bis zur Torrueckwand (X = +-6000, P13) - die
 	// Hauptplatte endete bei +-5320, dahinter lag der Torraum ohne Sichtboden.
 	for (float Side : {-1.f, 1.f})
 	{
@@ -813,7 +813,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 
 	// --- Seitenwaende (Y): helle Paneele + abwechselnde Akzentstreifen + Goldkante ---
 	// P9-Feedback 10: Seitenwand nur bis zur Bogen-Tangenz X (FieldHalfLength -
-	// CornerRadius = 4563,2, P11-6), nicht mehr bis FieldHalfLength - sonst
+	// CornerRadius = 3968, P13), nicht mehr bis FieldHalfLength - sonst
 	// stecken die Panels hinter dem Bogen. 8 Panels a SideTangencyX*2/8.
 	const float SideTangencyX = FieldHalfLength - BFConfig::CornerRadius;
 	const float PanelW = SideTangencyX * 2.f / 8.f;
@@ -868,7 +868,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	{
 		FLinearColor TeamCol = Side > 0 ? OrangeCol : BlueCol;
 		// P9-Feedback 10/11: Stirnwand nur bis zur Bogen-Tangenz an der
-		// Stirnwand (CornerY = FieldHalfWidth - CornerRadius = 3385,6, P11-6), nicht
+		// Stirnwand (CornerY = FieldHalfWidth - CornerRadius = 2944, P13), nicht
 		// bis FieldHalfWidth. Feedback 11: hier stand faelschlich
 		// FieldHalfLength - CornerRadius, die Sicht-Stirnwand war damit zu lang.
 		float CornerY = FieldHalfWidth - BFConfig::CornerRadius;
@@ -1051,8 +1051,9 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		}
 	}
 	if (Sky) Sky->Tags.Add(TEXT("BFNightSkyLight"));
-	// Unter der Decke (Z=2044), sonst beleuchten sie nur das Dach.
-	// P11-6: Punktlichter mit der Arena horizontal skaliert (5175 / 4025).
+	// Unter der Decke (Z=2048), sonst beleuchten sie nur das Dach.
+	// P11-6: Punktlichter mit der Arena horizontal skaliert (P13: 4500 / 3500
+	// bei ArenaHorizontalScale 1,0).
 	for (auto& P : {FVector(-4500.f * ArenaHorizontalScale, -3500.f * ArenaHorizontalScale, 1700), FVector(4500.f * ArenaHorizontalScale, -3500.f * ArenaHorizontalScale, 1700), FVector(-4500.f * ArenaHorizontalScale, 3500.f * ArenaHorizontalScale, 1700), FVector(4500.f * ArenaHorizontalScale, 3500.f * ArenaHorizontalScale, 1700)})
 	{
 		APointLight* L = World->SpawnActor<APointLight>(APointLight::StaticClass(), FTransform(FRotator(0, 0, 0), P, FVector::OneVector));
@@ -1071,7 +1072,9 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	// Weiss, Bloom) zur Feldmitte geneigt, unterhalb der Dachtraeger-Ebene.
 	for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
 	{
-		const FVector LampPos(SX * 4700.f, SY * 3650.f, 2280.f);
+		// P13: Lampe mit der Arena zurueck auf Originalmass (Faktor 1/1,15;
+		// vorher 4700/3650/2280), unter der Decke 2048.
+		const FVector LampPos(SX * 4090.f, SY * 3175.f, 1983.f);
 		const FRotator Rot = (FVector(0.f, 0.f, 250.f) - LampPos).Rotation();
 		Box(World, LampPos, FVector(110, 560, 270), FLinearColor(0.30f, 0.33f, 0.38f), Rot.Yaw, Rot.Pitch, Rot.Roll, 0.5f, nullptr, EBFArenaSurface::Metal);
 		for (int32 Col = 0; Col < 3; ++Col) for (int32 Row = 0; Row < 2; ++Row)

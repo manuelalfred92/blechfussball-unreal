@@ -11,12 +11,9 @@ namespace RLConst {
 
 		GRAVITY_Z = -650.f,
 
-		// Blechfussball P11-6: Soccar-Arena horizontal 15 % groesser (vorher 4096/5120).
-		// ARENA_EXTENT_X ist die fest eingebaute Seitenwand-Ebene bei |RS.x| (BF.-Y);
-		// ARENA_EXTENT_Y wird nur noch von Heatseeker genutzt (Soccar-Endwaende aus dem Mesh).
-		ARENA_EXTENT_X = 4096.f * 1.15f,
-		ARENA_EXTENT_Y = 5120.f * 1.15f, // Does not include inner-goal
-		ARENA_HEIGHT = 2048.f * 1.15f, // Blechfussball P11-7: Arenadach 15 % hoeher (2355,2; vorher 2048)
+		ARENA_EXTENT_X = 4096,
+		ARENA_EXTENT_Y = 5120, // Does not include inner-goal
+		ARENA_HEIGHT = 2048,
 
 		ARENA_EXTENT_X_HOOPS = (8900 / 3.f),
 		ARENA_EXTENT_Y_HOOPS = 3581,
