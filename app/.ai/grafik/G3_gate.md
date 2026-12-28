@@ -4,6 +4,15 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 6 28.12.2026 - Nutzerfeedback: Pads ueber allen Feldlagen, Leuchten wie die Referenz (Gluehsaeulen)
+
+Nutzerfeedback: „die boost pads sollten über allen anderen lagen zu sehen sein ... [RL-Beispiele grosses/kleines Pad] Nicht nachmachen aber ich will das leuchten nachahmen".
+
+- **Pads ueber allen Feldlagen:** LED-Oberkante angehoben (gross: Gehaeuse 0..7, LED 6,1..7,7; klein: Gehaeuse 0..5,5, LED 4,9..6,3) - damit ueber den weissen Linien (top 5,5), der Torraum-Fuellung (4,8), dem Mittelkreis (top 6,0) und den Mahdstreifen (4,0); die weisse Seitenlinie schneidet den grossen Pad nicht mehr.
+- **Gluehen wie die Referenz (ohne Nachbau):** neues Material `/Game/Arena/Materials/M_BFPadGlow` (`tools\ue\import_g3_padglow.py`): TRANSLUCENT, UNLIT, TwoSided; Emissive = Color (1,0/0,32/0,02) x Intensity; Opacity = Opacity x saturate(1 - WorldZ/Height)^2 (blendet nach oben aus). Darueber transparente Zylinder-Saeulen vom Boden (`PadGlowColumn` in `BFArena.cpp`, Engine-Zylinder, NoCollision, CastShadow aus): gross = breite Mittelsaeule (R*0,95, Hoehe 250, Opacity 0,55) + 4 schmale Ecksaeulen (R*0,30, 130, 0,45); klein = Mittelsaeule (R*0,80, 170, 0,50) + 2 Seitensaeulen (R*0,28, 85, 0,45). `FBFPadVisual` um `GlowActors`/`GlowMat` erweitert; `SetPadVisible` blendet die Saeulen mit aus, `PulsePads` laesst die Hauptsaeule atmen (Intensity 1,5 x 0,85..1,15).
+- **Nur Optik:** PadSmallRadius/PadBigRadius der Simulation unveraendert.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (2 Laeufe, FPS 139,69/139,07), Bilder `G3_after_kickoff.png`, `G3_after_drive.png` neu. Checks siehe unten.
+
 ## Nachtrag 5 28.12.2026 - Nutzerfeedback: Torrahmen in Teamfarbe, blauer Torraum sichtbar, LED-Boost-Pads
 
 Nutzerfeedback: „der torrahmen darf auch gefärbt werden, der strafraum auf der blauen seite ist nicht blau gefärbt, die Boost pads sollen 20% kleiner sein und alle orange leuchten aber als wären orange leds eingelassen, auch sollten sie optisch flacher sein".
@@ -85,6 +94,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - **Nachtrag 3 (Glas-Torraum, Rueckwand unten gerundet, Torlinie, Z-Fight-Fix) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 4 (Kollisions-Tunnel, getoente Glasrueckwand, Team-Markierungen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Legacy-Messwerte unveraendert, RocketSim-Messwerte siehe Nachtrag 4), `Arena.Dimensions/Normals/Seams/Determinism` gruen; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 - **Nachtrag 5 (Team-Rahmen, blauer Torraum sichtbar, LED-Pads) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
+- **Nachtrag 6 (Pads ueber Feldlagen, Gluehsaeulen) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78** (31 Messwerte unveraendert); `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 

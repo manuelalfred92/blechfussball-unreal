@@ -15,6 +15,9 @@ struct FBFPadVisual
 	FLinearColor RingColor = FLinearColor::White;
 	float Phase = 0.f;
 	bool Big = false;
+	// G3: Gluehsaeulen ueber dem Pad (nur Optik) + Material der Hauptsaeule
+	TArray<class AActor*> GlowActors;
+	UMaterialInstanceDynamic* GlowMat = nullptr;
 };
 
 namespace BFArena

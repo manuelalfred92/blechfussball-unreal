@@ -88,6 +88,21 @@ static UTextureCube* GetSkyCubemap()
 	return Cube.IsValid() ? Cube.Get() : nullptr;
 }
 
+// G3: Glueh-Material der Boost-Pad-Lichtsaeulen (transluzent, unlit, blendet
+// nach oben aus; Material /Game/Arena/Materials/M_BFPadGlow).
+static UMaterialInterface* GetPadGlowParentMaterial()
+{
+	static TStrongObjectPtr<UMaterialInterface> Parent;
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_BFPadGlow")))
+			Parent.Reset(Loaded);
+	}
+	return Parent.IsValid() ? Parent.Get() : nullptr;
+}
+
 struct FBFArenaSurfaceTextures
 {
 	TStrongObjectPtr<UTexture> Base;
@@ -260,6 +275,29 @@ static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float H
 	const FVector2D Tiling = TilingForCylinder(Radius, Height, Surface);
 	if (OutMat) *OutMat = Paint(World, Col, Rough, Surface, Tiling);
 	M->SetMaterial(0, OutMat && *OutMat ? *OutMat : Paint(World, Col, Rough, Surface, Tiling));
+	return A;
+}
+
+// G3: Lichtsaeule ueber einem Boost-Pad (nur Optik, NoCollision, kein Schatten):
+// Engine-Zylinder mit Glueh-Material (M_BFPadGlow blendet mit der Welt-Z nach
+// oben aus); steht auf dem Boden, Radius/Height in uu.
+static AActor* PadGlowColumn(UWorld* World, const FVector& BasePos, float Radius, float Height, UMaterialInterface* GlowMat)
+{
+	if (!World || !GlowMat) return nullptr;
+	static int32 Seq = 0;
+	FActorSpawnParameters SP;
+	SP.Name = *FString::Printf(TEXT("BFPadGlow%03d"), ++Seq);
+	AStaticMeshActor* A = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform(FRotator(0.f, 0.f, 0.f), BasePos + FVector(0.f, 0.f, Height * 0.5f), FVector::OneVector), SP);
+	if (!A) return nullptr;
+	UStaticMeshComponent* M = A->GetStaticMeshComponent();
+	if (UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder")))
+		M->SetStaticMesh(Cyl);
+	M->SetRelativeScale3D(FVector(Radius / 50.f, Radius / 50.f, Height / 100.f));
+	M->SetMobility(EComponentMobility::Movable);
+	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	M->SetGenerateOverlapEvents(false);
+	M->CastShadow = false;
+	M->SetMaterial(0, GlowMat);
 	return A;
 }
 
@@ -1051,11 +1089,35 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			Geom.FloorWallRamps.TriangleCount(), Geom.WallCeilingRamps.TriangleCount(), BFArenaGeometry::FloorWallRampRadius);
 	}
 	// --- Boost-Pads (Positionen identisch zur Simulation) ---
-	// G3 (Nutzerfeedback): alle Pads 20 % kleiner, optisch flach und orange wie
-	// eingelassene LEDs - dunkles flaches Gehaeuse + schmaler leuchtender
-	// LED-Ring + kleine LED-Mitte, beide fast buendig in der Gehaeuseoberseite.
-	// Nur Optik: die Pad-Radien der Simulation (PadSmallRadius/PadBigRadius)
-	// bleiben unveraendert.
+	// G3 (Nutzerfeedback): Pads 20 % kleiner, flach, orange wie eingelassene LEDs
+	// und ueber allen anderen Feldlagen: LED-Oberkante 7,7 (gross) / 6,3 (klein)
+	// liegt ueber den weissen Linien (top 5,5) und dem Mittelkreis (top 6,0).
+	// Leuchten wie die Referenz: zusaetzlich transparente orange Gluehsaeulen
+	// (M_BFPadGlow, nach oben ausblendend): gross = breite Mittelsaeule + 4
+	// schmale Ecksaeulen, klein = Mittelsaeule + 2 Seitensaeulen.
+	// Nur Optik: PadSmallRadius/PadBigRadius der Simulation bleiben unveraendert.
+	UMaterialInterface* GlowParent = GetPadGlowParentMaterial();
+	auto MakeGlowMid = [World, GlowParent](float Height, float Opacity) -> UMaterialInstanceDynamic*
+	{
+		if (!GlowParent) return nullptr;
+		UMaterialInstanceDynamic* GM = UMaterialInstanceDynamic::Create(GlowParent, World);
+		if (GM)
+		{
+			GM->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.0f, 0.32f, 0.02f));
+			GM->SetScalarParameterValue(TEXT("Intensity"), 1.5f);
+			GM->SetScalarParameterValue(TEXT("Height"), Height);
+			GM->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		}
+		return GM;
+	};
+	auto AddPadGlow = [&](FBFPadVisual& V, const FVector& Pos, float Radius, float Height, float Opacity)
+	{
+		if (UMaterialInstanceDynamic* GM = MakeGlowMid(Height, Opacity))
+		{
+			if (AActor* G = PadGlowColumn(World, Pos, Radius, Height, GM)) V.GlowActors.Add(G);
+			if (!V.GlowMat) V.GlowMat = GM; // Hauptsaeule pulsiert in PulsePads mit
+		}
+	};
 	for (int32 i = 0; i < BoostPadCount; ++i)
 	{
 		const FVector P(BoostPadDefs[i].X, BoostPadDefs[i].Y, 0.f);
@@ -1070,9 +1132,12 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			V.BaseColor = OrangeCore;
 			V.RingColor = OrangeLed;
 			const float R = PadBigVisualRadius * 0.8f; // 20 % kleiner (88 statt 110)
-			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.5f), R * 1.48f, 5.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
-			V.RingActor = Cylinder(World, P + FVector(0, 0, 4.7f), R * 1.27f, 1.4f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
-			V.Actor = Cylinder(World, P + FVector(0, 0, 4.7f), R * 0.32f, 1.4f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 3.5f), R * 1.48f, 7.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 6.9f), R * 1.27f, 1.6f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 6.9f), R * 0.32f, 1.6f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			AddPadGlow(V, P, R * 0.95f, 250.f, 0.55f);
+			for (float SX : {-1.f, 1.f}) for (float SY : {-1.f, 1.f})
+				AddPadGlow(V, P + FVector(SX * R * 0.98f, SY * R * 0.98f, 0.f), R * 0.30f, 130.f, 0.45f);
 			OutPadVisuals.Add(V);
 		}
 		else
@@ -1081,9 +1146,12 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			V.BaseColor = OrangeCore;
 			V.RingColor = OrangeLed;
 			const float R = PadSmallVisualRadius * 0.8f; // 20 % kleiner (49,6 statt 62)
-			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.f), R * 1.55f, 4.f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
-			V.RingActor = Cylinder(World, P + FVector(0, 0, 3.8f), R * 1.28f, 1.2f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
-			V.Actor = Cylinder(World, P + FVector(0, 0, 3.8f), R * 0.34f, 1.2f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			V.HousingActor = Cylinder(World, P + FVector(0, 0, 2.75f), R * 1.55f, 5.5f, MetalDark, 0.f, 0.6f, &V.HousingMat, EBFArenaSurface::Metal);
+			V.RingActor = Cylinder(World, P + FVector(0, 0, 5.6f), R * 1.28f, 1.4f, V.RingColor, 0.f, 0.3f, &V.RingMat, EBFArenaSurface::Glow);
+			V.Actor = Cylinder(World, P + FVector(0, 0, 5.6f), R * 0.34f, 1.4f, V.BaseColor, 0.f, 0.3f, &V.PadMat, EBFArenaSurface::Glow);
+			AddPadGlow(V, P, R * 0.80f, 170.f, 0.50f);
+			for (float SX : {-1.f, 1.f})
+				AddPadGlow(V, P + FVector(SX * R * 1.32f, 0.f, 0.f), R * 0.28f, 85.f, 0.45f);
 			OutPadVisuals.Add(V);
 		}
 	}
@@ -1094,6 +1162,7 @@ void BFArena::SetPadVisible(const FBFPadVisual& Pad, bool Visible)
 	if (Pad.Actor) Pad.Actor->SetActorHiddenInGame(!Visible);
 	if (Pad.RingActor) Pad.RingActor->SetActorHiddenInGame(!Visible);
 	if (Pad.HousingActor) Pad.HousingActor->SetActorHiddenInGame(!Visible);
+	for (AActor* Glow : Pad.GlowActors) if (Glow) Glow->SetActorHiddenInGame(!Visible);
 }
 
 void BFArena::PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds)
@@ -1104,5 +1173,7 @@ void BFArena::PulsePads(const TArray<FBFPadVisual>& Pads, float TimeSeconds)
 		float Pulse = 0.9f + 0.1f * FMath::Sin(TimeSeconds * 2.5f + P.Phase);
 		if (P.PadMat) P.PadMat->SetVectorParameterValue(TEXT("Color"), P.BaseColor * (0.85f + 0.3f * Pulse));
 		if (P.RingMat) P.RingMat->SetVectorParameterValue(TEXT("Color"), P.RingColor * (0.9f + 0.2f * FMath::Sin(TimeSeconds * 3.0f + P.Phase)));
+		// G3: Gluehsaeulen atmen mit (Intensitaet ca. 1,2..1,8)
+		if (P.GlowMat) P.GlowMat->SetScalarParameterValue(TEXT("Intensity"), 1.5f * (0.85f + 0.3f * Pulse));
 	}
 }
