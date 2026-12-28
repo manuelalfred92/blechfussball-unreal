@@ -86,6 +86,9 @@ if ($hostNow -match "Reject.*Reason=ProtocolVersion") {
 }
 if ($rejectTxt -match "AutoTest Ende: Rejected=1") { Write-Host "OK: Altversions-Client meldet Rejected=1." }
 else { Write-Host "FAIL: Altversions-Client meldet keine Ablehnung (Log: $rejectLog)."; $ok = $false }
+# P9 (P7b-Review Fund 6): Client muss den Ablehnungsgrund "Protokollversion" nennen.
+if ($rejectTxt -match "JoinRejected:.*Protokollversion") { Write-Host "OK: Altversions-Client meldet Grund 'Protokollversion'." }
+else { Write-Host "FAIL: Altversions-Client-Log enthaelt keine Protokollversion-Meldung (Log: $rejectLog)."; $ok = $false }
 # P7a-1: Nach Ablehnung muss die Host-Lobby wieder auf 1 fallen (letzte HostTest-Zeile).
 $hostLobbies2 = @([regex]::Matches($hostNow, "HostTest:.*Lobby=(\d+)") | ForEach-Object { [int]$_.Groups[1].Value })
 if ($hostLobbies2.Count -gt 0 -and $hostLobbies2[-1] -le 1) { Write-Host "OK: Host-Lobby nach Ablehnung wieder <= 1." }
@@ -127,6 +130,9 @@ if ($nmTxt -match "NetMatch Ende:.*Online=1") { Write-Host "OK: NetMatch-Client 
 else { Write-Host "FAIL: NetMatch-Client meldet kein Match-Ende (Log: $nmLog)."; $ok = $false }
 if ($nmTxt -match "SimRotChanged=1") { Write-Host "OK: Client sieht geaenderte replizierte SimRot." }
 else { Write-Host "FAIL: Client meldet keine SimRot-Aenderung (Log: $nmLog)."; $ok = $false }
+# P9 (P7b-Review Fund 6): 3D-Nachweis - |Fwd.Z| der replizierten SimRot muss > 0,2 werden.
+if ($nmTxt -match "FwdZ3D=1") { Write-Host "OK: NetMatch-Client-SimRot neigt sich in 3D (|Fwd.Z| > 0,2)." }
+else { Write-Host "FAIL: NetMatch-Client meldet keinen 3D-Nachweis (Log: $nmLog)."; $ok = $false }
 
 # --- Phase 4 (P7a-4): Host mit -physics=rocketsim, Client sieht repliziertes bUseRocketSim ---
 Stop-Tree $hostProc
@@ -157,6 +163,8 @@ if ($rsClientTxt -match "NetMatch Ende:.*Rocketsim=1") { Write-Host "OK: Client 
 else { Write-Host "FAIL: Client meldet kein Rocketsim=1 (Log: $rsClientLog)."; $ok = $false }
 if ($rsClientTxt -match "SimRotChanged=1") { Write-Host "OK: RocketSim-Client sieht geaenderte SimRot." }
 else { Write-Host "FAIL: RocketSim-Client meldet keine SimRot-Aenderung."; $ok = $false }
+if ($rsClientTxt -match "FwdZ3D=1") { Write-Host "OK: RocketSim-Client-SimRot neigt sich in 3D (|Fwd.Z| > 0,2)." }
+else { Write-Host "FAIL: RocketSim-Client meldet keinen 3D-Nachweis (Log: $rsClientLog)."; $ok = $false }
 Stop-Tree $rsHostProc
 
 # --- Auswertung ---

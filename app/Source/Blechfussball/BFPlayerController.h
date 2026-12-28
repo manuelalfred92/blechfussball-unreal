@@ -64,6 +64,8 @@ public:
 	bool bNetMatchRotSeen = false;
 	FQuat NetMatchFirstRot = FQuat::Identity;
 	bool bNetMatchRotLogged = false;
+	// P9 (P7b-Review Fund 6): 3D-Nachweis - groesstes |Fwd.Z| der replizierten SimRot.
+	float NetMatchFwdZMax = 0.f;
 	int32 AutoHostPort = 7777;
 	FString AutoHostPassword;
 	FString AutoJoinAddress = TEXT("127.0.0.1");

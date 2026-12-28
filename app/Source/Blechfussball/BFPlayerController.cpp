@@ -439,6 +439,10 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 				// SimRot-Replikation beobachten: erste Probe merken, Aenderung melden.
 				if (ABFCarActor* Car = LocalCar())
 				{
+					// P9 (P7b-Review Fund 6): 3D-Nachweis - Neigung aus SimRot
+					// (Vorwaertsachse X), nicht nur Quat-Aenderung.
+					NetMatchFwdZMax = FMath::Max(NetMatchFwdZMax,
+						FMath::Abs(Car->SimRot.RotateVector(FVector(1.f, 0.f, 0.f)).Z));
 					if (!bNetMatchRotSeen) { bNetMatchRotSeen = true; NetMatchFirstRot = Car->SimRot; }
 					else if (!bNetMatchRotLogged)
 					{
@@ -455,8 +459,9 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 				NetMatchTimer -= DeltaSeconds;
 				if (NetMatchTimer < 0.f)
 				{
-					UE_LOG(LogTemp, Log, TEXT("NetMatch Ende: Online=1 Lobby=%d State=%d Rocketsim=%d SimRotChanged=%d"),
-						NMGS->LobbyPlayers.Num(), NMGS->MatchState, NMGS->bUseRocketSim ? 1 : 0, bNetMatchRotLogged ? 1 : 0);
+					UE_LOG(LogTemp, Log, TEXT("NetMatch Ende: Online=1 Lobby=%d State=%d Rocketsim=%d SimRotChanged=%d FwdZMax=%.3f FwdZ3D=%d"),
+						NMGS->LobbyPlayers.Num(), NMGS->MatchState, NMGS->bUseRocketSim ? 1 : 0, bNetMatchRotLogged ? 1 : 0,
+						NetMatchFwdZMax, NetMatchFwdZMax > 0.2f ? 1 : 0);
 					FPlatformMisc::RequestExit(false);
 				}
 				// Kein return: unten muss SendInput() den distinctive Input absetzen.
@@ -1119,6 +1124,8 @@ void ABFPlayerController::Client_ShowMessage_Implementation(const FString& Text)
 
 void ABFPlayerController::Client_JoinRejected_Implementation(const FString& Reason)
 {
+	// P9 (P7b-Review Fund 6): Grund ins Client-Log (nettest.ps1 prueft auf "Protokollversion").
+	UE_LOG(LogTemp, Log, TEXT("JoinRejected: %s"), *Reason);
 	G_BFJoinRejected = true;
 	if (bAutoJoin) bAutoJoinFinished = true; // AutoJoin-Test: nach Hold beenden statt Menu-Loop
 	if (MenuWidget) MenuWidget->SetStatus(Reason.IsEmpty() ? TEXT("Beitritt abgelehnt!") : Reason);
