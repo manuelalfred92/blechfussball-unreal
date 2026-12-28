@@ -263,6 +263,25 @@ static AActor* Cylinder(UWorld* World, const FVector& Loc, float Radius, float H
 	return A;
 }
 
+// G3: fuegt ein Dreieck/ein Viereck mit algebraischer Normale in Richtung
+// DesiredNormal hinzu (Windung wird bei Bedarf gedreht; die Render-Windung
+// tauschen die Tor-/Rampen-Erzeuger wie bei BFArenaGeometry).
+static void AddOrientedTri(BFArenaGeometry::FBFMesh& M, const FVector& A, const FVector& B, const FVector& C, const FVector& DesiredNormal)
+{
+	FVector Bb = B, Cc = C;
+	if ((B - A).Cross(C - A).Dot(DesiredNormal) < 0.f) { Bb = C; Cc = B; }
+	const int32 I0 = M.Vertices.Add(A);
+	const int32 I1 = M.Vertices.Add(Bb);
+	const int32 I2 = M.Vertices.Add(Cc);
+	M.Indices.Add(I0); M.Indices.Add(I1); M.Indices.Add(I2);
+}
+
+static void AddOrientedQuad(BFArenaGeometry::FBFMesh& M, const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& DesiredNormal)
+{
+	AddOrientedTri(M, A, B, C, DesiredNormal);
+	AddOrientedTri(M, A, C, D, DesiredNormal);
+}
+
 // G3: abgerundeter Torrahmen (Nutzerfeedback: statt Balken und flackerndem
 // Netz): flaches Band entlang eines Rechtecks mit vier gerundeten Ecken in der
 // Torlinien-Ebene (Y,Z), Tiefe X von XFront (Feldseite) bis XBack. Goal-Lokal:
@@ -318,14 +337,7 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, floa
 	auto V3 = [](const FVector2D& P, float X) { return FVector(X, (float)P.X, (float)P.Y); };
 	auto AddQuad = [&Out](const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& Normal)
 	{
-		FVector Bb = B, Dd = D;
-		if ((B - A).Cross(C - A).Dot(Normal) < 0.f) { Bb = D; Dd = B; }
-		const int32 I0 = Out.Vertices.Add(A);
-		const int32 I1 = Out.Vertices.Add(Bb);
-		const int32 I2 = Out.Vertices.Add(C);
-		const int32 I3 = Out.Vertices.Add(Dd);
-		Out.Indices.Add(I0); Out.Indices.Add(I1); Out.Indices.Add(I2);
-		Out.Indices.Add(I0); Out.Indices.Add(I2); Out.Indices.Add(I3);
+		AddOrientedQuad(Out, A, B, C, D, Normal);
 	};
 	for (const FSeg& S : Segs)
 	{
@@ -341,41 +353,141 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, floa
 	}
 }
 
-// Erzeugt den Torrahmen-Actor fuer ein Tor (Side +1 = +X-Tor, -1 = -X-Tor,
-// um 180 Grad gedreht). NoCollision, CastShadow aus (nur Optik).
-static void CreateGoalFrameActor(UWorld* World, float Side, const BFArenaGeometry::FBFMesh& Frame, FLinearColor Col, float Rough)
+// G3: Torraum innen (Teamfarbe) als abgerundeter Tunnel statt eckiger Kasten:
+// Querschnitt = abgerundetes Rechteck wie die Innenkante des Rahmens (Wi/Hi wie
+// BuildGoalFrameMesh, Eckenradius Ri, 8 Segmente = deckungsgleich mit dem
+// Rahmen); entlang X (ins Tor) gezogen, hinten laeuft der Querschnitt ueber
+// Rb = 100 in die Rueckwand ein (hinten ebenfalls gerundet, Cap bei X = Dt).
+// Nur Innenflaeche (Normalen zum Tunnelinneren); die untere Kante fehlt (Boden
+// bleibt Rasen), die alten Kasten-Boxen bleiben als Aussenhaut.
+static void BuildGoalInteriorMesh(BFArenaGeometry::FBFMesh& Out)
 {
-	if (!World || Frame.IsEmpty()) return;
-	TArray<FVector> Normals;
-	Normals.SetNumZeroed(Frame.Vertices.Num());
-	for (int32 i = 0; i + 2 < Frame.Indices.Num(); i += 3)
+	const float Wi = GoalHalfWidth - 10.f;
+	const float Hi = GoalHeight - 10.f;
+	const float Ri = 130.f;
+	const float Dt = GoalDepth - 2.f;
+	const float Rb = 100.f;
+	const float StartX = 40.f; // = Rueckseite des Rahmens (XBack), kein Ueberlapp mit dessen Innenflaeche
+	const int32 ArcN = 8;
+	const int32 BackN = 6;
+
+	auto MakeSection = [Wi, Hi, Ri, ArcN](float Off, TArray<FVector2D>& Pts)
 	{
-		const FVector& A = Frame.Vertices[Frame.Indices[i]];
-		const FVector& B = Frame.Vertices[Frame.Indices[i + 1]];
-		const FVector& C = Frame.Vertices[Frame.Indices[i + 2]];
+		Pts.Reset();
+		const float W = Wi - Off;
+		const float H = Hi - Off;
+		const float R = FMath::Max(1.f, Ri - Off);
+		// rechts unten: Bogen -90..0 Grad um (W-R, R), beginnt am Boden
+		for (int32 i = 0; i <= ArcN; ++i)
+		{
+			const float a = -UE_HALF_PI + UE_HALF_PI * (float)i / (float)ArcN;
+			Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), R + R * FMath::Sin(a)));
+		}
+		// rechte Seite hoch
+		Pts.Add(FVector2D(W, H - R));
+		// rechts oben: 0..90 Grad um (W-R, H-R)
+		for (int32 i = 1; i <= ArcN; ++i)
+		{
+			const float a = UE_HALF_PI * (float)i / (float)ArcN;
+			Pts.Add(FVector2D((W - R) + R * FMath::Cos(a), (H - R) + R * FMath::Sin(a)));
+		}
+		// oben links: 90..180 Grad um (-(W-R), H-R)
+		for (int32 i = 1; i <= ArcN; ++i)
+		{
+			const float a = UE_HALF_PI + UE_HALF_PI * (float)i / (float)ArcN;
+			Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), (H - R) + R * FMath::Sin(a)));
+		}
+		// linke Seite runter
+		Pts.Add(FVector2D(-W, R));
+		// links unten: 180..270 Grad um (-(W-R), R), endet am Boden
+		for (int32 i = 1; i <= ArcN; ++i)
+		{
+			const float a = UE_PI + UE_HALF_PI * (float)i / (float)ArcN;
+			Pts.Add(FVector2D(-(W - R) + R * FMath::Cos(a), R + R * FMath::Sin(a)));
+		}
+	};
+
+	// Stationen: StartX (gerade) -> Dt-Rb (Beginn hintere Rundung) -> Bogen.
+	TArray<float> Xs, Offs;
+	Xs.Add(StartX); Offs.Add(0.f);
+	Xs.Add(Dt - Rb); Offs.Add(0.f);
+	for (int32 i = 1; i <= BackN; ++i)
+	{
+		const float t = (float)i / (float)BackN * UE_HALF_PI;
+		Xs.Add((Dt - Rb) + Rb * FMath::Sin(t));
+		Offs.Add(Rb * (1.f - FMath::Cos(t)));
+	}
+	TArray<TArray<FVector2D>> Secs;
+	for (int32 s = 0; s < Xs.Num(); ++s)
+	{
+		TArray<FVector2D> P;
+		MakeSection(Offs[s], P);
+		Secs.Add(P);
+	}
+	for (int32 s = 0; s + 1 < Xs.Num(); ++s)
+	{
+		const TArray<FVector2D>& A = Secs[s];
+		const TArray<FVector2D>& B = Secs[s + 1];
+		const int32 N = FMath::Min(A.Num(), B.Num());
+		for (int32 k = 0; k + 1 < N; ++k)
+		{
+			const FVector VA(Xs[s], A[k].X, A[k].Y);
+			const FVector VB(Xs[s], A[k + 1].X, A[k + 1].Y);
+			const FVector VC(Xs[s + 1], B[k + 1].X, B[k + 1].Y);
+			const FVector VD(Xs[s + 1], B[k].X, B[k].Y);
+			const FVector Mid = (VA + VB + VC + VD) * 0.25f;
+			const FVector Center(0.5f * (Xs[s] + Xs[s + 1]), 0.f, 0.5f * Hi);
+			AddOrientedQuad(Out, VA, VB, VC, VD, Center - Mid);
+		}
+	}
+	// Rueckwand-Cap: Faecher ab Mitte, sichtbare Seite zeigt zum Feld (-X).
+	{
+		const TArray<FVector2D>& A = Secs.Last();
+		const float Xc = Xs.Last();
+		const FVector CapCenter(Xc, 0.f, Hi * 0.5f);
+		for (int32 k = 0; k + 1 < A.Num(); ++k)
+		{
+			AddOrientedTri(Out, CapCenter, FVector(Xc, A[k].X, A[k].Y), FVector(Xc, A[k + 1].X, A[k + 1].Y), FVector(-1.f, 0.f, 0.f));
+		}
+	}
+}
+
+// Erzeugt einen Tor-Prozeduralmesh-Actor (Side +1 = +X-Tor, -1 = -X-Tor, um
+// 180 Grad gedreht): Normale/UV/Render-Windung wie CreateArenaRampMesh,
+// NoCollision, CastShadow aus (nur Optik). Material via Paint().
+static void SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, const BFArenaGeometry::FBFMesh& Mesh,
+	FLinearColor Col, float Rough, EBFArenaSurface Surface, const FVector2D& Tiling)
+{
+	if (!World || Mesh.IsEmpty()) return;
+	TArray<FVector> Normals;
+	Normals.SetNumZeroed(Mesh.Vertices.Num());
+	for (int32 i = 0; i + 2 < Mesh.Indices.Num(); i += 3)
+	{
+		const FVector& A = Mesh.Vertices[Mesh.Indices[i]];
+		const FVector& B = Mesh.Vertices[Mesh.Indices[i + 1]];
+		const FVector& C = Mesh.Vertices[Mesh.Indices[i + 2]];
 		const FVector N = (B - A).Cross(C - A).GetSafeNormal();
-		Normals[Frame.Indices[i]] += N;
-		Normals[Frame.Indices[i + 1]] += N;
-		Normals[Frame.Indices[i + 2]] += N;
+		Normals[Mesh.Indices[i]] += N;
+		Normals[Mesh.Indices[i + 1]] += N;
+		Normals[Mesh.Indices[i + 2]] += N;
 	}
 	for (FVector& N : Normals) N = N.SizeSquared() > 0.f ? N.GetSafeNormal() : FVector(0, 0, 1);
 	TArray<FVector2D> UVs;
-	UVs.SetNum(Frame.Vertices.Num());
-	for (int32 i = 0; i < Frame.Vertices.Num(); ++i)
+	UVs.SetNum(Mesh.Vertices.Num());
+	for (int32 i = 0; i < Mesh.Vertices.Num(); ++i)
 	{
-		const FVector& P = Frame.Vertices[i];
+		const FVector& P = Mesh.Vertices[i];
 		const FVector& N = Normals[i];
 		UVs[i] = FMath::Abs(N.X) > 0.5f ? FVector2D(P.Y / 100.f, P.Z / 100.f) : FVector2D(P.X / 100.f, (P.Y + P.Z) / 175.f);
 	}
 	TArray<int32> RenderIndices;
-	RenderIndices.Reserve(Frame.Indices.Num());
-	for (int32 i = 0; i + 2 < Frame.Indices.Num(); i += 3)
+	RenderIndices.Reserve(Mesh.Indices.Num());
+	for (int32 i = 0; i + 2 < Mesh.Indices.Num(); i += 3)
 	{
-		RenderIndices.Add(Frame.Indices[i]);
-		RenderIndices.Add(Frame.Indices[i + 2]);
-		RenderIndices.Add(Frame.Indices[i + 1]);
+		RenderIndices.Add(Mesh.Indices[i]);
+		RenderIndices.Add(Mesh.Indices[i + 2]);
+		RenderIndices.Add(Mesh.Indices[i + 1]);
 	}
-	const FString Name = Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM");
 	FActorSpawnParameters SP;
 	SP.Name = FName(*Name);
 	AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SP);
@@ -387,9 +499,8 @@ static void CreateGoalFrameActor(UWorld* World, float Side, const BFArenaGeometr
 	PMC->SetMobility(EComponentMobility::Movable);
 	PMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PMC->CastShadow = false;
-	PMC->CreateMeshSection(0, Frame.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
-	// UV = Welt/100 uu -> UVTiling 100/175 ergibt ~175 uu pro Metallkachel.
-	PMC->SetMaterial(0, Paint(World, Col, Rough, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f)));
+	PMC->CreateMeshSection(0, Mesh.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+	PMC->SetMaterial(0, Paint(World, Col, Rough, Surface, Tiling));
 	const FVector Loc(Side * FieldHalfLength, 0.f, 0.f);
 	const FRotator Rot(0.f, Side > 0.f ? 0.f : 180.f, 0.f);
 	Actor->SetActorLocationAndRotation(Loc, Rot);
@@ -655,15 +766,34 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			}
 			for (float X = -FieldHalfLength - 400.f; X <= FieldHalfLength + 400.f; X += 340.f)
 				Box(World, FVector(X, YPos, Top + 20.f), FVector(90, 90, 40), NextDot(), 0.f, 0.f, 0.f, 0.8f);
-			Box(World, FVector(XPos, 0, Zc), FVector(500, FieldHalfWidth * 2 + 1200, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+			// G3: Torraum-Korridor an der Stirnwand freihalten - die unterste
+			// Tribuenenreihe (Tier 0) stiess durch den Torraum (grauer Balken im Tor).
+			// Tier 0 der Stirnseiten nur noch links/rechts vom Tor; Sitzbloecke und
+			// Zuschauerpunkte im Korridor entfallen.
+			const float GoalKeepY = GoalHalfWidth + 120.f;
+			if (Tier == 0)
+			{
+				const float EndMinY = GoalHalfWidth + 100.f;
+				const float EndMaxY = FieldHalfWidth + 600.f;
+				for (float SY : {-1.f, 1.f})
+					Box(World, FVector(XPos, SY * 0.5f * (EndMinY + EndMaxY), Zc), FVector(500, EndMaxY - EndMinY, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+			}
+			else
+			{
+				Box(World, FVector(XPos, 0, Zc), FVector(500, FieldHalfWidth * 2 + 1200, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+			}
 			SegIdx = 0;
 			for (float Cy = -FieldHalfWidth - 400.f + 550.f; Cy <= FieldHalfWidth + 400.f; Cy += 1200.f, ++SegIdx)
 			{
 				const FLinearColor BlockCol = (SegIdx + Tier) % 3 == 0 ? BlueCol : ((SegIdx + Tier) % 3 == 1 ? OrangeCol : FLinearColor(0.70f, 0.72f, 0.75f));
+				if (Tier == 0 && FMath::Abs(Cy) - 550.f < GoalKeepY) continue;
 				Box(World, FVector(XPos, Cy, Top + 18.f), FVector(260, 1100, 36), BlockCol, 0.f, 0.f, 0.f, 0.85f);
 			}
 			for (float Y = -FieldHalfWidth - 400.f; Y <= FieldHalfWidth + 400.f; Y += 340.f)
+			{
+				if (Tier == 0 && FMath::Abs(Y) < GoalKeepY) continue;
 				Box(World, FVector(XPos, Y, Top + 20.f), FVector(90, 90, 40), NextDot(), 0.f, 0.f, 0.f, 0.8f);
+			}
 		}
 	}
 
@@ -812,7 +942,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
 			if (It->GetName().StartsWith(TEXT("BFArenaRampMesh")) || It->GetName().StartsWith(TEXT("BFArenaCeilRampMesh"))
-				|| It->GetName().StartsWith(TEXT("BFArenaGoalCapMesh")) || It->GetName().StartsWith(TEXT("BFArenaGoalFrameMesh"))) OldRamps.Add(*It);
+				|| It->GetName().StartsWith(TEXT("BFArenaGoalCapMesh")) || It->GetName().StartsWith(TEXT("BFArenaGoalFrameMesh")) || It->GetName().StartsWith(TEXT("BFArenaGoalInterior"))) OldRamps.Add(*It);
 		}
 		for (AActor* Old : OldRamps) Old->Destroy();
 
@@ -822,8 +952,17 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		{
 			BFArenaGeometry::FBFMesh FrameMesh;
 			BuildGoalFrameMesh(FrameMesh, -20.f, 40.f);
+			BFArenaGeometry::FBFMesh InteriorMesh;
+			BuildGoalInteriorMesh(InteriorMesh);
 			for (float Side : {-1.f, 1.f})
-				CreateGoalFrameActor(World, Side, FrameMesh, FrameCol, 0.3f);
+			{
+				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM"),
+					Side, FrameMesh, FrameCol, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
+				// G3: Torraum innen abgerundet (Teamfarbe wie die alten Torraum-Boxen)
+				const FLinearColor InteriorCol = Side > 0.f ? FLinearColor(0.85f, 0.45f, 0.08f) : FLinearColor(0.10f, 0.40f, 0.95f);
+				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalInteriorP") : TEXT("BFArenaGoalInteriorM"),
+					Side, InteriorMesh, InteriorCol, 0.5f, EBFArenaSurface::Plain, FVector2D(1.f, 1.f));
+			}
 		}
 
 		const BFArenaGeometry::FBFMeshSet Geom = BFArenaGeometry::Build();

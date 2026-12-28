@@ -4,6 +4,16 @@
 - Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
 - Hinweis: FPS indikativ (STRATA aktiv, Modell nicht entladen); Physik/Protokoll unveraendert.
 
+## Nachtrag 2 28.12.2026 - Nutzerfeedback: grauer Balken im Tor weg, Torraum innen abgerundet
+
+Nutzerfeedback (mit Screenshot): „immer noch balken, innendrin nicht abgerundet".
+
+- **Ursache „Balken im Tor":** Die unterste Tribuenenreihe (Tier 0) an den Stirnwaenden (`XPos = ±(FieldHalfLength + 700) = ±6588`, Betonblock 500 tief x 10620 breit x 260 hoch -> X 6338..6838, Z 290..550, Y ±5310) durchquerte den Torraum (X 5888..6950, |Y| <= 1076,7); ihre Sitzbloecke (Z 550..586) ragten oben heraus. Der Block hing schon immer dort, wurde aber erst ohne Netz/Rahmenbalken richtig sichtbar.
+  - Fix `BFArena.cpp`: Tier 0 der Stirnseiten in zwei Bloecke links/rechts vom Tor geteilt (`|Y|` von GoalHalfWidth+100 = 1126,67 bis FieldHalfWidth+600 = 5310,4); Sitzbloecke mit Ueberdeckung des Korridors und Zuschauerpunkte mit `|Y| < GoalHalfWidth+120` (1146,67) auf Tier 0 weggelassen. Tier 1-3 unveraendert (beginnen bei X 6988, hinter der Torrueckwand 6950).
+- **Torraum innen abgerundet:** `BuildGoalInteriorMesh()` erzeugt je Tor einen Tunnel mit abgerundetem Rechteck-Querschnitt (Wi = GoalHalfWidth-10 = 1016,67, Hi = GoalHeight-10 = 632,78, Eckenradius Ri = 130, 8 Segmente = deckungsgleich mit der Rahmen-Innenkante). Verlauf: Start bei X = 40 (Rueckseite des Rahmens, kein Ueberlapp), gerade bis GoalDepth-2-100, dann ueber eine Viertelrunde (Rb = 100, 6 Stationen) in die Rueckwand (Cap bei X = GoalDepth-2 = 1010, Normale -X). Normalen zeigen ins Tunnelinnere; unten offen (Boden bleibt Rasen); die alten 4 Torraum-Boxen bleiben als Aussenhaut/dicht. Teamfarbe wie bisher (Orange +X, Blau -X), Material M_BFBase/Plain.
+- `CreateGoalFrameActor()` verallgemeinert zu `SpawnTorMeshActor()` (Rahmen: Metal/FrameCol, Innenraum: Plain/Teamfarbe); Aufraeum-Praefix `BFArenaGoalInterior` ergaenzt.
+- **Pruefung:** Build Succeeded; Autoshot Exit 0 (FPS 144,38); Bilder `G3_after_kickoff.png`, `G3_after_drive.png` und Zoom `G3_goal_crop.png` neu: im Tor kein grauer Balken/keine Sitzbloecke mehr, Innenkanten oben/Seiten rund (goldener Tunnel). Checks siehe unten.
+
 ## Nachtrag 28.12.2026 - Nutzerfeedback: Netz/Balken raus, Torrahmen abgerundet
 
 Nutzerfeedback: „balken im Tor stört und das netz flackert extrem -> weglassen. Das tor könnte in allen ecken abgerundet sein".
@@ -41,6 +51,7 @@ Autoshot Exit 0. Erster Lauf noch mit „Preparing Shaders (1)" (neues Material 
 - `tools\nettest.ps1 -Port 7778`: NETTEST PASS (inkl. 3D-Nachweis, Ablehnungsgrund)
 - Headless-Smoke `-game -autotrain -nullrhi -nosound`: Exit 0, Log `G3: Tornetz BFArenaGoalNetMeshM/P geladen ... 3520 Dreiecke, 1940 Punkte`, keine Fatal/Assert
 - **Nachtrag (Torrahmen, ohne Netz) erneut geprueft:** `assetgate.ps1` ASSETGATE OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1 -Port 7778` NETTEST PASS; Headless-Smoke Exit 0, keine Fatal/Assert
+- **Nachtrag 2 (Tribuenen-Korridor, runder Torraum) erneut geprueft:** `assetgate.ps1` OK; `physiktest.ps1` **78/78**, 31 Messwerte unveraendert; `nettest.ps1` NETTEST PASS; Headless-Smoke Exit 0
 
 ## Offen
 
