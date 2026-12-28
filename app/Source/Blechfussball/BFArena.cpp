@@ -488,7 +488,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			if (UMaterialInstanceDynamic* SkyMID = UMaterialInstanceDynamic::Create(SkyParent, World))
 			{
 				SkyMID->SetTextureParameterValue(TEXT("SkyCube"), SkyCube);
-				SkyMID->SetScalarParameterValue(TEXT("Intensity"), 1.0f);
+				SkyMID->SetScalarParameterValue(TEXT("Intensity"), 1.12f);
 				SkyMesh->SetMaterial(0, SkyMID);
 				bSkyHDRI = true;
 			}
@@ -597,7 +597,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			C->bLowerHemisphereIsBlack = true;
 			C->LowerHemisphereColor = FLinearColor(0.20f, 0.26f, 0.16f);
 			C->SetCubemap(SkyCube);
-			C->SetIntensity(1.0f);
+			C->SetIntensity(1.25f);
 			C->SetLightColor(FLinearColor(1.0f, 1.0f, 1.0f));
 			C->RecaptureSky();
 		}
@@ -615,9 +615,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		if (L) if (auto* C = L->GetComponentByClass<UPointLightComponent>())
 		{
 			C->Mobility = EComponentMobility::Movable; // sonst ohne Lightmap-Bake unsichtbar
-			C->SetIntensity(8000.f);
-			C->SetAttenuationRadius(6000.f);
-			C->SetLightColor(FLinearColor(1.0f, 0.95f, 0.85f));
+			// G2: Stadion-Flutlicht - kuehleres Weiss, etwas staerker/weiter.
+			C->SetIntensity(10000.f);
+			C->SetAttenuationRadius(6500.f);
+			C->SetLightColor(FLinearColor(0.93f, 0.96f, 1.0f));
 		}
 	}
 	// G2: dezenter Stadion-Nebel (Tiefe fuer ferne Tribuehnen/Licht, keine
@@ -642,7 +643,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		PPV->bUnbound = true;
 		PPV->Priority = 0;
 		PPV->Settings.bOverride_BloomIntensity = true;
-		PPV->Settings.BloomIntensity = 0.20f;
+		PPV->Settings.BloomIntensity = 0.28f;
 		PPV->Settings.bOverride_BloomThreshold = true;
 		PPV->Settings.BloomThreshold = 1.3f;
 		PPV->Settings.bOverride_AutoExposureMinBrightness = true;
@@ -651,6 +652,16 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		PPV->Settings.AutoExposureMaxBrightness = 1.5f;
 		PPV->Settings.bOverride_AutoExposureBias = true;
 		PPV->Settings.AutoExposureBias = 0.0f;
+		// G2: Tonemapping/Grade - volle Filmkurve, leichte Saettigung/Kontrast,
+		// sanfte Vignette (HUD bleibt unberuehrt, Slate liegt hinter dem Post).
+		PPV->Settings.bOverride_ToneCurveAmount = true;
+		PPV->Settings.ToneCurveAmount = 1.0f;
+		PPV->Settings.bOverride_ColorSaturation = true;
+		PPV->Settings.ColorSaturation = FVector4(1.06, 1.06, 1.06, 1.0);
+		PPV->Settings.bOverride_ColorContrast = true;
+		PPV->Settings.ColorContrast = FVector4(1.04, 1.04, 1.04, 1.0);
+		PPV->Settings.bOverride_VignetteIntensity = true;
+		PPV->Settings.VignetteIntensity = 0.25f;
 	}
 
 	// --- Wandfuss-/Decken-Rampen (P3/P9): exakt FloorWallRamps und
