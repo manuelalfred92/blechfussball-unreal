@@ -4,6 +4,8 @@
 #include "BFPlayerState.h"
 #include "BFPlayerController.h"
 #include "BFCarActor.h"
+#include "BFCarCatalog.h"
+#include "BFSettings.h"
 #include "BFBallActor.h"
 #include "BFConfig.h"
 #include "BFDebug.h"
@@ -489,6 +491,19 @@ void ABFGameMode::SpawnMatchActors()
 {
 	CleanupActors();
 	BuildArenaOnce();
+	// Sichtmodelle: Spieler bekommen ihre Wahl, Bots noch freie Modelle.
+	TMap<int32, int32> ChosenModels;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (!PC) continue;
+		const ABFPlayerState* PS = PlayerStateFor(PC);
+		const int32 Slot = SlotForController(PC);
+		if (PC->IsLocalController()) ChosenModels.Add(Slot >= 0 ? Slot : 0, BFResolveCarModel());
+		else if (PS && Slot >= 0) ChosenModels.Add(Slot, PS->CarModel);
+	}
+	TSet<int32> UsedModels;
+	for (const auto& Pair : ChosenModels) UsedModels.Add(Pair.Value);
 	for (int32 i = 0; i < Sim.Cars.Num(); ++i)
 	{
 		if (bTraining && i != 0) continue;
@@ -500,7 +515,24 @@ void ABFGameMode::SpawnMatchActors()
 		A->Slot = C.Slot; A->Team = C.Team;
 		A->PlayerNameText = (i < Sim.Names.Num()) ? Sim.Names[i] : TEXT("Spieler");
 		if (A->NameTag) A->NameTag->SetText(FText::FromString(A->PlayerNameText));
+		int32 Model = 0;
+		if (const int32* Chosen = ChosenModels.Find(C.Slot))
+		{
+			Model = *Chosen;
+		}
+		else
+		{
+			// Bot: feste Reihenfolge ueber den Katalog, bereits belegte ueberspringen.
+			for (int32 k = 0; k < BFCarModelCount; ++k)
+			{
+				Model = 1 + (C.Slot * 3 + k) % (BFCarModelCount - 1);
+				if (!UsedModels.Contains(Model)) break;
+			}
+			UsedModels.Add(Model);
+		}
+		A->CarModel = Model;
 		A->SetTeamVisual(C.Team);
+		A->ApplyCarModel();
 		A->SetSimState(C.Pos, C.Vel, C.Rot, C.AngVel, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);
 		CarActors.Add(A);
 	}

@@ -40,13 +40,17 @@ public:
 	void ShowTraining();
 	void ShowControls();
 	void ShowSettings();
-	// KeysReturnTarget: 0 = Einstellungen, 1 = Pause, 2 = Steuerung.
-	void ShowKeys(int32 ReturnTarget);
+	// Belegung Tastatur (bGamepad=false) oder Controller (bGamepad=true);
+	// ReturnTarget: 0 = Einstellungen, 1 = Pause, 2 = Steuerung.
+	void ShowKeyPanel(bool bGamepad, int32 ReturnTarget);
 	void ShowLobby();
-	// Tastatur-Tastenbelegung: Aufnahme laeuft, naechste Taste wird zugeordnet.
+	// Belegungsaufnahme laeuft (naechste Taste/Button/Achse wird der Aktion
+	// hinzugefuegt bzw. bei erneutem Druecken entfernt).
 	bool IsCapturingKey() const { return CapturingKeyIndex >= 0; }
-	// Verarbeitet die gedrueckte Taste waehrend der Aufnahme (Menue-Widget und
-	// Rueckfallebene in ABFPlayerController::Tick). true = verarbeitet.
+	// 0 = Tastatur, 1 = Controller, -1 = keine Aufnahme.
+	int32 GetCapturingDevice() const { return CapturingKeyIndex >= 0 ? CapturingDevice : -1; }
+	// Verarbeitet die gedrueckte Taste/Button (Menue-Widget und Rueckfallebene
+	// in ABFPlayerController::Tick). true = verarbeitet.
 	bool HandleCapturedKey(const FKey& Pressed);
 	void ShowPause(bool bShow);
 	void ShowResults(bool bShow);
@@ -63,8 +67,10 @@ public:
 	UPROPERTY() UVerticalBox* ControlsPanel = nullptr;
 	UPROPERTY() UVerticalBox* SettingsPanel = nullptr;
 	UPROPERTY() UVerticalBox* KeysPanel = nullptr;
+	UPROPERTY() UVerticalBox* PadKeysPanel = nullptr;
 	UPROPERTY() UVerticalBox* ControlsKeyBox = nullptr;
 	UPROPERTY() TArray<UTextBlock*> KeyCaptions;
+	UPROPERTY() TArray<UTextBlock*> PadKeyCaptions;
 	UPROPERTY() UVerticalBox* LobbyPanel = nullptr;
 	UPROPERTY() UVerticalBox* PausePanel = nullptr;
 	UPROPERTY() UVerticalBox* ResultsPanel = nullptr;
@@ -82,6 +88,8 @@ public:
 	UPROPERTY() UTextBlock* DevModeLabel = nullptr;
 	UPROPERTY() UTextBlock* NightLabelPause = nullptr;
 	UPROPERTY() UTextBlock* NightLabelSettings = nullptr;
+	UPROPERTY() UTextBlock* CarLabelMain = nullptr;
+	UPROPERTY() UTextBlock* CarLabelLobby = nullptr;
 	UPROPERTY() UVerticalBox* LobbyListBox = nullptr;
 	UPROPERTY() UButton* StartMatchButton = nullptr;
 	UPROPERTY() UButton* ReadyButton = nullptr;
@@ -108,12 +116,18 @@ private:
 	UButton* MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width = 340.f, UTextBlock** OutLabel = nullptr);
 	void RefreshDevModeLabel();
 	void RefreshNightLabels();
+	void RefreshCarLabels();
+	void CycleCarModel();
 	void RefreshKeyLabels();
 	void RefreshControlsList();
-	void BeginKeyCapture(int32 ActionIndex);
+	void BeginKeyCapture(bool bGamepad, int32 ActionIndex);
 	void CancelKeyCapture();
+	void ReturnFromKeyPanel();
+	TArray<EBFKeyAction> KeyPanelActions; // Aktionen im Tastatur-Panel
+	TArray<EBFKeyAction> PadPanelActions; // Aktionen im Controller-Panel
 	int32 KeysReturnTarget = 0;
-	int32 CapturingKeyIndex = -1;
+	int32 CapturingKeyIndex = -1; // Index in KeyPanelActions bzw. PadPanelActions
+	int32 CapturingDevice = 0; // 0 = Tastatur, 1 = Controller
 	UTextBlock* MakeText(UPanelWidget* Parent, const FString& Label, float Size = 20.f, FLinearColor Col = FLinearColor::White);
 	UEditableTextBox* MakeEdit(UPanelWidget* Parent, const FString& Initial, float Width = 340.f);
 	UVerticalBox* PanelWithTitle(UWidget* Parent, const FString& Title);

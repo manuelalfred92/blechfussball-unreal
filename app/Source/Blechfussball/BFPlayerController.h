@@ -152,6 +152,7 @@ private:
 public:
 	UFUNCTION(Server, Reliable) void Server_JoinLobby(const FString& InName, const FString& InPassword, int32 ProtocolVersion);
 	UFUNCTION(Server, Reliable) void Server_SetReady(bool bReady);
+	UFUNCTION(Server, Reliable) void Server_SetCarModel(int32 Model);
 	UFUNCTION(Server, Reliable) void Server_SwitchTeam();
 	UFUNCTION(Server, Reliable) void Server_SetFormat(int32 Format);
 	UFUNCTION(Server, Reliable) void Server_StartMatch();

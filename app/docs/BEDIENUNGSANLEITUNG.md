@@ -19,14 +19,14 @@ Blechfussball ist unser eigenes 3D-Blechfußball-Spiel auf Unreal Engine 5.9 mit
 
 ### Tastatur
 
-Standardbelegung (jede Aktion hat eine Taste; im Spiel änderbar, siehe unten):
+Standardbelegung (jede Aktion ist im Spiel änderbar und kann bis zu 3 Eingaben haben, siehe unten):
 
 | Taste (Standard) | Wirkung | In der Luft |
 |---|---|---|
 | W | Gas | Nase nach unten |
 | S | Bremse / Rückwärts | Nase nach oben |
 | A / D | Lenken | Gieren links / rechts |
-| Q / E | (am Boden ohne Funktion) | Rollen links / rechts |
+| Q / E | Freeroll links / rechts (am Boden ohne Funktion) | Rollen um die Längsachse |
 | Leertaste | Springen (tippen = kurz, halten = höher) | mit Richtungstaste Doppelsprung / Flip |
 | Shift links | Boost | – |
 | Strg links | Drift / Handbremse (Powerslide) | – |
@@ -37,22 +37,25 @@ Standardbelegung (jede Aktion hat eine Taste; im Spiel änderbar, siehe unten):
 | Esc | Pause (fest, nicht änderbar) | – |
 | Alt+Enter oder F11 | Vollbild | – |
 
-**Tastenbelegung ändern (Tastatur):** Im Hauptmenü unter **Einstellungen → „Tastenbelegung ändern (Tastatur)“** (auch über **Steuerung**) und im Pausenmenü unter **„Tastenbelegung ändern (Tastatur)“**. Aktion anklicken, dann die neue Taste drücken; **Esc** bricht die Aufnahme ab. Eine bereits belegte Taste wird mit der anderen Aktion getauscht (alle Tasten bleiben eindeutig). „Standard wiederherstellen“ setzt die Belegung zurück. Die Belegung wird in `blechfussball_settings.txt` gespeichert; die Gamepad-Belegung bleibt fest.
+**Belegung ändern (Tastatur und Controller):** Im Hauptmenü unter **Einstellungen → „Tastenbelegung Tastatur ändern“ / „Tastenbelegung Controller ändern“** (auch über **Steuerung**) und im Pausenmenü unter denselben Schaltflächen. Aktion anklicken, dann die neue Eingabe machen: sie wird **hinzugefügt**; dieselbe Eingabe erneut gedrückt **entfernt** sie wieder (Mehrfachbelegung bis 3 Eingaben je Aktion). Dieselbe Taste/Button/Achse darf gleichzeitig mehrere Aktionen auslösen (z. B. Boost und Freeroll auf derselben Taste). **Esc** (Tastatur) bzw. **Start** (Controller) bricht die Aufnahme ab und bleibt fest für Pause. „Standard wiederherstellen“ setzt die Belegung zurück. Gespeichert wird in `blechfussball_settings.txt` (`Key.<Aktion>=...`).
 
-### Gamepad
+### Gamepad (Xbox-kompatibel)
 
-| Eingabe | Wirkung | In der Luft |
+| Eingabe (Standard) | Wirkung | In der Luft |
 |---|---|---|
-| Rechter Trigger | Gas | – |
-| Linker Trigger | Bremse / Rückwärts | – |
+| Rechter Trigger (RT) | Gas | – |
+| Linker Trigger (LT) | Bremse / Rückwärts | – |
 | Linker Stick (X) | Lenken / Gieren | Gieren links / rechts |
 | Linker Stick (Y) | Nase nach unten / oben (Gas / Rückwärts) | Nicken |
-| Rechter Stick (X) | Rollen | Rollen links / rechts |
+| Rechter Stick (X) | Rollen (Achse) | Rollen links / rechts |
+| LB / RB | Freeroll links / rechts (am Boden ohne Funktion) | Rollen um die Längsachse |
 | A | Springen | – |
 | B | Boost | – |
 | X | Drift / Handbremse | – |
 | Y | Ball-Kamera | – |
-| Start / Menu | Pause | – |
+| Start / Menu | Pause (fest, nicht änderbar) | – |
+
+Controller-Achsen (Sticks, Trigger) und -Buttons sind im Controller-Panel umbelegbar; eine Achse liefert ihre Richtung analog, ein Button wirkt in Plus-Richtung (bei Achsen-Aktionen z. B. „Rollen“ also rechts).
 
 ## 4. Spielablauf
 

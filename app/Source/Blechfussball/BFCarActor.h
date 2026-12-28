@@ -18,6 +18,8 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	UPROPERTY(Replicated) int32 Slot = -1;
 	UPROPERTY(ReplicatedUsing = OnRep_Team) int32 Team = 0;
+	// Gewaehltes Sichtmodell (BFCarCatalog.h); 0 = Standard-Auto.
+	UPROPERTY(ReplicatedUsing = OnRep_CarModel) int32 CarModel = 0;
 	UPROPERTY(Replicated) FVector SimPos = FVector::ZeroVector;
 	UPROPERTY(Replicated) FVector SimVel = FVector::ZeroVector;
 	// P7b/Fund 8: nur die volle Orientierung + Winkelgeschwindigkeit
@@ -53,6 +55,11 @@ public:
 	UPROPERTY() UProceduralMeshComponent* WheelFR = nullptr;
 	UPROPERTY() UProceduralMeshComponent* WheelRL = nullptr;
 	UPROPERTY() UProceduralMeshComponent* WheelRR = nullptr;
+	// Katalog-Autos: importierte Static Meshes (/Game/Cars/Pack/<id>).
+	UPROPERTY() UStaticMeshComponent* PackBody = nullptr;
+	UPROPERTY() TArray<UStaticMeshComponent*> PackWheels; // FL, FR, RL, RR
+	float PackSpinRad = 0.f;
+	bool bUsesPackModel = false;
 	UPROPERTY() UStaticMeshComponent* FlameMesh = nullptr;
 	// Kleine, quadratische Naben als Kinder der Raeder: machen die
 	// Rotation der sonst zylindrisch symmetrischen Raeder sichtbar.
@@ -75,6 +82,8 @@ public:
 	bool bStylizedMaterial = false; // P12d: /Game/Cars/M_CarStylized mit gebackenen Texturen (keine Team-Tinte)
 	TArray<UMaterialInstanceDynamic*> HubMaterials; // Teamfarbe der Naben
 	UFUNCTION() void OnRep_Team();
+	UFUNCTION() void OnRep_CarModel();
+	void ApplyCarModel();
 	void UpdateCarDebug();
 	void SetSimState(const FVector& Pos, const FVector& Vel, const FQuat& Rot, const FVector& AngVel, float Boost, bool Active, bool Grounded, bool Supersonic, bool Boosting, float RespawnTimer);
 	// Angezeigte SimPos (aus Actor-Position/Rotation zurueckgerechnet,

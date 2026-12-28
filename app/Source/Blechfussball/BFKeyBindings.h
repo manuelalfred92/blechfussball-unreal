@@ -2,23 +2,31 @@
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 
-// Tastatur-Tastenbelegung (Nutzerauftrag 28.12.2026: im Menue und im
-// Pausenmenue aenderbar). Bewusst weltfrei und deterministisch testbar
-// (Automation: Blechfussball.Input.KeyBindings) - dieselbe Linie wie
-// BFInputMapping.h. Die Gamepad-Belegung bleibt fest (BFInputMapping.h).
+// Tasten-/Controllerbelegung (Nutzerauftrag 28.12.2026: aenderbar fuer
+// Tastatur UND Controller, Mehrfachbelegung, Freeroll links/rechts).
+// Weltfrei und deterministisch testbar (Automation: Blechfussball.Input.KeyBindings).
 //
 // Regeln:
-// - Eine Taste je Aktion; Standard ist die bisherige Belegung (W/S, A/D,
-//   Leertaste, Shift links, Strg links, Q/E, C, Tab, R, T).
-// - Esc bleibt fest fuer Pause (nicht umbelegbar).
-// - Nur Tastaturtasten (Kategorie "Key"), keine Gamepad-/Maus-/Achstasten.
-// - Ist die neue Taste bereits einer anderen Aktion zugeordnet, werden
-//   beide Aktionen getauscht (so bleiben alle Tasten eindeutig).
-// - Gespeichert wird je Aktion eine Zeile "Key.<Id>=<FKey-Name>" in
-//   blechfussball_settings.txt (BFSettings.cpp).
+// - Jede Aktion kann bis zu BFMaxBindingsPerAction Belegungen haben
+//   (Mehrfachbelegung: z. B. Boost auf Shift links + Maustaste/Taste).
+// - Dieselbe Taste/Button/Achse darf gleichzeitig mehrere Aktionen ausloesen
+//   (keine Tausch-Regel, keine Konfliktpruefung).
+// - Tastatur-Aktionen nehmen nur Tastaturtasten an, Controller-Aktionen nur
+//   Gamepad-Tasten/Achsen. Gemeinsame Aktionen (Freeroll links/rechts) nehmen
+//   beides an (Standard: Tastatur Q/E, Controller LB/RB).
+// - Esc (Tastatur) und Start (Gamepad_Special_Right) bleiben fest fuer Pause.
+// - Freeroll links/rechts rollt das Auto in der Luft um die Laengsachse
+//   (wie Rocket-League-Air-Roll-Links/Rechts) und wirkt zusaetzlich zur
+//   analogen Roll-Achse (Controller rechter Stick).
+// - Gespeichert wird je Aktion eine Zeile "Key.<Id>=<Name>,<Name>,..." in
+//   blechfussball_settings.txt (BFSettings.cpp). Alte Einzelwerte und die
+//   frueheren Ids RollLeft/RollRight werden weiter gelesen.
+
+inline constexpr int32 BFMaxBindingsPerAction = 3;
 
 enum class EBFKeyAction : uint8
 {
+	// Tastatur
 	Forward = 0,   // W  Gas
 	Backward,      // S  Bremse / Rueckwaerts
 	SteerLeft,     // A  Lenken links
@@ -26,12 +34,23 @@ enum class EBFKeyAction : uint8
 	Jump,          // Leertaste
 	Boost,         // Shift links
 	Drift,         // Strg links
-	RollLeft,      // Q  Air-Roll links
-	RollRight,     // E  Air-Roll rechts
 	BallCam,       // C  Ballkamera
 	Scoreboard,    // Tab Spielerliste
 	ResetBall,     // R  Ball zuruecksetzen (Training)
 	ResetCar,      // T  Auto zuruecksetzen (Training)
+	// Freeroll (Tastatur + Controller)
+	FreeRollLeft,  // Q / LB
+	FreeRollRight, // E / RB
+	// Controller (Gamepad)
+	PadThrottle,   // RT Gas
+	PadBrake,      // LT Bremse / Rueckwaerts
+	PadSteer,      // LeftX Lenken/Gieren
+	PadPitch,      // LeftY Nicken
+	PadRoll,       // RightX Rollen
+	PadJump,       // A
+	PadBoost,      // B
+	PadDrift,      // X
+	PadBallCam,    // Y
 	Count
 };
 
@@ -41,6 +60,16 @@ inline bool BFKeyActionValid(EBFKeyAction Action)
 {
 	const int32 Index = static_cast<int32>(Action);
 	return Index >= 0 && Index < BFKeyActionCount;
+}
+
+inline bool BFIsSharedKeyAction(EBFKeyAction Action)
+{
+	return Action == EBFKeyAction::FreeRollLeft || Action == EBFKeyAction::FreeRollRight;
+}
+
+inline bool BFIsGamepadKeyAction(EBFKeyAction Action)
+{
+	return Action >= EBFKeyAction::PadThrottle && Action <= EBFKeyAction::PadBallCam;
 }
 
 // Kennung fuer die Einstellungsdatei (stabil, unabhaengig von der Anzeige).
@@ -55,18 +84,30 @@ inline const TCHAR* BFKeyActionId(EBFKeyAction Action)
 	case EBFKeyAction::Jump: return TEXT("Jump");
 	case EBFKeyAction::Boost: return TEXT("Boost");
 	case EBFKeyAction::Drift: return TEXT("Drift");
-	case EBFKeyAction::RollLeft: return TEXT("RollLeft");
-	case EBFKeyAction::RollRight: return TEXT("RollRight");
 	case EBFKeyAction::BallCam: return TEXT("BallCam");
 	case EBFKeyAction::Scoreboard: return TEXT("Scoreboard");
 	case EBFKeyAction::ResetBall: return TEXT("ResetBall");
 	case EBFKeyAction::ResetCar: return TEXT("ResetCar");
+	case EBFKeyAction::FreeRollLeft: return TEXT("FreeRollLeft");
+	case EBFKeyAction::FreeRollRight: return TEXT("FreeRollRight");
+	case EBFKeyAction::PadThrottle: return TEXT("PadThrottle");
+	case EBFKeyAction::PadBrake: return TEXT("PadBrake");
+	case EBFKeyAction::PadSteer: return TEXT("PadSteer");
+	case EBFKeyAction::PadPitch: return TEXT("PadPitch");
+	case EBFKeyAction::PadRoll: return TEXT("PadRoll");
+	case EBFKeyAction::PadJump: return TEXT("PadJump");
+	case EBFKeyAction::PadBoost: return TEXT("PadBoost");
+	case EBFKeyAction::PadDrift: return TEXT("PadDrift");
+	case EBFKeyAction::PadBallCam: return TEXT("PadBallCam");
 	default: return TEXT("");
 	}
 }
 
 inline bool BFKeyActionFromId(const FString& Id, EBFKeyAction& OutAction)
 {
+	// Fruehere Ids der Tastatur-Air-Rolls (jetzt gemeinsame Freeroll-Aktionen).
+	if (Id.Equals(TEXT("RollLeft"), ESearchCase::IgnoreCase)) { OutAction = EBFKeyAction::FreeRollLeft; return true; }
+	if (Id.Equals(TEXT("RollRight"), ESearchCase::IgnoreCase)) { OutAction = EBFKeyAction::FreeRollRight; return true; }
 	for (int32 i = 0; i < BFKeyActionCount; ++i)
 	{
 		const EBFKeyAction Action = static_cast<EBFKeyAction>(i);
@@ -91,19 +132,38 @@ inline const TCHAR* BFKeyActionLabel(EBFKeyAction Action)
 	case EBFKeyAction::Jump: return TEXT("Springen");
 	case EBFKeyAction::Boost: return TEXT("Boost");
 	case EBFKeyAction::Drift: return TEXT("Drift / Handbremse");
-	case EBFKeyAction::RollLeft: return TEXT("Air-Roll links");
-	case EBFKeyAction::RollRight: return TEXT("Air-Roll rechts");
 	case EBFKeyAction::BallCam: return TEXT("Ballkamera");
 	case EBFKeyAction::Scoreboard: return TEXT("Spielerliste");
 	case EBFKeyAction::ResetBall: return TEXT("Ball zurücksetzen");
 	case EBFKeyAction::ResetCar: return TEXT("Auto zurücksetzen");
+	case EBFKeyAction::FreeRollLeft: return TEXT("Freeroll links");
+	case EBFKeyAction::FreeRollRight: return TEXT("Freeroll rechts");
+	case EBFKeyAction::PadThrottle: return TEXT("Gas (RT)");
+	case EBFKeyAction::PadBrake: return TEXT("Bremse / Rückwärts (LT)");
+	case EBFKeyAction::PadSteer: return TEXT("Lenken / Gieren (Achse)");
+	case EBFKeyAction::PadPitch: return TEXT("Nicken (Achse)");
+	case EBFKeyAction::PadRoll: return TEXT("Rollen (Achse)");
+	case EBFKeyAction::PadJump: return TEXT("Springen");
+	case EBFKeyAction::PadBoost: return TEXT("Boost");
+	case EBFKeyAction::PadDrift: return TEXT("Drift / Handbremse");
+	case EBFKeyAction::PadBallCam: return TEXT("Ballkamera");
 	default: return TEXT("");
 	}
 }
 
-// Standardtaste (bisherige feste Belegung).
-inline FKey BFKeyDefault(EBFKeyAction Action)
+// Standardtaste je Aktion und Platz (Platz 0 = Standard, weitere = Zusatz).
+inline FKey BFKeyDefault(EBFKeyAction Action, int32 Slot = 0)
 {
+	if (Slot == 1)
+	{
+		switch (Action)
+		{
+		case EBFKeyAction::FreeRollLeft: return EKeys::Gamepad_LeftShoulder;
+		case EBFKeyAction::FreeRollRight: return EKeys::Gamepad_RightShoulder;
+		default: return EKeys::Invalid;
+		}
+	}
+	if (Slot != 0) return EKeys::Invalid;
 	switch (Action)
 	{
 	case EBFKeyAction::Forward: return EKeys::W;
@@ -113,17 +173,26 @@ inline FKey BFKeyDefault(EBFKeyAction Action)
 	case EBFKeyAction::Jump: return EKeys::SpaceBar;
 	case EBFKeyAction::Boost: return EKeys::LeftShift;
 	case EBFKeyAction::Drift: return EKeys::LeftControl;
-	case EBFKeyAction::RollLeft: return EKeys::Q;
-	case EBFKeyAction::RollRight: return EKeys::E;
 	case EBFKeyAction::BallCam: return EKeys::C;
 	case EBFKeyAction::Scoreboard: return EKeys::Tab;
 	case EBFKeyAction::ResetBall: return EKeys::R;
 	case EBFKeyAction::ResetCar: return EKeys::T;
+	case EBFKeyAction::FreeRollLeft: return EKeys::Q;
+	case EBFKeyAction::FreeRollRight: return EKeys::E;
+	case EBFKeyAction::PadThrottle: return EKeys::Gamepad_RightTrigger;
+	case EBFKeyAction::PadBrake: return EKeys::Gamepad_LeftTrigger;
+	case EBFKeyAction::PadSteer: return EKeys::Gamepad_LeftX;
+	case EBFKeyAction::PadPitch: return EKeys::Gamepad_LeftY;
+	case EBFKeyAction::PadRoll: return EKeys::Gamepad_RightX;
+	case EBFKeyAction::PadJump: return EKeys::Gamepad_FaceButton_Bottom;
+	case EBFKeyAction::PadBoost: return EKeys::Gamepad_FaceButton_Right;
+	case EBFKeyAction::PadDrift: return EKeys::Gamepad_FaceButton_Left;
+	case EBFKeyAction::PadBallCam: return EKeys::Gamepad_FaceButton_Top;
 	default: return EKeys::Invalid;
 	}
 }
 
-// Darf diese Taste einer Aktion zugewiesen werden? Nur gueltige
+// Darf diese Taste einer Tastatur-Aktion zugewiesen werden? Nur gueltige
 // Tastaturtasten; Esc bleibt Pause.
 inline bool BFIsRebindableKey(const FKey& Key)
 {
@@ -133,10 +202,37 @@ inline bool BFIsRebindableKey(const FKey& Key)
 	return Key.GetMenuCategory() == EKeys::NAME_KeyboardCategory;
 }
 
-// Lesbarer Tastaturname (deutsch fuer Sondertasten, sonst Engine-Kurzname).
+// Darf diese Gamepad-Taste/Achse einer Controller-Aktion zugewiesen werden?
+// Start (Gamepad_Special_Right) bleibt fest fuer Pause.
+inline bool BFIsRebindablePadKey(const FKey& Key)
+{
+	if (!Key.IsValid()) return false;
+	if (Key == EKeys::Gamepad_Special_Right) return false;
+	return Key.IsGamepadKey();
+}
+
+// Achs-Tasten des Controllers (Sticks/Trigger), die analog gelesen werden.
+inline bool BFIsGamepadAxisKey(const FKey& Key)
+{
+	return Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY
+		|| Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY
+		|| Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_RightTrigger
+		|| Key == EKeys::Gamepad_LeftTriggerAxis || Key == EKeys::Gamepad_RightTriggerAxis;
+}
+
+inline bool BFIsKeyAllowedForAction(EBFKeyAction Action, const FKey& Key)
+{
+	if (!BFKeyActionValid(Action)) return false;
+	if (BFIsGamepadKeyAction(Action)) return BFIsRebindablePadKey(Key);
+	if (BFIsSharedKeyAction(Action)) return BFIsRebindableKey(Key) || BFIsRebindablePadKey(Key);
+	return BFIsRebindableKey(Key);
+}
+
+// Lesbarer Name (deutsch fuer Sondertasten/Gamepad, sonst Engine-Kurzname).
 inline FString BFKeyDisplayName(const FKey& Key)
 {
 	if (!Key.IsValid()) return TEXT("?");
+	// Tastatur
 	if (Key == EKeys::SpaceBar) return TEXT("Leertaste");
 	if (Key == EKeys::LeftShift) return TEXT("Shift links");
 	if (Key == EKeys::RightShift) return TEXT("Shift rechts");
@@ -154,103 +250,225 @@ inline FString BFKeyDisplayName(const FKey& Key)
 	if (Key == EKeys::BackSpace) return TEXT("Rücktaste");
 	if (Key == EKeys::CapsLock) return TEXT("Feststelltaste");
 	if (Key == EKeys::Delete) return TEXT("Entf");
+	// Gamepad
+	if (Key == EKeys::Gamepad_FaceButton_Bottom) return TEXT("A");
+	if (Key == EKeys::Gamepad_FaceButton_Right) return TEXT("B");
+	if (Key == EKeys::Gamepad_FaceButton_Left) return TEXT("X");
+	if (Key == EKeys::Gamepad_FaceButton_Top) return TEXT("Y");
+	if (Key == EKeys::Gamepad_LeftShoulder) return TEXT("LB");
+	if (Key == EKeys::Gamepad_RightShoulder) return TEXT("RB");
+	if (Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftTriggerAxis) return TEXT("LT");
+	if (Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_RightTriggerAxis) return TEXT("RT");
+	if (Key == EKeys::Gamepad_LeftX) return TEXT("Linker Stick X");
+	if (Key == EKeys::Gamepad_LeftY) return TEXT("Linker Stick Y");
+	if (Key == EKeys::Gamepad_RightX) return TEXT("Rechter Stick X");
+	if (Key == EKeys::Gamepad_RightY) return TEXT("Rechter Stick Y");
+	if (Key == EKeys::Gamepad_LeftThumbstick) return TEXT("L3 (Stick-Klick)");
+	if (Key == EKeys::Gamepad_RightThumbstick) return TEXT("R3 (Stick-Klick)");
+	if (Key == EKeys::Gamepad_Special_Left) return TEXT("Back");
+	if (Key == EKeys::Gamepad_Special_Right) return TEXT("Start");
+	if (Key == EKeys::Gamepad_DPad_Up) return TEXT("D-Pad hoch");
+	if (Key == EKeys::Gamepad_DPad_Down) return TEXT("D-Pad runter");
+	if (Key == EKeys::Gamepad_DPad_Left) return TEXT("D-Pad links");
+	if (Key == EKeys::Gamepad_DPad_Right) return TEXT("D-Pad rechts");
 	return Key.GetDisplayName(false).ToString();
 }
 
-// FKey-Name aus der Einstellungsdatei -> Taste (nur zulaessige Tasten).
+// FKey-Name aus der Einstellungsdatei -> Taste (Tastatur oder Gamepad, ohne die
+// fest reservierten Esc/Start). Die Aktionspruefung macht BFIsKeyAllowedForAction.
 inline bool BFKeyNameToKey(const FString& Name, FKey& OutKey)
 {
 	if (Name.IsEmpty()) return false;
 	const FName KeyName(*Name);
 	const FKey Key(KeyName);
-	if (!BFIsRebindableKey(Key)) return false;
+	if (!BFIsRebindableKey(Key) && !BFIsRebindablePadKey(Key)) return false;
 	OutKey = Key;
 	return true;
 }
 
 struct FBFKeyBindingTable
 {
-	FKey Keys[BFKeyActionCount];
+	FKey Keys[BFKeyActionCount][BFMaxBindingsPerAction];
 
 	FBFKeyBindingTable() { ResetDefaults(); }
 
 	void ResetDefaults()
 	{
 		for (int32 i = 0; i < BFKeyActionCount; ++i)
-			Keys[i] = BFKeyDefault(static_cast<EBFKeyAction>(i));
+			for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+				Keys[i][s] = EKeys::Invalid;
+		for (int32 i = 0; i < BFKeyActionCount; ++i)
+		{
+			const EBFKeyAction Action = static_cast<EBFKeyAction>(i);
+			for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+			{
+				const FKey Def = BFKeyDefault(Action, s);
+				if (Def.IsValid()) Keys[i][s] = Def;
+				else break;
+			}
+		}
 	}
 
-	FKey Get(EBFKeyAction Action) const
+	FKey Get(EBFKeyAction Action, int32 Slot) const
 	{
-		return BFKeyActionValid(Action) ? Keys[static_cast<int32>(Action)] : EKeys::Invalid;
+		if (!BFKeyActionValid(Action) || Slot < 0 || Slot >= BFMaxBindingsPerAction) return EKeys::Invalid;
+		return Keys[static_cast<int32>(Action)][Slot];
+	}
+
+	int32 NumBindings(EBFKeyAction Action) const
+	{
+		if (!BFKeyActionValid(Action)) return 0;
+		int32 Count = 0;
+		for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+			if (Keys[static_cast<int32>(Action)][s].IsValid()) ++Count;
+		return Count;
+	}
+
+	bool HasKey(EBFKeyAction Action, const FKey& Key) const
+	{
+		if (!BFKeyActionValid(Action)) return false;
+		for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+			if (Keys[static_cast<int32>(Action)][s] == Key) return true;
+		return false;
 	}
 };
 
-// Setzt eine Taste. Ist sie bereits einer anderen Aktion zugeordnet, werden
-// beide Aktionen getauscht (bleibt eindeutig). Rueckgabe false = Taste nicht
-// zulaessig, Tabelle unveraendert; OutMessage traegt dann den Hinweistext.
-inline bool BFSetKeyBinding(FBFKeyBindingTable& Table, EBFKeyAction Action, const FKey& NewKey, FString* OutMessage = nullptr)
+// Haengt eine Belegung an (ohne Toggle, ohne Duplikat), wenn ein Platz frei ist.
+inline bool BFAppendKeyBinding(FBFKeyBindingTable& Table, EBFKeyAction Action, const FKey& Key)
 {
-	if (!BFKeyActionValid(Action)) return false;
-	if (!BFIsRebindableKey(NewKey))
-	{
-		if (OutMessage)
-		{
-			*OutMessage = (NewKey == EKeys::Escape)
-				? FString(TEXT("Esc bleibt fest für Pause und kann nicht belegt werden."))
-				: FString(TEXT("Diese Taste ist nicht zulässig – bitte eine Tastaturtaste drücken."));
-		}
-		return false;
-	}
+	if (!BFIsKeyAllowedForAction(Action, Key)) return false;
+	if (Table.HasKey(Action, Key)) return false;
 	const int32 Index = static_cast<int32>(Action);
-	const FKey OldKey = Table.Keys[Index];
-	if (OldKey == NewKey)
+	for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
 	{
-		if (OutMessage) *OutMessage = FString::Printf(TEXT("%s: %s"), BFKeyActionLabel(Action), *BFKeyDisplayName(NewKey));
-		return true;
-	}
-	int32 OtherIndex = -1;
-	for (int32 i = 0; i < BFKeyActionCount; ++i)
-	{
-		if (i != Index && Table.Keys[i] == NewKey) { OtherIndex = i; break; }
-	}
-	if (OtherIndex >= 0)
-	{
-		Table.Keys[OtherIndex] = OldKey;
-		Table.Keys[Index] = NewKey;
-		if (OutMessage)
+		if (!Table.Keys[Index][s].IsValid())
 		{
-			*OutMessage = FString::Printf(TEXT("%s: %s (getauscht mit %s)"),
-				BFKeyActionLabel(Action), *BFKeyDisplayName(NewKey), BFKeyActionLabel(static_cast<EBFKeyAction>(OtherIndex)));
+			Table.Keys[Index][s] = Key;
+			return true;
 		}
-		return true;
 	}
-	Table.Keys[Index] = NewKey;
-	if (OutMessage) *OutMessage = FString::Printf(TEXT("%s: %s"), BFKeyActionLabel(Action), *BFKeyDisplayName(NewKey));
-	return true;
+	return false;
 }
 
-// Einstellungszeile "Key.<Id>=<FKey-Name>" anwenden. Rueckgabe true, wenn die
-// Zeile zur Tastenbelegung gehoert (auch bei ungueltigem Wert -> Standard
-// bleibt). Andere Zeilen bleiben unberuehrt.
+enum class EBFBindingEditResult : uint8
+{
+	InvalidKey,
+	Added,
+	Removed,
+	Full
+};
+
+// Menue-Bedienung (Mehrfachbelegung): neue Taste/Button/Achse anhaengen; ist
+// sie bei derselben Aktion schon belegt, wird sie entfernt. Andere Aktionen
+// duerfen dieselbe Taste ebenfalls nutzen (kein Tausch, keine Sperre).
+inline EBFBindingEditResult BFToggleKeyBinding(FBFKeyBindingTable& Table, EBFKeyAction Action, const FKey& Key, FString* OutMessage = nullptr)
+{
+	if (!BFKeyActionValid(Action) || !BFIsKeyAllowedForAction(Action, Key))
+	{
+		if (OutMessage)
+		{
+			if (Key == EKeys::Escape || Key == EKeys::Gamepad_Special_Right)
+				*OutMessage = FString(TEXT("Esc (Tastatur) und Start (Controller) bleiben fest für Pause."));
+			else if (BFIsGamepadKeyAction(Action))
+				*OutMessage = FString(TEXT("Für Controller-Aktionen bitte eine Controller-Taste/Achse verwenden."));
+			else if (BFIsSharedKeyAction(Action))
+				*OutMessage = FString(TEXT("Diese Eingabe ist nicht zulässig."));
+			else
+				*OutMessage = FString(TEXT("Hier bitte eine Tastaturtaste drücken (Esc bleibt Pause)."));
+		}
+		return EBFBindingEditResult::InvalidKey;
+	}
+	const int32 Index = static_cast<int32>(Action);
+	if (Table.HasKey(Action, Key))
+	{
+		// Entfernen und die restlichen Belegungen nach vorn ruecken (Slot 0 bleibt belegt).
+		for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+		{
+			if (Table.Keys[Index][s] != Key) continue;
+			for (int32 k = s; k + 1 < BFMaxBindingsPerAction; ++k) Table.Keys[Index][k] = Table.Keys[Index][k + 1];
+			Table.Keys[Index][BFMaxBindingsPerAction - 1] = EKeys::Invalid;
+			break;
+		}
+		if (OutMessage) *OutMessage = FString::Printf(TEXT("%s: %s entfernt"), BFKeyActionLabel(Action), *BFKeyDisplayName(Key));
+		return EBFBindingEditResult::Removed;
+	}
+	if (!BFAppendKeyBinding(Table, Action, Key))
+	{
+		if (OutMessage) *OutMessage = FString::Printf(TEXT("Maximal %d Belegungen je Aktion – eine vorhandene Eingabe erneut drücken entfernt sie."), BFMaxBindingsPerAction);
+		return EBFBindingEditResult::Full;
+	}
+	FString Others;
+	for (int32 i = 0; i < BFKeyActionCount; ++i)
+	{
+		if (i == Index) continue;
+		const EBFKeyAction Other = static_cast<EBFKeyAction>(i);
+		if (Table.HasKey(Other, Key))
+		{
+			if (!Others.IsEmpty()) Others += TEXT(", ");
+			Others += BFKeyActionLabel(Other);
+		}
+	}
+	if (OutMessage)
+	{
+		if (!Others.IsEmpty())
+			*OutMessage = FString::Printf(TEXT("%s: %s hinzugefügt (löst auch aus: %s)"), BFKeyActionLabel(Action), *BFKeyDisplayName(Key), *Others);
+		else
+			*OutMessage = FString::Printf(TEXT("%s: %s hinzugefügt"), BFKeyActionLabel(Action), *BFKeyDisplayName(Key));
+	}
+	return EBFBindingEditResult::Added;
+}
+
+// Einstellungszeile "Key.<Id>=<Name>,<Name>,..." anwenden. Leerer Wert leert
+// die Aktion. Rueckgabe true, wenn die Zeile zur Belegung gehoert (auch bei
+// ungueltigen Namen -> diese werden uebergangen). Andere Zeilen bleiben unberuehrt.
 inline bool BFApplyKeyBindingLine(const FString& Key, const FString& Value, FBFKeyBindingTable& Table)
 {
 	if (!Key.StartsWith(TEXT("Key."), ESearchCase::CaseSensitive)) return false;
+	const FString Id = Key.Mid(4);
 	EBFKeyAction Action;
-	if (!BFKeyActionFromId(Key.Mid(4), Action)) return false;
-	FKey NewKey;
-	if (BFKeyNameToKey(Value, NewKey)) BFSetKeyBinding(Table, Action, NewKey);
+	if (!BFKeyActionFromId(Id, Action)) return false;
+	const int32 Index = static_cast<int32>(Action);
+	// Alte Ids RollLeft/RollRight nur ergaenzen (Standard-Gamepadbelegung LB/RB
+	// bleibt erhalten), sonst die Aktion neu aufbauen.
+	const bool bLegacyAlias = Id.Equals(TEXT("RollLeft"), ESearchCase::IgnoreCase) || Id.Equals(TEXT("RollRight"), ESearchCase::IgnoreCase);
+	// Werte sammeln: leerer Wert leert die Aktion; ein nicht leerer Wert ohne
+	// gueltige Eingabe laesst die Aktion unveraendert (Schutz vor Tippfehlern).
+	TArray<FKey> Parsed;
+	TArray<FString> Tokens;
+	Value.ParseIntoArray(Tokens, TEXT(","), false);
+	for (FString Token : Tokens)
+	{
+		Token = Token.TrimStartAndEnd();
+		FKey NewKey;
+		if (BFKeyNameToKey(Token, NewKey) && BFIsKeyAllowedForAction(Action, NewKey)) Parsed.Add(NewKey);
+	}
+	if (!bLegacyAlias)
+	{
+		if (!Parsed.IsEmpty() || Value.TrimStartAndEnd().IsEmpty())
+		{
+			for (int32 s = 0; s < BFMaxBindingsPerAction; ++s) Table.Keys[Index][s] = EKeys::Invalid;
+		}
+	}
+	for (const FKey& NewKey : Parsed) BFAppendKeyBinding(Table, Action, NewKey);
 	return true;
 }
 
-// Alle Zeilen der Tastenbelegung fuer die Einstellungsdatei.
+// Alle Zeilen der Belegung fuer die Einstellungsdatei.
 inline FString BFSerializeKeyBindings(const FBFKeyBindingTable& Table)
 {
 	FString Out;
 	for (int32 i = 0; i < BFKeyActionCount; ++i)
 	{
 		const EBFKeyAction Action = static_cast<EBFKeyAction>(i);
-		Out += FString::Printf(TEXT("Key.%s=%s\n"), BFKeyActionId(Action), *Table.Get(Action).GetFName().ToString());
+		FString List;
+		for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+		{
+			const FKey K = Table.Get(Action, s);
+			if (!K.IsValid()) continue;
+			if (!List.IsEmpty()) List += TEXT(",");
+			List += K.GetFName().ToString();
+		}
+		Out += FString::Printf(TEXT("Key.%s=%s\n"), BFKeyActionId(Action), *List);
 	}
 	return Out;
 }

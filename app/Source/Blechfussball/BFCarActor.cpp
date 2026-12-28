@@ -15,6 +15,7 @@
 #include "BFDebug.h"
 #include "BFPhysics.h"
 #include "BFCarUserData.h"
+#include "BFCarCatalog.h"
 
 namespace
 {
@@ -218,6 +219,18 @@ ABFCarActor::ABFCarActor()
 	WheelFR = MakeProc(TEXT("WheelFR"));
 	WheelRL = MakeProc(TEXT("WheelRL"));
 	WheelRR = MakeProc(TEXT("WheelRR"));
+	auto MakePack = [&](const TCHAR* Name) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* M = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		M->SetupAttachment(Root);
+		M->SetMobility(EComponentMobility::Movable);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		M->SetGenerateOverlapEvents(false);
+		M->SetVisibility(false);
+		return M;
+	};
+	PackBody = MakePack(TEXT("PackBody"));
+	PackWheels = { MakePack(TEXT("PackWheelFL")), MakePack(TEXT("PackWheelFR")), MakePack(TEXT("PackWheelRL")), MakePack(TEXT("PackWheelRR")) };
 	FlameMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Flame"));
 	FlameMesh->SetupAttachment(Root);
 	FlameMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -496,6 +509,7 @@ void ABFCarActor::BeginPlay()
 	if (!PlayerNameText.IsEmpty()) NameTag->SetText(FText::FromString(PlayerNameText));
 	ApplyVisualChildOffsets(bNewPivot);
 	SetTeamVisual(Team);
+	ApplyCarModel();
 }
 
 void ABFCarActor::ApplyVisualChildOffsets(bool bNewPivot)
@@ -521,6 +535,67 @@ FVector ABFCarActor::GetOrbitCenter() const
 	return BFConfig::BFCameraOrbitCenter(GetDisplayedSimPos());
 }
 
+void ABFCarActor::OnRep_CarModel()
+{
+	ApplyCarModel();
+}
+
+void ABFCarActor::ApplyCarModel()
+{
+	// Vor BeginPlay ist nichts zu tun: BeginPlay ruft am Ende selbst auf.
+	if (!HasActorBegunPlay() && !IsActorBeginningPlay()) return;
+	const FBFCarModel* Model = BFGetCarModel(CarModel);
+	if (!Model)
+	{
+		return; // Standard-Auto bleibt wie in BeginPlay aufgebaut.
+	}
+	const TCHAR* TeamName = Team == 0 ? TEXT("blue") : TEXT("orange");
+	auto Load = [&](const FString& Name)
+	{
+		return FString::Printf(TEXT("/Game/Cars/Pack/%s/%s.%s"), Model->Id, *Name, *Name);
+	};
+	UStaticMesh* Body = LoadObject<UStaticMesh>(nullptr, *Load(FString::Printf(TEXT("SM_%s_body"), Model->Id)));
+	UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, *Load(FString::Printf(TEXT("MI_%s_%s"), Model->Id, TeamName)));
+	static const TCHAR* WheelNames[4] = { TEXT("FL"), TEXT("FR"), TEXT("RL"), TEXT("RR") };
+	UStaticMesh* Wheels[4] = {};
+	bool bComplete = Body && Paint;
+	for (int32 i = 0; i < 4; ++i)
+	{
+		Wheels[i] = LoadObject<UStaticMesh>(nullptr, *Load(FString::Printf(TEXT("SM_%s_wheel_%s"), Model->Id, WheelNames[i])));
+		bComplete &= Wheels[i] != nullptr;
+	}
+	if (!bComplete)
+	{
+		UE_LOG(LogTemp, Error, TEXT("Auto %s unvollstaendig - Standard-Auto bleibt sichtbar"), Model->Id);
+		return;
+	}
+	bUsesPackModel = true;
+	for (UProceduralMeshComponent* P : {CarBodyMesh, WheelFL, WheelFR, WheelRL, WheelRR})
+		if (P) P->SetVisibility(false, true); // inkl. Naben
+	// Katalogmasse gelten fuer rl_nah; custom skaliert wie das Standard-Auto.
+	const float S = BFConfig::BFCarFitHitboxActive() ? 1.f : BFConfig::BFCarVisualScaleRuntime() / 0.7f;
+	const bool bNewPivot = GetBFCarPivot() != 0;
+	const FVector Shift = bNewPivot ? FVector::ZeroVector : FVector(0.f, 0.f, -BFConfig::BFCarVisualCenterZRuntime());
+	const FVector Base = FVector(BFConfig::OctaneHitboxOffsetX, 0.f, BFConfig::OctaneFloorZ) + Shift;
+	PackBody->SetStaticMesh(Body);
+	PackBody->SetMaterial(0, Paint);
+	PackBody->SetRelativeLocation(Base);
+	PackBody->SetRelativeScale3D(FVector(S));
+	PackBody->SetVisibility(true);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		PackWheels[i]->SetStaticMesh(Wheels[i]);
+		PackWheels[i]->SetMaterial(0, Paint);
+		PackWheels[i]->SetRelativeLocation(Base + FVector(Model->WheelX[i], Model->WheelY[i], Model->WheelZ[i]) * S);
+		PackWheels[i]->SetRelativeScale3D(FVector(S));
+		PackWheels[i]->SetVisibility(true);
+	}
+	const float RoofZ = BFConfig::OctaneFloorZ + Model->RoofZ * S;
+	if (NameTag) NameTag->SetRelativeLocation(Shift + FVector(BFConfig::OctaneHitboxOffsetX, 0.f, RoofZ + 8.f));
+	if (FlameMesh) FlameMesh->SetRelativeLocation(Base + FVector(-72.f, 0.f, 20.f) * S);
+	UE_LOG(LogTemp, Log, TEXT("Auto geladen: %s (Slot %d, Team %d)"), Model->Id, Slot, Team);
+}
+
 void ABFCarActor::OnRep_Team()
 {
 	SetTeamVisual(Team);
@@ -530,6 +605,7 @@ void ABFCarActor::SetTeamVisual(int32 InTeam)
 {
 	Team = InTeam;
 	if (NameTag) NameTag->TextRenderColor = InTeam == 0 ? FColor(80, 160, 255) : FColor(255, 150, 40);
+	if (bUsesPackModel) ApplyCarModel(); // Team-Textur
 	const FLinearColor TeamCol = InTeam == 0 ? FLinearColor(0.1f, 0.45f, 1.0f) : FLinearColor(1.0f, 0.55f, 0.08f);
 	const FLinearColor HubCol = InTeam == 0 ? FLinearColor(0.4f, 0.8f, 1.6f) : FLinearColor(1.6f, 0.9f, 0.3f);
 	// Teamfarbe auch nach BeginPlay noch setzen (SpawnActor ruft BeginPlay
@@ -558,6 +634,7 @@ void ABFCarActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ABFCarActor, Slot);
 	DOREPLIFETIME(ABFCarActor, Team);
+	DOREPLIFETIME(ABFCarActor, CarModel);
 	DOREPLIFETIME(ABFCarActor, SimPos);
 	DOREPLIFETIME(ABFCarActor, SimVel);
 	DOREPLIFETIME(ABFCarActor, SimRot);
@@ -638,6 +715,13 @@ void ABFCarActor::Tick(float DeltaSeconds)
 		ApplySpin(WheelFR, WheelSpinRadFront);
 		ApplySpin(WheelRL, WheelSpinRadRear);
 		ApplySpin(WheelRR, WheelSpinRadRear);
+	}
+	const FBFCarModel* PackModel = bUsesPackModel ? BFGetCarModel(CarModel) : nullptr;
+	if (PackModel && bSimActive)
+	{
+		const float Vf = SimVel.Dot(SimRot.RotateVector(FVector(1.f, 0.f, 0.f)));
+		PackSpinRad = FMath::Fmod(PackSpinRad + Vf * DeltaSeconds / (PackModel->WheelRadius * PackBody->GetRelativeScale3D().Z), 2.f * PI);
+		for (UStaticMeshComponent* W : PackWheels) W->SetRelativeRotation(FQuat(FVector(0.f, 1.f, 0.f), PackSpinRad));
 	}
 	// P8: Hitbox-/Rad-Debug als sichtbare Komponenten (Sichtbarkeit +
 	// Box-Geometrie je Backend pro Tick).

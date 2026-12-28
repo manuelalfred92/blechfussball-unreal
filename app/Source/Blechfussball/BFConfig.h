@@ -461,5 +461,5 @@ namespace BFConfig
 	// Sim-Schritts gelten als Teleport (Reset/Kickoff/Respawn).
 	constexpr float CarRenderSnapDistance = 2.f * BoostMaxSpeed / TickRate;  // 76,7 uu
 	constexpr float BallRenderSnapDistance = 2.f * BallMaxSpeed / TickRate;  // 200 uu
-	constexpr int32 ProtocolVersion = 3;
+	constexpr int32 ProtocolVersion = 4; // 4: Autowahl (CarModel)
 }

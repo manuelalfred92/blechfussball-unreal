@@ -16,5 +16,6 @@ public:
 	UPROPERTY(Replicated) uint64 PeerId = 0;
 	UPROPERTY(Replicated) int32 PingMs = 0;
 	UPROPERTY(Replicated) FString PlayerNameText;
+	int32 CarModel = 0; // nur auf dem Host: gewaehltes Sichtmodell des Spielers
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 };

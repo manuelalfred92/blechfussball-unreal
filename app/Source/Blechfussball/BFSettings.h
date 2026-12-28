@@ -18,6 +18,7 @@ struct BFSettingsData
 	FString Profile = TEXT("rl_nah");
 	int32 CameraRev = 0; // P12-2: Merker der Profil-Kamera-Defaults (Migration)
 	bool bNightMode = false; // N2: Arena-Nachtmodus (Standard false = Tag)
+	int32 CarModel = 0; // gewaehltes Sichtmodell (BFCarCatalog.h, 0 = Standard)
 	float Sensitivity = 1.0f;
 	// Tastatur-Tastenbelegung (im Menue/Pausenmenue aenderbar; Standard = bisherige feste Belegung).
 	FBFKeyBindingTable KeyBindings;
@@ -30,3 +31,5 @@ int32 BFParseNightModeFromCommandLine(const FString& CommandLine);
 // Vorrang: CLI-Token > Autoshot (ohne Token immer Tag) > gespeicherte Einstellung.
 bool BFResolveNightModeValue(int32 CommandLineNight, bool bAutoShot, bool bSavedNight);
 bool BFResolveNightMode();
+// -bf.Car=N hat Vorrang vor der gespeicherten Auswahl (wird nicht gespeichert).
+int32 BFResolveCarModel();

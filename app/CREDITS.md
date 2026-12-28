@@ -58,3 +58,12 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 ## Unreal Engine
 - Unterliegt den Lizenzbedingungen von Epic Games (Hinweis; kein Text kopiert).
+
+## Waehlbare Autos (BFCarCatalog.h, Import `tools/ue/import_cars.py` nach `/Game/Cars/Pack`)
+Quellen in `tools/art/cars_src/`, Umwandlung `tools/art/convert_cars.py` (Teamfarbe und Licht eingebacken, Masse angepasst, Raeder getrennt).
+
+- **Turquesa, Pudim, Faisca, Itatiaia, Vibora**: "rally-cars-low-poly-3d-models" von Kayque Rotondo, CC0 1.0, https://github.com/kayquer/rally-cars-low-poly-3d-models
+- **Hatchback**: "Car Hatchback" von Kay Lousberg, CC0 1.0, https://poly.pizza/m/BG0KAhmGDt
+- **Kompakt GT**: "(FREE) 1995 Fiat Punto GT" von lionsharp, **CC BY 4.0**, https://sketchfab.com/3d-models/48db6facb4b64e99b60f36b8c01185e1 - geaendert: Markenzeichen/Kennzeichen entfernt, Dreiecke reduziert, Masse und Farben angepasst.
+- **Transporter**: "(FREE) Zuk 3D model" von lionsharp, **CC BY 4.0**, https://sketchfab.com/3d-models/bb4OJb5V4L0hgYjM3vtGvPB7ZMt - geaendert wie oben.
+- CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

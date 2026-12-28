@@ -1,0 +1,39 @@
+// Erzeugt von tools/art/convert_cars.py - nicht von Hand aendern.
+#pragma once
+#include "CoreMinimal.h"
+
+// Waehlbare Sichtmodelle (nur Optik, Hitbox und Physik bleiben gleich).
+// Index 0 ist das bisherige Standard-Auto, 1.. die Eintraege unten.
+// Masse in uu: X vorn, Y rechts, Z ueber dem Boden.
+struct FBFCarModel
+{
+	const TCHAR* Id;
+	const TCHAR* Title;
+	float WheelX[4]; // FL, FR, RL, RR
+	float WheelY[4];
+	float WheelZ[4];
+	float WheelRadius;
+	float RoofZ;
+};
+
+constexpr int32 BFCarModelCount = 9; // inkl. Standard
+inline const FBFCarModel* BFGetCarModel(int32 Index)
+{
+	static const FBFCarModel Models[] = {
+		{TEXT("turquesa"), TEXT("Turquesa"), {39.985f, 39.985f, -42.068f, -42.068f}, {-31.324f, 31.371f, -31.123f, 31.170f}, {10.382f, 10.382f, 10.382f, 10.382f}, 10.382f, 47.327f},
+		{TEXT("pudim"), TEXT("Pudim"), {42.630f, 42.630f, -42.489f, -42.489f}, {-32.394f, 32.394f, -31.972f, 31.972f}, {10.728f, 10.728f, 10.728f, 10.728f}, 10.728f, 55.588f},
+		{TEXT("hatchback"), TEXT("Hatchback"), {38.336f, 38.336f, -42.557f, -42.557f}, {-34.058f, 34.060f, -34.058f, 34.060f}, {11.660f, 11.660f, 11.660f, 11.660f}, 11.660f, 59.473f},
+		{TEXT("faisca"), TEXT("Faisca"), {38.537f, 38.537f, -38.206f, -38.206f}, {-32.153f, 32.153f, -31.756f, 31.756f}, {10.254f, 10.254f, 10.254f, 10.254f}, 10.254f, 49.382f},
+		{TEXT("itatiaia"), TEXT("Itatiaia"), {39.091f, 39.091f, -36.061f, -36.061f}, {-29.455f, 29.455f, -29.091f, 29.091f}, {10.152f, 10.152f, 10.152f, 10.152f}, 10.152f, 56.482f},
+		{TEXT("vibora"), TEXT("Vibora"), {40.187f, 40.187f, -40.929f, -40.929f}, {-30.072f, 30.072f, -29.677f, 29.677f}, {10.222f, 10.222f, 10.222f, 10.222f}, 10.222f, 39.755f},
+		{TEXT("kompakt"), TEXT("Kompakt GT"), {37.806f, 37.811f, -46.205f, -46.222f}, {-28.973f, 29.197f, -29.044f, 28.983f}, {9.910f, 9.915f, 9.748f, 9.663f}, 9.618f, 59.927f},
+		{TEXT("transporter"), TEXT("Transporter"), {47.494f, 47.494f, -32.239f, -32.239f}, {-22.938f, 22.938f, -22.938f, 22.938f}, {10.009f, 10.009f, 10.009f, 10.009f}, 10.009f, 61.767f},
+	};
+	return (Index >= 1 && Index < BFCarModelCount) ? &Models[Index - 1] : nullptr;
+}
+inline int32 BFClampCarModel(int32 Index) { return (Index >= 0 && Index < BFCarModelCount) ? Index : 0; }
+inline FString BFCarModelTitle(int32 Index)
+{
+	const FBFCarModel* M = BFGetCarModel(Index);
+	return M ? FString(M->Title) : FString(TEXT("Standard"));
+}

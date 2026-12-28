@@ -107,30 +107,88 @@ inline FBFInput BFBuildInput(const FBFKeyboardAxes& Keyboard, const FBFGamepadAx
 	return In;
 }
 
-// Tastenbelegung (Nutzerauftrag 28.12.2026): bildet den Tastatur-Zustand aus
-// der konfigurierbaren Tabelle (BFKeyBindings.h). Die Zuordnung der Tasten zu
-// den Achsen/Buttons ist dieselbe wie zuvor bei fester Belegung:
-//   Vorwaerts/Rueckwaerts -> Throttle (+1/-1) und Pitch (wie W/S)
-//   Rechts/Links         -> Steer (+1/-1) und Yaw
-//   Roll rechts/links    -> Roll (+1/-1) und AirRoll
-//   Springen/Boost/Drift -> Jump/Boost/Drift
-// IsDown kapselt die Engine-Abfrage (PollInput: IsInputKeyDown), damit die
-// Logik ohne Welt/Controller testbar bleibt.
-inline FBFKeyboardAxes BFBuildKeyboardAxes(const FBFKeyBindingTable& Keys, TFunctionRef<bool(const FKey&)> IsDown)
+// Tastenbelegung (28.12.2026, Mehrfachbelegung): ist irgendeine Tastaturtaste
+// der Aktion gedrueckt? KbDown kapselt die Engine-Abfrage (IsInputKeyDown).
+inline bool BFIsKeyboardActionDown(const FBFKeyBindingTable& Keys, EBFKeyAction Action, TFunctionRef<bool(const FKey&)> KbDown)
 {
-	auto Down = [&IsDown, &Keys](EBFKeyAction Action) -> float
+	for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
 	{
-		return IsDown(Keys.Get(Action)) ? 1.f : 0.f;
+		const FKey K = Keys.Get(Action, s);
+		if (!K.IsValid() || K.IsGamepadKey()) continue;
+		if (KbDown(K)) return true;
+	}
+	return false;
+}
+
+// Ist irgendeine Gamepad-Taste/Achse der Aktion ausgelenkt/gedrueckt?
+// PadRaw liefert den Rohwert (PlayerInput->GetRawKeyValue: Button 0/1,
+// Stick -1..1, Trigger 0..1).
+inline bool BFIsGamepadActionDown(const FBFKeyBindingTable& Keys, EBFKeyAction Action, TFunctionRef<float(const FKey&)> PadRaw, float Threshold = 0.5f)
+{
+	for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+	{
+		const FKey K = Keys.Get(Action, s);
+		if (!K.IsValid() || !K.IsGamepadKey()) continue;
+		if (FMath::Abs(PadRaw(K)) > Threshold) return true;
+	}
+	return false;
+}
+
+// Baut den FBFInput aus der konfigurierbaren Belegung (Tastatur + Controller).
+// Zuordnung wie bisher, zusaetzlich:
+//   - Controller-Achsen (Gas/Bremse/Lenken/Nicken/Rollen) kommen aus der
+//     Tabelle; Sticks mit Deadzone 0.25 und Rescale, Trigger 0..1, Buttons 0/1.
+//   - Freeroll links/rechts (Tastatur Q/E, Controller LB/RB, umbelegbar) rollt
+//     um die Laengsachse und addiert sich zur analogen Roll-Achse.
+//   - Mehrfachbelegung: alle Belegungen einer Aktion sind ODER-verknuepft;
+//     dieselbe Taste darf mehrere Aktionen ausloesen.
+//   - Tastatur-Vorrang bleibt: eine gedrueckte Tastaturtaste schlaegt die
+//     zugehoerige Gamepad-Achse (BFKeyboardOrGamepad).
+// KbDown und PadRaw kapseln die Engine-Abfragen, damit die Logik ohne Welt
+// und ohne Hardware testbar bleibt.
+inline FBFInput BFBuildBoundInput(const FBFKeyBindingTable& Keys,
+	TFunctionRef<bool(const FKey&)> KbDown,
+	TFunctionRef<float(const FKey&)> PadRaw)
+{
+	auto KbAction = [&Keys, &KbDown](EBFKeyAction A) { return BFIsKeyboardActionDown(Keys, A, KbDown); };
+	auto KbAxis = [&KbAction](EBFKeyAction Positive, EBFKeyAction Negative) -> float
+	{
+		return (KbAction(Positive) ? 1.f : 0.f) - (KbAction(Negative) ? 1.f : 0.f);
 	};
-	FBFKeyboardAxes Keyboard;
-	Keyboard.Throttle = Down(EBFKeyAction::Forward) - Down(EBFKeyAction::Backward);
-	Keyboard.Steer = Down(EBFKeyAction::SteerRight) - Down(EBFKeyAction::SteerLeft);
-	Keyboard.Pitch = Keyboard.Throttle;
-	Keyboard.Yaw = Keyboard.Steer;
-	Keyboard.Roll = Down(EBFKeyAction::RollRight) - Down(EBFKeyAction::RollLeft);
-	Keyboard.AirRoll = Keyboard.Roll;
-	Keyboard.bJump = IsDown(Keys.Get(EBFKeyAction::Jump));
-	Keyboard.bBoost = IsDown(Keys.Get(EBFKeyAction::Boost));
-	Keyboard.bDrift = IsDown(Keys.Get(EBFKeyAction::Drift));
-	return Keyboard;
+	auto PadAction = [&Keys, &PadRaw](EBFKeyAction A) { return BFIsGamepadActionDown(Keys, A, PadRaw); };
+	auto PadAxis = [&Keys, &PadRaw](EBFKeyAction Action, bool bDeadZone, bool bUnipolar) -> float
+	{
+		float Sum = 0.f;
+		for (int32 s = 0; s < BFMaxBindingsPerAction; ++s)
+		{
+			const FKey K = Keys.Get(Action, s);
+			if (!K.IsValid() || !K.IsGamepadKey()) continue;
+			const float Raw = PadRaw(K);
+			if (bDeadZone) Sum += BFApplyGamepadDeadZone(Raw);
+			else if (bUnipolar) Sum += FMath::Clamp(Raw, 0.f, 1.f);
+			else Sum += FMath::Clamp(Raw, -1.f, 1.f);
+		}
+		return bUnipolar ? FMath::Clamp(Sum, 0.f, 1.f) : FMath::Clamp(Sum, -1.f, 1.f);
+	};
+
+	const float KbThrottle = KbAxis(EBFKeyAction::Forward, EBFKeyAction::Backward);
+	const float KbSteer = KbAxis(EBFKeyAction::SteerRight, EBFKeyAction::SteerLeft);
+	const float KbRoll = KbAxis(EBFKeyAction::FreeRollRight, EBFKeyAction::FreeRollLeft);
+	const float PadThrottle = PadAxis(EBFKeyAction::PadThrottle, false, true) - PadAxis(EBFKeyAction::PadBrake, false, true);
+	const float PadSteer = PadAxis(EBFKeyAction::PadSteer, true, false);
+	const float PadPitch = PadAxis(EBFKeyAction::PadPitch, true, false);
+	const float PadRoll = PadAxis(EBFKeyAction::PadRoll, true, false);
+	const float PadFreeRoll = (PadAction(EBFKeyAction::FreeRollRight) ? 1.f : 0.f) - (PadAction(EBFKeyAction::FreeRollLeft) ? 1.f : 0.f);
+
+	FBFInput In;
+	In.Throttle = BFKeyboardOrGamepad(KbThrottle, PadThrottle);
+	In.Steer = BFKeyboardOrGamepad(KbSteer, PadSteer);
+	In.Pitch = BFKeyboardOrGamepad(KbThrottle, PadPitch);
+	In.Yaw = BFKeyboardOrGamepad(KbSteer, PadSteer);
+	In.Roll = BFKeyboardOrGamepad(KbRoll, FMath::Clamp(PadRoll + PadFreeRoll, -1.f, 1.f));
+	In.AirRoll = In.Roll;
+	In.Jump = KbAction(EBFKeyAction::Jump) || PadAction(EBFKeyAction::PadJump);
+	In.Boost = KbAction(EBFKeyAction::Boost) || PadAction(EBFKeyAction::PadBoost);
+	In.Drift = KbAction(EBFKeyAction::Drift) || PadAction(EBFKeyAction::PadDrift);
+	return In;
 }
