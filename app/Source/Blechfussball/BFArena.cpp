@@ -1128,7 +1128,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// nicht verdeckt; die Deckenrampe lag bisher gar nicht vor.
 		// Physik unveraendert (nur Optik, NoCollision).
 		// Rampen-UV sind Welt/100 uu: UVTiling 100/275 ergibt ~275 uu pro Wandkachel.
-		CreateArenaRampMesh(World, Geom.FloorWallRamps, TEXT("BFArenaRampMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
+		const BFArenaGeometry::FBFMesh VisualFloorRamps = BFArenaGeometry::BuildVisualFloorWallRamps();
+		CreateArenaRampMesh(World, VisualFloorRamps, TEXT("BFArenaRampMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		CreateArenaRampMesh(World, Geom.WallCeilingRamps, TEXT("BFArenaCeilRampMesh"), FLinearColor(0.38f, 0.48f, 0.62f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		// P9-Feedback 11: Rampen-Endkappen an der Toroeffnung sichtbar machen.
 		// P12j: Die Endkappen entfallen (Stirnwand-Rampe laeuft zum Torpfosten
@@ -1159,8 +1160,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			CreateArenaRampMesh(World, GoalCaps, TEXT("BFArenaGoalCapMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 			UE_LOG(LogTemp, Log, TEXT("P9-Feedback 11: Tor-Rampenkappen %d Dreiecke sichtbar"), GoalCaps.TriangleCount());
 		}
-		UE_LOG(LogTemp, Log, TEXT("P9-Rampen: FloorWallRamps %d Dreiecke, WallCeilingRamps %d Dreiecke (Radius %g)"),
-			Geom.FloorWallRamps.TriangleCount(), Geom.WallCeilingRamps.TriangleCount(), BFArenaGeometry::FloorWallRampRadius);
+		UE_LOG(LogTemp, Log, TEXT("P9-Rampen: FloorWallRamps Kollision %d / Sicht %d Dreiecke, WallCeilingRamps %d Dreiecke (Radius %g)"),
+			Geom.FloorWallRamps.TriangleCount(), VisualFloorRamps.TriangleCount(), Geom.WallCeilingRamps.TriangleCount(), BFArenaGeometry::FloorWallRampRadius);
 	}
 	// --- Boost-Pads (Positionen identisch zur Simulation) ---
 	// G3 (Nutzerfeedback): Pads 20 % kleiner, flach, orange wie eingelassene LEDs.

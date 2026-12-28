@@ -270,3 +270,21 @@ bool FBFArenaGeometryDeterminism::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaGeometryVisualRampClearance, TEXT("Blechfussball.Arena.VisualRampClearance"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFArenaGeometryVisualRampClearance::RunTest(const FString& Parameters)
+{
+	const FBFMesh Collision = Build().FloorWallRamps;
+	const FBFMesh Visual = BuildVisualFloorWallRamps();
+	TestTrue(TEXT("Sicht-Rampe nicht leer"), !Visual.IsEmpty() && Visual.TriangleCount() > 100);
+	float CollMinAbsY = TNumericLimits<float>::Max();
+	for (const FVector& P : Collision.Vertices) CollMinAbsY = FMath::Min(CollMinAbsY, FMath::Abs(P.Y));
+	TestTrue(FString::Printf(TEXT("Kollision erreicht GoalHalfWidth (min|Y|=%.2f)"), CollMinAbsY), Near(CollMinAbsY, GoalHalfWidth, 0.05f));
+	float VisMinAbsY = TNumericLimits<float>::Max();
+	for (const FVector& P : Visual.Vertices) VisMinAbsY = FMath::Min(VisMinAbsY, FMath::Abs(P.Y));
+	const float FrameOuterY = GoalHalfWidth + 80.f;
+	TestTrue(FString::Printf(TEXT("Sicht-Rampe beginnt an Rahmen-Aussenkante (min|Y|=%.2f >= %.2f)"), VisMinAbsY, FrameOuterY), VisMinAbsY >= FrameOuterY - 0.05f);
+	TestTrue(TEXT("Sicht-Rampe hat volle Hoehe 256"), MeshMaxZ(Visual) > 255.f);
+	return true;
+}

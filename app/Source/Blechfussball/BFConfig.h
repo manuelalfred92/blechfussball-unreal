@@ -153,7 +153,7 @@ namespace BFConfig
 	// Profil (rl_nah 0,7; custom 1,1 = 209 x 116,6 x 89,5 cm), Unterkante
 	// bleibt auf dem Boden, CarVisualHeightScale 1.0.
 	// Die Modellmitte liegt bei BFCarVisualCenterZRuntime() cm ueber dem
-	// Sim-Ursprung (custom: 27,76; rl_nah: 11,48). P9-Fahrtest-Feedback 11: Der Actor-Ursprung liegt auf der
+	// Sim-Ursprung (custom: 27,76; rl_nah: ~14,176, Hitbox-Fit). P9-Fahrtest-Feedback 11: Der Actor-Ursprung liegt auf der
 	// Sichtmitte (BFCarVisualOrigin = SimPos + (0,0,27,76) in der
 	// Welt-Hochachse, NICHT mit SimRot gedreht), das Sichtmodell ist um
 	// seinen Modellursprung (BBox-Mitte) zentriert. Damit rotieren
@@ -171,7 +171,7 @@ namespace BFConfig
 	// (cm, BBox-Mitte (0,0,0)); als Versatz relativ zum Sim-Ursprung:
 	// CarVisualCenterX = 0, CarVisualCenterY = 0; Laufzeit-Z via
 	// BFCarVisualCenterZRuntime() (custom: 27,76 = 40,7 * 1,1 - 17,01;
-	// rl_nah: 11,48; Unterkante auf dem Boden).
+	// rl_nah: ~14,176 mit Z-Skala des Hitbox-Fits; Unterkante auf dem Boden).
 	constexpr float CarVisualCenterX = 0.0f;
 	constexpr float CarVisualCenterY = 0.0f;
 	constexpr float CarVisualCenterZ = 27.76f;
@@ -249,8 +249,8 @@ namespace BFConfig
 	constexpr float ShapeHullBBoxOffsetY = 0.0f;
 	constexpr float ShapeHullBBoxOffsetZ = 18.25f;
 
-	// P12: Sichtmassstab/Sichtmitte aus dem aktiven Profil (rl_nah: 0,7 ->
-	// CenterZ 11,48; custom: 1,1 -> CenterZ 27,76). Die compile-time
+	// P12: Sichtmassstab/Sichtmitte aus dem aktiven Profil (rl_nah: pro Achse
+	// in die Octane-Hitbox -> CenterZ ~14,176; custom: 1,1 -> CenterZ 27,76). Die compile-time
 	// Konstanten CarVisualScale/CarVisualCenterZ bleiben als custom-Referenz.
 	// Modell-Unterkante relativ zur Modellmitte (P12e: 74,5 cm hoch bei x1,0:
 	// -40,7 .. +33,81, s. CarUserRoofZ).
@@ -259,9 +259,39 @@ namespace BFConfig
 	{
 		return GetBFPhysicsProfileData().CarVisualScale;
 	}
+	// C (Nutzerfeedback: Optik des Autos stimmt nicht mit der Hitbox):
+	// rl_nah passt das Sichtmodell pro Achse in die Octane-Hitbox ein:
+	// Laenge 120,507 (X -46,378..+74,130, Mitte 13,876), Breite 86,699,
+	// Oberkante = Hitbox-Oberkante 57,095 ueber Boden (= OctaneHitboxMaxZ -
+	// OctaneFloorZ), Unterkante bleibt auf dem Boden. Modellmasse bei
+	// Skalierung 1,0: 190 x 97,2 x 74,51 (Z -40,7..+33,81).
+	// custom bleibt beim bisherigen Einheitsmassstab (CarVisualScale 1,1).
+	constexpr float CarUserModelLength = 190.0f;
+	constexpr float CarUserModelWidth = 97.2f;
+	constexpr float CarUserModelHeight = 74.51f;
+	inline bool BFCarFitHitboxActive()
+	{
+		return GetBFPhysicsProfile() == EBFPhysicsProfile::RLNah;
+	}
+	inline float BFCarVisualScaleXRuntime()
+	{
+		return BFCarFitHitboxActive() ? (OctaneHitboxLength / CarUserModelLength) : BFCarVisualScaleRuntime();
+	}
+	inline float BFCarVisualScaleYRuntime()
+	{
+		return BFCarFitHitboxActive() ? (OctaneHitboxWidth / CarUserModelWidth) : BFCarVisualScaleRuntime();
+	}
+	inline float BFCarVisualScaleZRuntime()
+	{
+		return BFCarFitHitboxActive() ? ((OctaneHitboxMaxZ - OctaneFloorZ) / CarUserModelHeight) : BFCarVisualScaleRuntime();
+	}
+	inline FVector BFCarVisualScaleVectorRuntime()
+	{
+		return FVector(BFCarVisualScaleXRuntime(), BFCarVisualScaleYRuntime(), BFCarVisualScaleZRuntime());
+	}
 	inline float BFCarVisualCenterZRuntime()
 	{
-		return -CarVisualBottomZ * BFCarVisualScaleRuntime() + OctaneFloorZ;
+		return -CarVisualBottomZ * BFCarVisualScaleZRuntime() + OctaneFloorZ;
 	}
 
 	// Kamera-Orbitzentrum (P9-Fahrtest-Feedback 9/11): Die Verfolgerkamera

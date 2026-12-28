@@ -6,7 +6,7 @@
 // Actor = Sichtmitte (SimPos + (0,0,CenterZRuntime) Welt-Hochachse), Kinder ohne
 // Versatz: Welt = Sichtmitte + Rot*V. Debug-Hitbox/-Raeder: SimPos + Rot*S
 // in beiden Modi, ohne Ausgleich. P12: Sichtmassstab/CenterZ aus dem Profil
-// (rl_nah: 0,7 -> 11,48; custom: 1,1 -> 27,76; Unterkante bleibt auf dem Boden).
+// (rl_nah: pro Achse in die Octane-Hitbox -> CenterZ ~14,176; custom: 1,1 -> 27,76; Unterkante bleibt auf dem Boden).
 // Weltfrei: nur BFConfig-Helfer + BFParseCarPivotFromCommandLine.
 #include "../BFConfig.h"
 #include "../BFDebug.h"
@@ -19,10 +19,17 @@ bool FBFCameraOrbitCenter::RunTest(const FString& Parameters)
 {
 	SetBFPhysicsProfile(EBFPhysicsProfile::RLNah);
 	const float RLCenterZ = BFConfig::BFCarVisualCenterZRuntime();
-	TestTrue(TEXT("rl_nah: CarVisualScaleRuntime = 0.7"), FMath::Abs(BFConfig::BFCarVisualScaleRuntime() - 0.7f) < 1e-3f);
-	TestTrue(TEXT("rl_nah: CarVisualCenterZRuntime = 11.48"), FMath::Abs(RLCenterZ - 11.48f) < 1e-3f);
-	TestTrue(TEXT("rl_nah: CarVisualOffset = (13.876, 0, 11.48)"),
-		(BFConfig::BFCarVisualOffset() - FVector(13.876f, 0.f, 11.48f)).Size() < 1e-3f);
+	const float RLSX = BFConfig::BFCarVisualScaleXRuntime();
+	const float RLSY = BFConfig::BFCarVisualScaleYRuntime();
+	const float RLSZ = BFConfig::BFCarVisualScaleZRuntime();
+	TestTrue(TEXT("rl_nah: CarVisualScaleRuntime = 0.7 (Profilwert)"), FMath::Abs(BFConfig::BFCarVisualScaleRuntime() - 0.7f) < 1e-3f);
+	TestTrue(TEXT("rl_nah: Sicht-Skalen passen zur Octane-Hitbox (Laenge 120,507 / Breite 86,699 / Oberkante 57,095 ueber Boden)"),
+		FMath::Abs(190.f * RLSX - BFConfig::OctaneHitboxLength) < 1e-3f &&
+		FMath::Abs(97.2f * RLSY - BFConfig::OctaneHitboxWidth) < 1e-3f &&
+		FMath::Abs(74.51f * RLSZ - (BFConfig::OctaneHitboxMaxZ - BFConfig::OctaneFloorZ)) < 1e-3f);
+	TestTrue(TEXT("rl_nah: CarVisualCenterZRuntime = 40,7*SZ + OctaneFloorZ (~14,18)"), FMath::Abs(RLCenterZ - (40.7f * RLSZ + BFConfig::OctaneFloorZ)) < 1e-3f);
+	TestTrue(TEXT("rl_nah: CarVisualOffset = (13.876, 0, CenterZRuntime)"),
+		(BFConfig::BFCarVisualOffset() - FVector(13.876f, 0.f, RLCenterZ)).Size() < 1e-3f);
 	TestTrue(TEXT("CarVisualCenterX = 0.0"), FMath::Abs(BFConfig::CarVisualCenterX - 0.f) < 1e-4f);
 	TestTrue(TEXT("CarVisualCenterY = 0.0"), FMath::Abs(BFConfig::CarVisualCenterY - 0.f) < 1e-4f);
 	// Compile-time Konstanten bleiben die custom-Referenz.
@@ -43,8 +50,8 @@ bool FBFCameraOrbitCenter::RunTest(const FString& Parameters)
 	{
 		const FVector SimPos(1000.f, -2000.f, 18.f);
 		const FVector Center = BFConfig::BFCameraOrbitCenter(SimPos);
-		TestTrue(TEXT("Center = SimPos + (0,0,11.48) (rl_nah)"), (Center - FVector(1000.f, -2000.f, 18.f + RLCenterZ)).Size() < 1e-3f);
-		TestTrue(TEXT("|Center - SimPos| = 11.48 (rl_nah)"), FMath::Abs((Center - SimPos).Size() - RLCenterZ) < 1e-3f);
+		TestTrue(TEXT("Center = SimPos + (0,0,CenterZRuntime) (rl_nah)"), (Center - FVector(1000.f, -2000.f, 18.f + RLCenterZ)).Size() < 1e-3f);
+		TestTrue(TEXT("|Center - SimPos| = CenterZRuntime (rl_nah)"), FMath::Abs((Center - SimPos).Size() - RLCenterZ) < 1e-3f);
 		// Modus 0: Actor-Ursprung = dieselbe Sichtmitte.
 		TestTrue(TEXT("BFCarVisualOrigin == BFCameraOrbitCenter"), (BFConfig::BFCarVisualOrigin(SimPos) - Center).Size() < 1e-4f);
 		TestTrue(TEXT("BFCarActorOrigin(0) == Sichtmitte"), (BFConfig::BFCarActorOrigin(SimPos, false) - Center).Size() < 1e-4f);
@@ -100,7 +107,7 @@ bool FBFCameraOrbitCenter::RunTest(const FString& Parameters)
 	// Modellunterkante (V = (0,0,-40,7*VS) relativ zur Modellmitte) auf der Fahrflaeche:
 	// Abstand entlang der Fahrzeug-Hochachse zur Ebene durch SimPos + Rot*(0,0,-17,01)
 	// (OctaneFloorZ) ist 0, Vorwaertsversatz 13,876. Boden, Wand, Decke und Flip.
-	const FVector BottomLocal(0.f, 0.f, BFConfig::CarVisualBottomZ * BFConfig::BFCarVisualScaleRuntime());
+	const FVector BottomLocal(0.f, 0.f, BFConfig::CarVisualBottomZ * BFConfig::BFCarVisualScaleZRuntime());
 	{
 		struct Case { const TCHAR* Name; FVector SimPos; FQuat Rot; };
 		const Case Cases[] = {
@@ -148,6 +155,10 @@ bool FBFCameraOrbitCenter::RunTest(const FString& Parameters)
 	{
 		SetBFPhysicsProfile(EBFPhysicsProfile::Custom);
 		TestTrue(TEXT("custom: CarVisualScaleRuntime = 1.1"), FMath::Abs(BFConfig::BFCarVisualScaleRuntime() - 1.1f) < 1e-3f);
+		TestTrue(TEXT("custom: Sicht-Skalen X/Y/Z = 1.1 (Einheitsmassstab)"),
+			FMath::Abs(BFConfig::BFCarVisualScaleXRuntime() - 1.1f) < 1e-3f &&
+			FMath::Abs(BFConfig::BFCarVisualScaleYRuntime() - 1.1f) < 1e-3f &&
+			FMath::Abs(BFConfig::BFCarVisualScaleZRuntime() - 1.1f) < 1e-3f);
 		TestTrue(TEXT("custom: CarVisualCenterZRuntime = 27.76"), FMath::Abs(BFConfig::BFCarVisualCenterZRuntime() - 27.76f) < 1e-3f);
 		TestTrue(TEXT("custom: CarVisualOffset = (13.876, 0, 27.76)"),
 			(BFConfig::BFCarVisualOffset() - FVector(13.876f, 0.f, 27.76f)).Size() < 1e-3f);

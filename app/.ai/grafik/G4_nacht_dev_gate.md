@@ -42,3 +42,21 @@
   - `ApplyLighting` findet jetzt 14 Actors (vorher 11: + Boden + 2 Torrahmen-LED).
   - Test `Settings.NightMode` um Tag-Defaults (3,0/1,0/1,0) und Nacht-Bedingungen erweitert.
 - **Prüfung:** Build Succeeded; Autoshot Tag Exit 0 (FPS 142,65), Nacht Exit 0 (FPS 135,14), Bilder `G4_day_*` / `G4_night_*` neu: Tag mit blauen/orangen LED-Linien, Nacht deutlich hellere Feld-LEDs, Pads inkl. Glühsäulen und Torrahmen-LED; 14 Actors im Log. `physiktest.ps1` 79/79, `assetgate.ps1` OK, `nettest.ps1` PASS, Smoke Exit 0.
+
+## Nachtrag 28.12.2026: Rampenübergang am Torpfosten (R) + Auto-Optik auf Hitbox (C)
+
+### R – Sicht-Rampe am Torpfosten (Nutzerbild „Übergang besser modellieren“)
+- **Ursache:** Die Boden-Wand-Rampe (FloorWallRamps) lief über GoalRampTaper bis |Y| = GoalHalfWidth spitz aus und durchdrang damit den Fuß des abgerundeten Torrahmens/LED-Bands (Rahmen-Außenkante = GoalHalfWidth + 80: Wi = GoalHalfWidth − 10, Band 90).
+- **Lösung (nur Sichtgeometrie):** `BFArenaGeometry::BuildVisualFloorWallRamps()` – wie `Build().FloorWallRamps`, aber die Anfasung beginnt erst an der Rahmen-Außenkante |Y| = GoalHalfWidth + 80 (R = 0) und blendet über 64 uu weich in den Kollisionsradius ein (R_vis = R_coll × smoothstep((|Y| − (GoalHalfWidth+80))/64)); 11 Stationen, volle Höhe 256 bleibt ab |Y| ≥ GoalHalfWidth+144. `BFArena.cpp` nutzt sie für `BFArenaRampMesh`; Kollision/Export (`Build().FloorWallRamps`, `ExportRocketSimMesh`, RocketSim-Mesh) **unverändert** (Kollision 1996 Dreiecke, Sicht 2252 Dreiecke, Log `FloorWallRamps Kollision 1996 / Sicht 2252`).
+- **Test:** neu `Blechfussball.Arena.VisualRampClearance` – Kollision erreicht GoalHalfWidth, Sicht-Rampe beginnt erst ab GoalHalfWidth + 80, volle Höhe 256 erhalten. `physiktest.ps1` 80/80.
+
+### C – Auto-Sichtmodell auf die Octane-Hitbox (Nutzerbild „Optik stimmt nicht mit Hitbox überein“)
+- **Ursache:** `rl_nah` skalierte das Stylized-Car-Modell einheitlich mit 0,7 (133 × 68,0 × 52,2) – die Octane-Hitbox ist aber 120,507 × 86,699 und reicht (relativ SimPos 1,425..40,085, Boden −17,01) bis 57,095 über Boden.
+- **Lösung (nur Optik, keine Physik-/Hitbox-Änderung):** Profil `rl_nah` passt das Modell pro Achse ein (`BFConfig::BFCarVisualScale{X,Y,Z}Runtime`, `BFCarVisualScaleVectorRuntime`):
+  - SX = 120,507 / 190 = 0,634247 (Länge 120,507; Mitte X 13,876 = Hitbox-Mitte),
+  - SY = 86,699 / 97,2 = 0,891965 (Breite 86,699),
+  - SZ = (OctaneHitboxMaxZ − OctaneFloorZ) / 74,51 = 57,095 / 74,51 = 0,766273 (Oberkante 57,095 über Boden, Unterkante bleibt auf dem Boden),
+  - CenterZRuntime = 40,7·SZ + OctaneFloorZ = 14,177 (vorher 11,48).
+  - `BFCarActor`: `BuildCarSection` mit Skalen-Vektor; Karosserie mit (SX,SY,SZ), Räder rund mit (SZ,SY,SZ), Radpositionen mit Skalen-Vektor, Naben/Flamme/Radspin/Dachhöhe mit Achs-Skalen; `BFCarVisualOffset`, Debug-Hitbox/-Räder weiter in echten Sim-Maßen. Profil `custom` unverändert (Einheitsmaßstab 1,1, CenterZ 27,76).
+- **Tests:** `Camera.OrbitCenter` auf Fit-Werte umgestellt (Sicht-Skalen ergeben Hitbox-Maße, CenterZ-Formel, Unterkante auf Fahrfläche); custom weiter 1,1 / 27,76 mit Achs-Skalen 1,1.
+- **Prüfung:** Build Succeeded; Autoshot mit `-bf.ShowHitbox=1` Exit 0 (FPS 140,17), Bilder `G4_carfit_kickoff.png`/`G4_carfit_drive.png`: Hitbox-Box umschließt die Karosserie eng; Log `SichtSkalen=0.634/0.892/0.766`, `Sicht-Rampen 2252 Dreiecke`; `physiktest.ps1` **80/80** (31 Messwerte unverändert), `assetgate.ps1` OK, `nettest.ps1` PASS, Smoke Exit 0.

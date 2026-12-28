@@ -25,7 +25,7 @@ namespace
 	// NameTag/DebugBackendText oberhalb des sichtbaren Dachs.
 	float CarVisualRoofZ()
 	{
-		return BFConfig::CarUserRoofZ * BFConfig::BFCarVisualScaleRuntime();
+		return BFConfig::CarUserRoofZ * BFConfig::BFCarVisualScaleZRuntime();
 	}
 
 	// P11-2: Modell-Lokal-Wert V (relativ zur Modellmitte) als Kinder-
@@ -140,16 +140,15 @@ namespace
 	// (/Game/Cars/M_BFCarUser) direkt greifen kann.
 	bool BuildCarSection(const FCarObjGroup& Group, const TArray<FVector>& AllVerts,
 		const TArray<FVector2D>& AllUVs, const TArray<FVector>& AllNormals,
-		bool bWheel, const FVector& WheelCenter, const FVector& Shift,
+		bool bWheel, const FVector& WheelCenter, const FVector& Shift, const FVector& Scale,
 		TArray<FVector>& OutVerts, TArray<int32>& OutIndices,
 		TArray<FVector>& OutNormals, TArray<FVector2D>& OutUVs)
 	{
 		OutVerts.Reset(); OutIndices.Reset(); OutNormals.Reset(); OutUVs.Reset();
-		const float VS = BFConfig::BFCarVisualScaleRuntime();
 		auto Transform = [&](const FVector& V) -> FVector
 		{
-			if (bWheel) return (V - WheelCenter) * VS;
-			return V * VS + Shift;
+			if (bWheel) return (V - WheelCenter) * Scale;
+			return V * Scale + Shift;
 		};
 		TMap<int32, int32> LocalIndex; // globaler (0-basiert) -> lokaler Index
 		auto Resolve = [&](int32 OneBased, int32& OutLocal) -> bool
@@ -284,14 +283,17 @@ void ABFCarActor::BeginPlay()
 {
 	Super::BeginPlay();
 	// P12: Profil und Hitbox-Modus zuerst (auch auf Clients, idempotent),
-	// damit VS/CenterZ unten das aktive Profil sehen.
+	// damit Skalen/CenterZ unten das aktive Profil sehen.
 	BFApplyPhysicsProfileFromCommandLine();
 	BFApplyHitboxModeFromCommandLine();
 	// P11-2: -bf.CarPivot einmal aus der Kommandozeile setzen (auch auf
 	// Clients, wo es keinen GameMode gibt); idempotent, loggt nur einmal.
 	BFApplyCarPivotFromCommandLine();
 	const bool bNewPivot = GetBFCarPivot() != 0;
-	const float VS = BFConfig::BFCarVisualScaleRuntime();
+	const FVector Scale3 = BFConfig::BFCarVisualScaleVectorRuntime();
+	const float SX = BFConfig::BFCarVisualScaleXRuntime();
+	const float SY = BFConfig::BFCarVisualScaleYRuntime();
+	const float SZ = BFConfig::BFCarVisualScaleZRuntime();
 	// Engine-PrimitiveMeshes (keine externen Assets): nur noch fuer
 	// Debug-Overlays, Naben und Flamme.
 	UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube"));
@@ -342,7 +344,7 @@ void ABFCarActor::BeginPlay()
 				TArray<FVector> V; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> UV;
 				// Modus 1: Geometrie um CarVisualOffset verschoben (Actor = SimPos).
 				const FVector BodyShift = bNewPivot ? BFConfig::BFCarVisualOffset() : FVector::ZeroVector;
-				if (BuildCarSection(*Body, AllVerts, AllUVs, AllNormals, false, FVector::ZeroVector, BodyShift, V, I, N, UV))
+				if (BuildCarSection(*Body, AllVerts, AllUVs, AllNormals, false, FVector::ZeroVector, BodyShift, BFConfig::BFCarVisualScaleVectorRuntime(), V, I, N, UV))
 				{
 					CarBodyMesh->CreateMeshSection(0, V, I, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 					BodyTris = I.Num() / 3;
@@ -362,11 +364,11 @@ void ABFCarActor::BeginPlay()
 				if (!WheelDef.Mesh || !G) continue;
 				const FVector CenterModel(WheelDef.X, WheelDef.Y, BFConfig::CarUserWheelCenterZ);
 				TArray<FVector> V; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> UV;
-				if (BuildCarSection(*G, AllVerts, AllUVs, AllNormals, true, CenterModel, FVector::ZeroVector, V, I, N, UV))
+				if (BuildCarSection(*G, AllVerts, AllUVs, AllNormals, true, CenterModel, FVector::ZeroVector, FVector(SZ, SY, SZ), V, I, N, UV))
 				{
 					WheelDef.Mesh->CreateMeshSection(0, V, I, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 					// Modus 1: Achsenmittel mit CarVisualOffset versetzt (Actor = SimPos).
-					WheelDef.Mesh->SetRelativeLocation(VisualChildLocal(CenterModel * VS, bNewPivot));
+					WheelDef.Mesh->SetRelativeLocation(VisualChildLocal(CenterModel * Scale3, bNewPivot));
 					WheelDef.Mesh->SetRelativeRotation(FRotator::ZeroRotator);
 					WheelTris += I.Num() / 3;
 				}
@@ -434,8 +436,8 @@ void ABFCarActor::BeginPlay()
 					for (UProceduralMeshComponent* W : {WheelFL, WheelFR, WheelRL, WheelRR})
 						PaintProc(W, FLinearColor(0.05f, 0.05f, 0.06f), 0.9f);
 				}
-				UE_LOG(LogTemp, Log, TEXT("P9-Fahrtest 9: Nutzer-Auto geladen aus %s: body=%d Dreiecke, Raeder=%d, CarVisualScale=%.2f, CarVisualCenterX=%.2f, CarVisualCenterY=%.2f, CarVisualCenterZ=%.2f, CarVisualHeightScale=%.2f"),
-					*ObjSource, BodyTris, WheelTris, VS, BFConfig::CarVisualCenterX, BFConfig::CarVisualCenterY, BFConfig::BFCarVisualCenterZRuntime(), BFConfig::CarVisualHeightScale);
+				UE_LOG(LogTemp, Log, TEXT("P9-Fahrtest 9: Nutzer-Auto geladen aus %s: body=%d Dreiecke, Raeder=%d, CarVisualScale=%.2f, CarVisualCenterX=%.2f, CarVisualCenterY=%.2f, CarVisualCenterZ=%.2f, CarVisualHeightScale=%.2f, SichtSkalen=%.3f/%.3f/%.3f"),
+					*ObjSource, BodyTris, WheelTris, BFConfig::BFCarVisualScaleRuntime(), BFConfig::CarVisualCenterX, BFConfig::CarVisualCenterY, BFConfig::BFCarVisualCenterZRuntime(), BFConfig::CarVisualHeightScale, SX, SY, SZ);
 			}
 			else
 			{
@@ -460,7 +462,7 @@ void ABFCarActor::BeginPlay()
 		{
 			H->SetStaticMesh(Box);
 			H->SetRelativeLocation(FVector::ZeroVector);
-			H->SetRelativeScale3D(FVector(9.f * VS / 100.f, 16.f * VS / 100.f, 9.f * VS / 100.f));
+			H->SetRelativeScale3D(FVector(9.f * SZ / 100.f, 16.f * SY / 100.f, 9.f * SZ / 100.f));
 			PaintStatic(H, HubCol, 0.3f);
 			if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(H->GetMaterial(0))) HubMaterials.Add(D);
 		}
@@ -471,8 +473,8 @@ void ABFCarActor::BeginPlay()
 	if (Sph)
 	{
 		FlameMesh->SetStaticMesh(Sph);
-		FlameMesh->SetRelativeLocation(VisualChildLocal(FVector(-102.f * VS, 0.f, -12.f - BFConfig::BFCarVisualCenterZRuntime()), bNewPivot));
-		FlameMesh->SetRelativeScale3D(FVector(1.2f, 0.5f, 0.5f) * VS);
+		FlameMesh->SetRelativeLocation(VisualChildLocal(FVector(-102.f * SX, 0.f, -12.f * SZ - BFConfig::BFCarVisualCenterZRuntime()), bNewPivot));
+		FlameMesh->SetRelativeScale3D(FVector(1.2f, 0.5f, 0.5f) * SZ);
 		PaintStatic(FlameMesh, FLinearColor(2.6f, 1.2f, 0.25f), 0.35f);
 	}
 	// P8-Debug-Komponenten: Kanten = Box-Mesh, Raeder = Zylinder wie die
@@ -609,7 +611,7 @@ void ABFCarActor::Tick(float DeltaSeconds)
 		bool bShow = bSimActive && bSimBoosting;
 		if (FlameMesh->IsVisible() != bShow) FlameMesh->SetVisibility(bShow);
 		if (bShow && GetWorld())
-			FlameMesh->SetRelativeScale3D(FVector(1.1f + 0.3f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 22.f)), 0.5f, 0.5f) * BFConfig::BFCarVisualScaleRuntime());
+			FlameMesh->SetRelativeScale3D(FVector(1.1f + 0.3f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 22.f)), 0.5f, 0.5f) * BFConfig::BFCarVisualScaleZRuntime());
 	}
 	// Rollen der Raeder bei Bewegung (nur Darstellung): Achse Y, Vorzeichen vorwaerts
 	if (WheelFL && bSimActive)
@@ -624,10 +626,10 @@ void ABFCarActor::Tick(float DeltaSeconds)
 		// um ihr Achsenmittel zentriert, daher dreht die Rotation um die
 		// lokale Y-Achse sie in der Rollrichtung; die Naben als Kinder
 		// drehen mit.
-		const float VS = BFConfig::BFCarVisualScaleRuntime();
+		const float SZ = BFConfig::BFCarVisualScaleZRuntime();
 		// Sicht-Raeder Nutzer-Modell: alle vier gleich (s. CarUserWheelRadius).
-		WheelSpinRadFront = FMath::Fmod(WheelSpinRadFront + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * VS)), 2.f * PI);
-		WheelSpinRadRear = FMath::Fmod(WheelSpinRadRear + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * VS)), 2.f * PI);
+		WheelSpinRadFront = FMath::Fmod(WheelSpinRadFront + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * SZ)), 2.f * PI);
+		WheelSpinRadRear = FMath::Fmod(WheelSpinRadRear + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * SZ)), 2.f * PI);
 		auto ApplySpin = [&](UProceduralMeshComponent* W, float SpinRad)
 		{
 			if (W) W->SetRelativeRotation(FQuat(FVector(0.f, 1.f, 0.f), SpinRad));

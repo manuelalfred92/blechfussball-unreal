@@ -435,7 +435,7 @@ namespace
 		}
 	}
 
-	void BuildFloorWallRamps(FBFMesh& Mesh, const TArray<FEdge>& Edges)
+	void BuildFloorWallRamps(FBFMesh& Mesh, const TArray<FEdge>& Edges, bool bVisual = false)
 	{
 		for (const FEdge& E : Edges)
 		{
@@ -450,22 +450,59 @@ namespace
 				AddRampStrip(Mesh, FVector2D(X, -CornerY), FVector2D(X, -FullY), E.Out, true);
 				for (float SY : { -1.f, 1.f })
 				{
-					float YPrevAbs = FullY;
-					float RPrev = FloorWallRampRadius;
-					for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
+					if (!bVisual)
 					{
-						const float YNextAbs = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
-						const float RNext = FloorWallRampRadius * GoalRampScaleAbsY(YNextAbs);
-						for (int32 j = 0; j < FloorWallRampSegments; ++j)
+						float YPrevAbs = FullY;
+						float RPrev = FloorWallRampRadius;
+						for (int32 k = GoalRampTaperStations - 1; k >= 0; --k)
 						{
-							const FVector A0 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j, FloorWallRampSegments, RPrev);
-							const FVector A1 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j + 1, FloorWallRampSegments, RPrev);
-							const FVector B0 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j, FloorWallRampSegments, RNext);
-							const FVector B1 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j + 1, FloorWallRampSegments, RNext);
-							AddQuad(Mesh, A0, B0, B1, A1);
+							const float YNextAbs = GoalHalfWidth + GoalRampTaper * (float)k / (float)GoalRampTaperStations;
+							const float RNext = FloorWallRampRadius * GoalRampScaleAbsY(YNextAbs);
+							for (int32 j = 0; j < FloorWallRampSegments; ++j)
+							{
+								const FVector A0 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j, FloorWallRampSegments, RPrev);
+								const FVector A1 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j + 1, FloorWallRampSegments, RPrev);
+								const FVector B0 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j, FloorWallRampSegments, RNext);
+								const FVector B1 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j + 1, FloorWallRampSegments, RNext);
+								AddQuad(Mesh, A0, B0, B1, A1);
+							}
+							YPrevAbs = YNextAbs;
+							RPrev = RNext;
 						}
-						YPrevAbs = YNextAbs;
-						RPrev = RNext;
+					}
+					else
+					{
+						// R (nur Sicht): Anfasung erst ab der Aussenkante des
+						// Torrahmens (GoalHalfWidth + 80), Blend ueber 64 uu
+						// weich in den Kollisionsradius; fuer |Y| <=
+						// GoalHalfWidth + 80 ist R = 0, ab GoalHalfWidth + 144
+						// ist R = R_coll (volle Uebereinstimmung).
+						const float YClear = GoalHalfWidth + 80.f;
+						auto VisualRadius = [YClear](float YA) -> float
+						{
+							const float T = FMath::Clamp((YA - GoalHalfWidth) / GoalRampTaper, 0.f, 1.f);
+							const float TBlend = FMath::Clamp((YA - YClear) / 64.f, 0.f, 1.f);
+							const float SmoothBlend = TBlend * TBlend * (3.f - 2.f * TBlend);
+							(void)T; // GoalRampScaleAbsY rechnet denselben T-Wert.
+							return FloorWallRampRadius * GoalRampScaleAbsY(YA) * SmoothBlend;
+						};
+						float YPrevAbs = FullY;
+						float RPrev = VisualRadius(FullY);
+						for (int32 k = 1; k <= 10; ++k)
+						{
+							const float YNextAbs = FullY - (FullY - YClear) * (float)k / 10.f;
+							const float RNext = VisualRadius(YNextAbs);
+							for (int32 j = 0; j < FloorWallRampSegments; ++j)
+							{
+								const FVector A0 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j, FloorWallRampSegments, RPrev);
+								const FVector A1 = ScaledFloorRampPoint(FVector2D(X, SY * YPrevAbs), E.Out, j + 1, FloorWallRampSegments, RPrev);
+								const FVector B0 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j, FloorWallRampSegments, RNext);
+								const FVector B1 = ScaledFloorRampPoint(FVector2D(X, SY * YNextAbs), E.Out, j + 1, FloorWallRampSegments, RNext);
+								AddQuad(Mesh, A0, B0, B1, A1);
+							}
+							YPrevAbs = YNextAbs;
+							RPrev = RNext;
+						}
 					}
 				}
 			}
@@ -633,6 +670,14 @@ FBFMeshSet BFArenaGeometry::Build()
 	BuildWallCeilingRamps(Set.WallCeilingRamps, Edges);
 	BuildGoals(Set.Goals, Edges);
 	return Set;
+}
+
+FBFMesh BFArenaGeometry::BuildVisualFloorWallRamps()
+{
+	const auto Edges = WallEdges();
+	FBFMesh Mesh;
+	BuildFloorWallRamps(Mesh, Edges, true);
+	return Mesh;
 }
 
 bool BFArenaGeometry::ExportRocketSimMesh(const FString& TargetRootDir, FString& OutError)

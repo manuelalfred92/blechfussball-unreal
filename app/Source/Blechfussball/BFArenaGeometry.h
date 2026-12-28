@@ -90,6 +90,14 @@ namespace BFArenaGeometry
 	// Erzeugt die komplette Arena-Geometrie (deterministisch).
 	FBFMeshSet Build();
 
+	// R (Nutzerfeedback Uebergang am Torpfosten): Nur-Sicht-Variante der
+	// Boden-Wand-Rampen. Wie Build().FloorWallRamps, aber die Tor-Anfasung
+	// beginnt erst an der Aussenkante des Torrahmens (|Y| = GoalHalfWidth + 80)
+	// und blendet ueber 64 uu weich in den Kollisionsradius ein; der
+	// Rahmen-/LED-Fuss wird nicht mehr durchdrungen. Kollision/Export bleiben
+	// unveraendert (Build().FloorWallRamps).
+	FBFMesh BuildVisualFloorWallRamps();
+
 	// P5a: Exportiert die fuer RocketSim noetigen Abschnitte (EndWalls,
 	// Corners, FloorWallRamps, WallCeilingRamps, Goals) als eine .cmf-Datei
 	// nach <TargetRootDir>\soccar\bf_arena_soccar_s115_h115.cmf (P11-6/P11-7:
