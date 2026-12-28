@@ -1,7 +1,7 @@
 # G2 Gate - Licht und Himmel (in plan\GRAFIK.md als G4 gefuehrt)
 
 - Datum: 2026-12-28
-- Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme durch den Nutzer offen**
+- Ergebnis: umgesetzt und technisch geprueft; **Sichtabnahme Nutzer 28.12.2026: „passt, weiter“ – G2 fertig**
 - Hinweis: FPS indikativ (STRATA lief waehrend der Messung, Modell nicht entladen); Physik/Protokoll unveraendert.
 
 ## Umsetzung

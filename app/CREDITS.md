@@ -51,6 +51,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 ## Eigene Erzeugnisse
 - Platzhalter-Meshes: `tools/art/gen_assets.py` (Auto v1, Ball), `gen_car_v2.py` (Karosserie v2), `gen_goal_net.py` (Tornetz), `gen_stadium.py` (Tribüne, Lichtmast, Bande).
+- G3 (28.12.2026): Tornetz `tools\art\gen_goal_net.py` → `tools\art\out\bf_goal_net.obj` (3.520 Dreiecke, Tor-Maße der 1,15×-Arena, UV = Rasterzelle; eingebettet `Source\Blechfussball\BFGoalNetData.h` via `tools\ue\gen_goal_net_embedded.ps1`), Masken-Material `M_BFNet` (`tools\ue\import_g3_net.py`, prozedurale Netzmaske), Flutlicht-Bänke und Torraum-Boxen in `BFArena.cpp` (Engine-Boxen). Alles eigene Erzeugnisse, keine Fremddateien.
 - Übriger Code und alle übrigen Assets: eigenes Projekt.
 
 ## Unreal Engine
