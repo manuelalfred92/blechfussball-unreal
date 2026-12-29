@@ -58,7 +58,7 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (84 Tests, zuletzt + Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
+# Vollstaendige erwartete Liste (85 Tests, zuletzt + RocketSim.ArenaContacts (P10i); davor Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
@@ -95,7 +95,7 @@ $Expected = @(
     "Blechfussball.Settings.NameTagSize", "Blechfussball.Settings.NightMode",
     "Blechfussball.Input.Cadence60", "Blechfussball.Input.GamepadMapping",
     "Blechfussball.Input.JumpEdgeAndHold", "Blechfussball.Input.KeyBindings",
-    "Blechfussball.RocketSim.AirRoll", "Blechfussball.RocketSim.CarBallReference",
+    "Blechfussball.RocketSim.AirRoll", "Blechfussball.RocketSim.ArenaContacts", "Blechfussball.RocketSim.CarBallReference",
     "Blechfussball.RocketSim.FlightReference", "Blechfussball.RocketSim.InitAndRest",
     "Blechfussball.RocketSim.Jump", "Blechfussball.RocketSim.MeshCollision",
     "Blechfussball.RocketSim.MeshExport", "Blechfussball.RocketSim.MissingMesh",

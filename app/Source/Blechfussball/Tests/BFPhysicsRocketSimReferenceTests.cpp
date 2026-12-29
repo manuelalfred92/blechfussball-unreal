@@ -19,6 +19,7 @@
 #include "BFRocketSim.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "Templates/Function.h"
 
 namespace
 {
@@ -574,4 +575,326 @@ bool FBFPhysicsRocketSimCarBallReference::RunTest(const FString& Parameters)
 		BFRS::DestroyArena(Arena);
 	}
 	return bAllOk;
+}
+
+// P10i - Wand-, Rampen- und Tor-Messmatrix (Messung, keine Physikaenderung).
+// Derselbe Ballzustand laeuft direkt ueber BFRS und ueber den Adapter
+// FBFPhysicsRocketSim (zwei RS-Ticks je 1/60-s-Schritt wie P10f). Geprueft:
+// Adapter = direkter BFRS-Lauf zu jedem Vergleichszeitpunkt; kein
+// Tunneling/offener Uebergang (Durchdringung gegen die analytische Flaeche
+// hoechstens 30 uu, Toleranz wie RocketSim.MeshCollision); tatsaechlicher
+// Aufprall (Abweichung vom freien Fall); Tor nur im Torraum und je
+// Ueberquerung einmal. RocketSim meldet waehrend des Torraums je Tick (Pegel
+// IsBallScored: |BF.X| > goalBaseThresholdY + Ballradius = 5215,5), der
+// Adapter sperrt (bGoalLocked) und meldet je Ueberquerung genau einmal.
+// Koordinaten: BF (X Laenge, Tore bei +-FieldHalfLength, Y Breite, Z Hoch).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsRocketSimArenaContacts, TEXT("Blechfussball.RocketSim.ArenaContacts"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFPhysicsRocketSimArenaContacts::RunTest(const FString& Parameters)
+{
+	const float R = BFConfig::BallRadius;
+	const float H = BFConfig::FieldHeight;
+	const float HalfL = BFConfig::FieldHalfLength;
+	const float HalfW = BFConfig::FieldHalfWidth;
+	const float GoalW = BFConfig::GoalHalfWidth;
+	const float GoalH = BFConfig::GoalHeight;
+	const float GoalD = BFConfig::GoalDepth;
+	const float Rf = BFArenaGeometry::FloorWallRampRadius;
+	const float Rc = BFArenaGeometry::WallCeilingRampRadius;
+	const float Tol = 2.f; // technische Toleranz der Durchdringungsprobe (uu)
+
+	// Wandprofil einer geraden Wand (Innenabstand d, Hoehe z) wie
+	// BFArenaGeometry: gerade Wand mit Boden-Fase Rf und Decken-Fase Rc.
+	// Rueckgabe > 0: Ballmittelpunkt naeher an Wand/Boden/Decke als R.
+	auto WallProfilePen = [R, H, Rf, Rc](float d, float z) -> float
+	{
+		float Pen = 0.f;
+		if (d >= Rf) Pen = FMath::Max(Pen, R - z);
+		if (d >= Rc) Pen = FMath::Max(Pen, z - (H - R));
+		if (z >= Rf && z <= H - Rc) Pen = FMath::Max(Pen, R - d);
+		if (d < Rf && z < Rf)
+			Pen = FMath::Max(Pen, (float)FVector2D::Distance(FVector2D(d, z), FVector2D(Rf, Rf)) - (Rf - R));
+		if (d < Rc && z > H - Rc)
+			Pen = FMath::Max(Pen, (float)FVector2D::Distance(FVector2D(d, z), FVector2D(Rc, H - Rc)) - (Rc - R));
+		return Pen;
+	};
+	// Seiten-/Stirnwand in der Kantenmitte (fern von Ecken und Tor).
+	auto PenSide = [HalfW, &WallProfilePen](const FVector& P, float Side) -> float
+	{
+		return WallProfilePen(HalfW - Side * (float)P.Y, (float)P.Z);
+	};
+	auto PenEnd = [HalfL, &WallProfilePen](const FVector& P, float Side) -> float
+	{
+		return WallProfilePen(HalfL - Side * (float)P.X, (float)P.Z);
+	};
+
+	// Grundriss-Umriss (BFArenaGeometry::BuildWallOutline inkl. 45-Grad-Ecken
+	// und Uebergangsboegen): Abstand im Feld positiv, aussen negativ. Gilt
+	// fuer Waende zwischen Boden- und Decken-Fase.
+	const TArray<BFArenaGeometry::FBFWallOutlineEdge> Outline = BFArenaGeometry::BuildWallOutline();
+	auto OutlineSignedDist = [&Outline](const FVector& P) -> float
+	{
+		const FVector2D Q(P.X, P.Y);
+		float MinDist = FLT_MAX;
+		float MaxOut = 0.f;
+		bool bOutside = false;
+		for (const BFArenaGeometry::FBFWallOutlineEdge& E : Outline)
+		{
+			const FVector2D D = E.B - E.A;
+			const float Len2 = (float)D.SizeSquared();
+			const float T = Len2 > 0.f ? FMath::Clamp((float)FVector2D::DotProduct(Q - E.A, D) / Len2, 0.f, 1.f) : 0.f;
+			const FVector2D C = E.A + D * T;
+			const float Dist = (float)FVector2D::Distance(Q, C);
+			MinDist = FMath::Min(MinDist, Dist);
+			if ((float)FVector2D::DotProduct(Q - E.A, E.Out) > 0.f)
+			{
+				bOutside = true;
+				MaxOut = FMath::Max(MaxOut, Dist);
+			}
+		}
+		return bOutside ? -MaxOut : MinDist;
+	};
+	auto PenOutline = [R, Rf, H, Rc, &OutlineSignedDist](const FVector& P) -> float
+	{
+		float Pen = R - (float)P.Z; // Boden
+		if (P.Z >= Rf && P.Z <= H - Rc) Pen = FMath::Max(Pen, R - OutlineSignedDist(P));
+		return Pen;
+	};
+
+	// Feldwaende plus Torraum: Tormund GoalHalfWidth x GoalHeight, im Torraum
+	// Rueckwand-Cap bei FieldHalfLength + GoalDepth (BFArenaGeometry::BuildGoals).
+	auto PenGoalArea = [R, H, HalfL, HalfW, GoalW, GoalH, GoalD, Tol](const FVector& P) -> float
+	{
+		float Pen = R - (float)P.Z;
+		Pen = FMath::Max(Pen, FMath::Abs((float)P.Y) - (HalfW - R + Tol));
+		Pen = FMath::Max(Pen, (float)P.Z - (H - R + Tol));
+		const float Ax = FMath::Abs((float)P.X);
+		const float Ay = FMath::Abs((float)P.Y);
+		if (Ax <= HalfL - R + Tol) return Pen;
+		const bool bMouth = Ay <= GoalW - R + Tol && P.Z <= GoalH - R + Tol;
+		if (bMouth) return FMath::Max(Pen, Ax - (HalfL + GoalD - R + Tol));
+		return FMath::Max(Pen, Ax - (HalfL - R + Tol));
+	};
+
+	struct FContactStats
+	{
+		bool bStatesOk = true;
+		FFirstDivergence First;
+		int32 DirectGoals = 0;
+		int32 AdapterGoals = 0;
+		int32 DirectFirstGoalSample = -1;
+		int32 AdapterFirstGoalSample = -1;
+		int32 DirectGoalTeam = -1;
+		int32 AdapterGoalTeam = -1;
+		FVector DirectGoalPos = FVector::ZeroVector;
+		FVector AdapterGoalPos = FVector::ZeroVector;
+		float MaxPen = 0.f;
+		FVector MaxPenPos = FVector::ZeroVector;
+		float MaxSpeed = 0.f;
+		FVector FinalPos = FVector::ZeroVector;
+		FVector FinalVel = FVector::ZeroVector;
+	};
+
+	FContactStats St;
+	auto RunContact = [&](const FString& Name, const FVector& StartPos, const FVector& StartVel, int32 NumSamples,
+		TFunctionRef<float(const FVector&)> PenFn, int32 GoalTeam)
+	{
+		St = FContactStats();
+		int32 Arena = -1;
+		int32 DirectCar = -1;
+		FString Err;
+		if (!TestTrue(Name + TEXT(": direkte Arena"), EnsureDirectArena(Arena, DirectCar, Err)))
+		{
+			AddInfo(Name + TEXT(": direkte Arena-Fehler: ") + Err);
+			ReportDivergence(*this, Name, St.First, false);
+			return;
+		}
+		FBFPhysicsRocketSim Phys;
+		if (!TestTrue(Name + TEXT(": Adapter"), EnsureAdapter(Phys, Err)))
+		{
+			AddInfo(Name + TEXT(": Adapter-Fehler: ") + Err);
+			BFRS::DestroyArena(Arena);
+			ReportDivergence(*this, Name, St.First, false);
+			return;
+		}
+		// Auto weit weg parken (beide Laeufe identisch): nur die Flaeche wirkt.
+		const FVector CarPark(-4000.f, 0.f, BFConfig::CarRestOffset);
+		BFRS::SetCarState(Arena, DirectCar, BFToRSVec(CarPark), BFToRSQuat(FQuat::Identity),
+			FVector::ZeroVector, FVector::ZeroVector, 0.f);
+		FBFPhysCarState CarIn;
+		CarIn.Slot = 0; CarIn.Team = 0; CarIn.Pos = CarPark; CarIn.Rot = FQuat::Identity;
+		CarIn.Vel = FVector::ZeroVector; CarIn.AngVel = FVector::ZeroVector; CarIn.Boost = 0.f;
+		TestTrue(Name + TEXT(": Adapter-Auto geparkt"), Phys.SetCarState(0, CarIn));
+		// Ball in beiden Laeufen identisch setzen.
+		BFRS::SetBallState(Arena, BFToRSVec(StartPos), BFToRSQuat(FQuat::Identity), BFToRSVec(StartVel), FVector::ZeroVector);
+		FBFPhysBallState BallIn;
+		BallIn.Pos = StartPos; BallIn.Rot = FQuat::Identity; BallIn.Vel = StartVel; BallIn.AngVel = FVector::ZeroVector;
+		TestTrue(Name + TEXT(": Adapter-Ball gesetzt"), Phys.SetBallState(BallIn));
+		const FBFInput Neutral;
+		SetDirectInput(Arena, DirectCar, Neutral);
+		Phys.SetCarInput(0, Neutral);
+		TArray<BFRS::FBFRSArenaEvent> Discard;
+		BFRS::ConsumeEvents(Arena, Discard);
+		Phys.ConsumeEvents();
+
+		for (int32 Sample = 1; Sample <= NumSamples; ++Sample)
+		{
+			BFRS::Step(Arena, 1);
+			BFRS::Step(Arena, 1);
+			Phys.Step(1.f / 60.f);
+			BFRS::FBFRSBall DirectBallState;
+			BFRS::GetBallState(Arena, DirectBallState);
+			const FBFState DB = DirectBallToBF(DirectBallState);
+			TArray<BFRS::FBFRSArenaEvent> DirectEvents;
+			BFRS::ConsumeEvents(Arena, DirectEvents);
+			for (const BFRS::FBFRSArenaEvent& Ev : DirectEvents)
+			{
+				if (Ev.Type != BFRS::EBFRSArenaEventType::Goal) continue;
+				if (St.DirectFirstGoalSample < 0)
+				{
+					St.DirectFirstGoalSample = Sample;
+					St.DirectGoalPos = DB.Pos;
+					St.DirectGoalTeam = Ev.Team;
+				}
+				++St.DirectGoals;
+			}
+			for (const FBFPhysEvent& Ev : Phys.ConsumeEvents())
+			{
+				if (Ev.Type != EBFPhysEventType::Goal) continue;
+				if (St.AdapterFirstGoalSample < 0)
+				{
+					St.AdapterFirstGoalSample = Sample;
+					St.AdapterGoalPos = Ev.Pos;
+					St.AdapterGoalTeam = Ev.Team;
+				}
+				++St.AdapterGoals;
+			}
+			BFRS::FBFRSMappedCar DirectCarState;
+			FBFPhysCarState AdapterCarState;
+			FBFPhysBallState AdapterBallState;
+			if (!BFRS::GetCarState(Arena, DirectCar, DirectCarState) || !Phys.GetCarState(0, AdapterCarState) || !Phys.GetBallState(AdapterBallState))
+			{
+				St.bStatesOk = false;
+				break;
+			}
+			const int32 RsTick = Sample * 2;
+			CompareStates(TEXT("Car"), DirectCarToBF(DirectCarState), AdapterCarToBF(AdapterCarState), RsTick, St.First, St.bStatesOk);
+			CompareStates(TEXT("Ball"), DB, AdapterBallToBF(AdapterBallState), RsTick, St.First, St.bStatesOk);
+			const float Pen = PenFn(DB.Pos);
+			if (Pen > St.MaxPen)
+			{
+				St.MaxPen = Pen;
+				St.MaxPenPos = DB.Pos;
+			}
+			St.MaxSpeed = FMath::Max(St.MaxSpeed, (float)DB.Vel.Size());
+			St.FinalPos = DB.Pos;
+			St.FinalVel = DB.Vel;
+		}
+
+		const float Seconds = (float)NumSamples / 60.f;
+		const FVector FreeVel = StartVel + FVector(0.f, 0.f, -BFConfig::BallGravity * Seconds);
+		const float Deviation = (float)(St.FinalVel - FreeVel).Size();
+		AddInfo(FString::Printf(TEXT("%s: Durchdringung max %.2f uu bei (%.1f, %.1f, %.1f); Abweichung freier Fall %.0f uu/s; Tempo max %.0f; Ende (%.1f, %.1f, %.1f) Vel (%.0f, %.0f, %.0f); Tor direkt=%d (Sample %d) Adapter=%d (Sample %d)"),
+			*Name, St.MaxPen, St.MaxPenPos.X, St.MaxPenPos.Y, St.MaxPenPos.Z, Deviation, St.MaxSpeed,
+			St.FinalPos.X, St.FinalPos.Y, St.FinalPos.Z, St.FinalVel.X, St.FinalVel.Y, St.FinalVel.Z,
+			St.DirectGoals, St.DirectFirstGoalSample, St.AdapterGoals, St.AdapterFirstGoalSample));
+		TestTrue(FString::Printf(TEXT("%s: kein Tunneling (Durchdringung %.2f uu <= 30 uu)"), *Name, St.MaxPen), St.MaxPen <= 30.f);
+		TestTrue(FString::Printf(TEXT("%s: Aufprall erkennbar (Abweichung vom freien Fall %.0f uu/s > 150)"), *Name, Deviation), Deviation > 150.f);
+		if (GoalTeam >= 0)
+		{
+			const float Side = GoalTeam == 0 ? 1.f : -1.f;
+			const float ScoreX = BFConfig::GoalBaseThresholdY + R; // 5215,5 = RocketSim IsBallScored
+			const FVector GP = St.DirectGoalPos;
+			AddInfo(FString::Printf(TEXT("%s: Tor bei (%.1f, %.1f, %.1f), Team direkt=%d Adapter=%d"),
+				*Name, GP.X, GP.Y, GP.Z, St.DirectGoalTeam, St.AdapterGoalTeam));
+			TestTrue(FString::Printf(TEXT("%s: Tor direkt erkannt (Anzahl %d)"), *Name, St.DirectGoals), St.DirectGoals >= 1);
+			TestTrue(FString::Printf(TEXT("%s: Adapter meldet genau ein Tor (Anzahl %d)"), *Name, St.AdapterGoals), St.AdapterGoals == 1);
+			TestTrue(FString::Printf(TEXT("%s: Tor im selben Sample (direkt %d, Adapter %d)"), *Name, St.DirectFirstGoalSample, St.AdapterFirstGoalSample),
+				St.DirectFirstGoalSample >= 0 && St.DirectFirstGoalSample == St.AdapterFirstGoalSample);
+			TestTrue(FString::Printf(TEXT("%s: Tor-Team direkt %d / Adapter %d"), *Name, St.DirectGoalTeam, St.AdapterGoalTeam),
+				St.DirectGoalTeam == GoalTeam && St.AdapterGoalTeam == GoalTeam);
+			TestTrue(FString::Printf(TEXT("%s: Tor nur im Torraum (%.1f, %.1f, %.1f)"), *Name, GP.X, GP.Y, GP.Z),
+				GP.X * Side >= ScoreX - 3.f && GP.X * Side <= HalfL + GoalD && FMath::Abs(GP.Y) <= GoalW && GP.Z <= GoalH && GP.Z >= 0.f);
+			TestTrue(FString::Printf(TEXT("%s: Adapter-Torposition wie direkt"), *Name), (St.AdapterGoalPos - GP).Size() <= 1.f);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s: kein Tor direkt (Anzahl %d)"), *Name, St.DirectGoals), St.DirectGoals == 0);
+			TestTrue(FString::Printf(TEXT("%s: kein Tor im Adapter (Anzahl %d)"), *Name, St.AdapterGoals), St.AdapterGoals == 0);
+		}
+		ReportDivergence(*this, Name, St.First, St.bStatesOk);
+		BFRS::DestroyArena(Arena);
+	};
+
+	// --- Ebene Flaechen ---
+	RunContact(TEXT("Seitenwand +Y 3000"), FVector(0.f, 2500.f, 500.f), FVector(0.f, 3000.f, 0.f), 60,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+	RunContact(TEXT("Seitenwand -Y schraeg 3000"), FVector(0.f, -2500.f, 700.f), FVector(0.f, -3000.f, 600.f), 60,
+		[&](const FVector& P) { return PenSide(P, -1.f); }, -1);
+	RunContact(TEXT("Stirnwand +X ausserhalb Tor 3000"), FVector(3400.f, 2500.f, 500.f), FVector(3000.f, 0.f, 0.f), 60,
+		[&](const FVector& P) { return PenEnd(P, 1.f); }, -1);
+	RunContact(TEXT("Stirnwand -X ausserhalb Tor 3000"), FVector(-3400.f, -2500.f, 500.f), FVector(-3000.f, 0.f, 0.f), 60,
+		[&](const FVector& P) { return PenEnd(P, -1.f); }, -1);
+	RunContact(TEXT("Boden 1000"), FVector(0.f, 0.f, 800.f), FVector(0.f, 0.f, -1000.f), 60,
+		[&](const FVector& P) { return R - (float)P.Z; }, -1);
+	RunContact(TEXT("Decke 2500"), FVector(0.f, 0.f, 1200.f), FVector(0.f, 0.f, 2500.f), 60,
+		[&](const FVector& P) { return (float)P.Z - (H - R); }, -1);
+
+	// --- Ecken (45-Grad-Ebene und Uebergangsbogen) ---
+	RunContact(TEXT("Ecke +X+Y 45 Grad 3000"), FVector(3300.f, 3300.f, 400.f), FVector(2121.32f, 2121.32f, 0.f), 60,
+		[&](const FVector& P) { return PenOutline(P); }, -1);
+	RunContact(TEXT("Ecke -X-Y Bogen 6000"), FVector(-3500.f, -3500.f, 400.f), FVector(-4242.64f, -4242.64f, 0.f), 30,
+		[&](const FVector& P) { return PenOutline(P); }, -1);
+	RunContact(TEXT("Ecke laengs an der Seitenwand 3000"), FVector(3450.f, 4000.f, 600.f), FVector(3000.f, 0.f, 0.f), 24,
+		[&](const FVector& P) { return PenOutline(P); }, -1);
+	RunContact(TEXT("Ecke +X+Y 45 Grad schraeg 3000"), FVector(3200.f, 2700.f, 500.f), FVector(2561.0f, 1562.5f, 0.f), 60,
+		[&](const FVector& P) { return PenOutline(P); }, -1);
+
+	// --- Boden-Wand-Rampe (mehrere Hoehen) ---
+	RunContact(TEXT("Boden-Wand-Rampe +Y flach 3000"), FVector(0.f, 3200.f, 93.15f), FVector(0.f, 3000.f, 0.f), 60,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+	RunContact(TEXT("Boden-Wand-Rampe +Y Hoehe 200 3000"), FVector(0.f, 3000.f, 200.f), FVector(0.f, 3000.f, 0.f), 60,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+	RunContact(TEXT("Boden-Wand-Rampe Stirnwand +X Hoehe 120 3000"), FVector(3800.f, 2200.f, 120.f), FVector(3000.f, 0.f, 0.f), 60,
+		[&](const FVector& P) { return PenEnd(P, 1.f); }, -1);
+
+	// --- Wand-Decke-Rampe ---
+	RunContact(TEXT("Wand-Decke-Rampe +Y 3000"), FVector(0.f, 3200.f, 1800.f), FVector(0.f, 3000.f, 0.f), 60,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+	RunContact(TEXT("Wand-Decke-Rampe +Y schraeg 2691"), FVector(0.f, 3300.f, 1650.f), FVector(0.f, 2000.f, 1800.f), 45,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+	RunContact(TEXT("Wand-Decke-Rampe +Y 6000"), FVector(0.f, 3000.f, 1900.f), FVector(0.f, 6000.f, 0.f), 24,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+
+	// --- Pfosten, Querlatte (Tormund) ---
+	RunContact(TEXT("Pfosten +Y 4000"), FVector(3600.f, 892.755f, 400.f), FVector(4000.f, 0.f, 0.f), 60,
+		[&](const FVector& P) { return PenGoalArea(P); }, -1);
+	RunContact(TEXT("Pfosten +Y 6000"), FVector(3300.f, 892.755f, 400.f), FVector(6000.f, 0.f, 0.f), 30,
+		[&](const FVector& P) { return PenGoalArea(P); }, -1);
+	RunContact(TEXT("Querlatte 4000"), FVector(4700.f, 0.f, 642.775f), FVector(4000.f, 0.f, 0.f), 60,
+		[&](const FVector& P) { return PenGoalArea(P); }, -1);
+	RunContact(TEXT("Querlatte 6000"), FVector(4300.f, 0.f, 642.775f), FVector(6000.f, 0.f, 0.f), 30,
+		[&](const FVector& P) { return PenGoalArea(P); }, -1);
+
+	// --- Tore: Torraum-Seitenwand, -Rueckwand, -Decke ---
+	RunContact(TEXT("Torraum +X Seitenwand 2000/450"), FVector(4800.f, 600.f, 300.f), FVector(2000.f, 450.f, 0.f), 45,
+		[&](const FVector& P) { return PenGoalArea(P); }, 0);
+	RunContact(TEXT("Torraum +X Rueckwand 4000"), FVector(4200.f, 0.f, 300.f), FVector(4000.f, 0.f, 0.f), 60,
+		[&](const FVector& P) { return PenGoalArea(P); }, 0);
+	RunContact(TEXT("Torraum +X Decke 2500/1200"), FVector(5000.f, 0.f, 300.f), FVector(2500.f, 0.f, 1200.f), 30,
+		[&](const FVector& P) { return PenGoalArea(P); }, 0);
+	RunContact(TEXT("Torraum +X Rueckwand 6000"), FVector(4200.f, 0.f, 300.f), FVector(6000.f, 0.f, 0.f), 24,
+		[&](const FVector& P) { return PenGoalArea(P); }, 0);
+
+	// --- Spitzen (6000 uu/s) an Wand, Boden, Decke ---
+	RunContact(TEXT("Seitenwand +Y 6000"), FVector(0.f, 3400.f, 500.f), FVector(0.f, 6000.f, 0.f), 20,
+		[&](const FVector& P) { return PenSide(P, 1.f); }, -1);
+	RunContact(TEXT("Stirnwand +X ueber dem Tor 6000"), FVector(3400.f, 1800.f, 750.f), FVector(6000.f, 0.f, 0.f), 24,
+		[&](const FVector& P) { return PenGoalArea(P); }, -1);
+	RunContact(TEXT("Boden 6000"), FVector(0.f, 0.f, 1500.f), FVector(0.f, 0.f, -6000.f), 18,
+		[&](const FVector& P) { return R - (float)P.Z; }, -1);
+	RunContact(TEXT("Decke 6000"), FVector(0.f, 0.f, 600.f), FVector(0.f, 0.f, 6000.f), 18,
+		[&](const FVector& P) { return (float)P.Z - (H - R); }, -1);
+
+	return true;
 }
