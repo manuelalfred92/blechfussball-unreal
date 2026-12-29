@@ -58,10 +58,11 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (89 Tests, zuletzt + RocketSim.StepRateReference, RocketSim.SpinReference, Adapter.PowerslideReference, Adapter.ControlSemantics (P10-Rest); davor RocketSim.ArenaContacts (P10i), Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
+# Vollstaendige erwartete Liste (90 Tests, zuletzt + Ball.Mesh, RocketSim.StepRateReference, RocketSim.SpinReference, Adapter.PowerslideReference, Adapter.ControlSemantics (P10-Rest); davor RocketSim.ArenaContacts (P10i), Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
+    "Blechfussball.Ball.Mesh",
     "Blechfussball.Arena.Determinism", "Blechfussball.Arena.Dimensions",
     "Blechfussball.Arena.Normals", "Blechfussball.Arena.Seams", "Blechfussball.Arena.VisualRampClearance",
     "Blechfussball.Match.BallHitEvent", "Blechfussball.Match.BallHitNoContactNoHit",

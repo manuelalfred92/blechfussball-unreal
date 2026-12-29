@@ -25,6 +25,7 @@ struct BFSettingsData
 	int32 CameraRev = 0; // P12-2: Merker der Profil-Kamera-Defaults (Migration)
 	bool bNightMode = false; // N2: Arena-Nachtmodus (Standard false = Tag)
 	int32 CarModel = 0; // gewaehltes Sichtmodell (BFCarCatalog.h, 0 = Standard)
+	int32 BallStyle = 0; // 0 = Blechball, 1 = Leder; online gilt die Wahl des Hosts
 	float Sensitivity = 1.0f;
 	// Issue #3: Groesse der Namensschilder als Faktor (1,0 = bisher 34 uu,
 	// Standard 1,5 = 51 uu, geklemmt 0,5..3,0).
@@ -38,6 +39,9 @@ struct BFSettingsData
 	void Save() const;
 };
 extern BFSettingsData G_BFSettings;
+
+// Ballwahl: -bf.Ball=0|1 (nur fuer diesen Lauf) vor der gespeicherten Wahl.
+int32 BFResolveBallStyle();
 
 // Issue #3: Namensschild-Groesse; Standard 1,5, geklemmt auf 0,5..3,0
 // (NaN -> Standard). Weltgroesse = 34 uu Basis mal Faktor.

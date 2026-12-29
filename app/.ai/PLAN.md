@@ -196,3 +196,8 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - Shipping Win64/Linux aus Commit a6fc858 neu gebaut; Pfostenrundung per `-autoshot -bf.ShotWall=7` im Windows-Shipping geprueft. `physiktest.ps1` 89/89, `nettest.ps1` PASS; WSL-Startproben (tar.gz, .deb, AppImage) Exit 124 ohne Absturzmeldung; kein Lauf auf echtem Linux-Desktop.
 - `NOTICES.txt` in den Paketen enthaelt jetzt `CREDITS.md` (CC-BY-4.0-Namensnennung; beim Paketieren angehaengt, `package.ps1` macht das noch nicht selbst). `package_linux_packages.sh`: Dateien nicht mehr fuer alle beschreibbar.
 - Pre-Release auf privatem Repository. Vor oeffentlicher Weitergabe offen: Lizenz des Ball-Sichtmodells (siehe `CREDITS.md`).
+
+## Nachtrag 29.12.2026: neue Baelle (Nutzerwahl: eigener Blechball + CC0-Lederball)
+- Ball ohne Lizenz entfernt (Code, Assets, Quellen). Neu: Blechball (Geometrie in `BFBallMesh.h`, Material `M_BallBlech`) und "Dirty Football" (Poly Haven, CC0, `tools/ue/import_balls.py`).
+- Menue "Ball: Blechball/Leder" bei Bots, Hosten, Training; gespeichert als `BallStyle`, Start-Schalter `-bf.Ball=0|1`. Online gilt die Wahl des Hosts (`ABFGameState::BallStyle`), `ProtocolVersion` 6. Groesse und Physik unveraendert.
+- `physiktest.ps1` 90/90, `nettest.ps1` PASS, Host/Client-Lauf: Client zeigt den Ball des Hosts. Nutzerabnahme 29.12.2026; `visregtest.ps1` nimmt fest mit `-bf.Ball=0` auf. Offen: alter Ball liegt noch im Git-Verlauf und in Releases bis v0.1.6-alpha.

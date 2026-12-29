@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include "CoreMinimal.h"
 #include "Templates/Function.h"
 #include "UObject/NoExportTypes.h"
@@ -104,6 +104,9 @@ public:
 	UPROPERTY() UTextBlock* DemoLabelBots = nullptr;
 	UPROPERTY() UTextBlock* DemoLabelHost = nullptr;
 	UPROPERTY() UTextBlock* DemoLabelTraining = nullptr;
+	UPROPERTY() UTextBlock* BallLabelBots = nullptr;
+	UPROPERTY() UTextBlock* BallLabelHost = nullptr;
+	UPROPERTY() UTextBlock* BallLabelTraining = nullptr;
 	UPROPERTY() UTextBlock* CarLabelMain = nullptr;
 	UPROPERTY() UTextBlock* CarLabelLobby = nullptr;
 	UPROPERTY() UVerticalBox* LobbyListBox = nullptr;
@@ -160,6 +163,7 @@ private:
 	int32 SettingsReturnTarget = 0; // 0 = Hauptmenue, 1 = Pause
 	void RefreshNightLabels();
 	void RefreshDemolitionLabels();
+	void RefreshBallLabels();
 	void RefreshCarLabels();
 	void RefreshGarageLabels();
 	void CycleGarageModel(int32 Delta);

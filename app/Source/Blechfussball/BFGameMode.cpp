@@ -652,6 +652,7 @@ void ABFGameMode::Tick(float DeltaSeconds)
 	// Pad-Pulsieren auf allen Rechnern (Optik; Sichtbarkeit wird unten gesetzt).
 	if (!PadVisuals.IsEmpty() && GetWorld()) BFArena::PulsePads(PadVisuals, GetWorld()->GetTimeSeconds());
 	if (GetNetMode() == NM_Client) return;
+	if (ABFGameState* BallState = GetGameState<ABFGameState>()) BallState->BallStyle = BFResolveBallStyle();
 	// Nachlese: Spieler registrieren, die vor bOnline=true eingeloggt sind (z. B. der Host selbst).
 	LobbyEnsureTimer -= DeltaSeconds;
 	if (LobbyEnsureTimer <= 0.f)

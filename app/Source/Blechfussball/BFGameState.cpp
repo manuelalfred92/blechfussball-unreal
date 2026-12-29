@@ -30,6 +30,7 @@ void ABFGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
 	DOREPLIFETIME(ABFGameState, bIsLobbyOpen);
 	DOREPLIFETIME(ABFGameState, bIsTraining);
 	DOREPLIFETIME(ABFGameState, bIsOfflineBots);
+	DOREPLIFETIME(ABFGameState, BallStyle);
 }
 
 bool ABFGameState::CanStartMatch() const

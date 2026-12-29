@@ -15,13 +15,10 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - Kennzeichen-Material entfernt (Text in der Quelltextur), Teamfarben und PBR-Texturen ueber `tools/art/convert_cars.py -- standard` -> `/Game/Cars/Pack/standard` (`M_CarPBR`). Masse im Spiel 130 x 69,7 x 44,1 uu; die Hitbox blieb unveraendert (P12e leitet sie aus den frueheren Sichtmassen ab).
 - Am 29.12.2026 ersetzte es das Sichtmodell "Stylized Car" (Split Studios, Sketchfab Free Standard). Dessen Lizenz verbietet die Abgabe als Standalone-Datei; die oeffentlich im Repository liegenden Dateien (OBJ, Texturen, uassets, eingebettete Kopie) wurden entfernt, der Code-Fallback geloescht, das Repository auf privat gestellt. Im alten Git-Verlauf sind die Dateien noch enthalten.
 
-## Ball-Sichtmodell "Simple soccer football" (Smirnoff Alexander, Nutzer-ZIP)
-
-- Modell **"Simple soccer football" von Smirnoff Alexander**, vom Nutzer bereitgestelltes ZIP `Simple soccer football by Smirnoff Alexander - 57u6P7Sr7K0.zip` (`ball.obj`, `ball.mtl`, `black.jpg`, `white.jpg`).
-- **Lizenz:** Im ZIP lag keine Lizenzdatei; Lizenz vor einer Veröffentlichung klären. Der Urheber Smirnoff Alexander wird hiermit genannt (Namensnennung). Keine Rocket-League-Datei.
-- Quelle im Projekt: `tools\art\out\ball_user\`; Umwandlung `tools\art\convert_ball_user.py` → `tools\art\out\bf_ball_user.obj` (13.200 Dreiecke: 8.240 weiß, 4.960 schwarz; auf Radius 100 cm normiert, Winding für Unreal gedreht) und `bf_ball_white.jpg` / `bf_ball_black.jpg`; eingebettete Fallback-Kopie `Source\Blechfussball\BFBallUserData.h` (`tools\ue\gen_ball_user_embedded.ps1`).
-- UE-Import `tools\ue\import_ball_assets.py` → `/Game/Ball/Textures/T_BallWhite`, `T_BallBlack` und `/Game/Ball/M_Ball` (Lit, Roughness 0,42, Specular 0,45). Sichtmodell in `BFBallActor` (zwei ProceduralMesh-Sektionen, sichtbarer Radius = `BallRadius` × `BallVisualScale`); Physik unverändert, frühere Kugel mit Cyan-Bändern nur noch Fallback.
-
+## Baelle (nur Optik, umschaltbar)
+- **Blechball:** eigenes Erzeugnis, Geometrie im Code (`Source/Blechfussball/BFBallMesh.h`), Material `/Game/Ball/M_BallBlech`. Keine Fremddateien.
+- **Leder:** "Dirty Football" von **Rohit Seervi**, Poly Haven, https://polyhaven.com/a/dirty_football, **CC0 1.0**. Quellen `tools/art/ball_ph/`, Import `tools/ue/import_balls.py` -> `/Game/Ball/Leder`.
+- Das fruehere Ballmodell "Simple soccer football" (ohne Lizenzdatei) ist am 29.12.2026 entfernt worden; im alten Git-Verlauf ist es noch enthalten.
 ## Früheres Nutzer-Auto (Mint, CC0 1.0, nicht mehr als Sichtmodell verwendet)
 
 - Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer; spaeter durch das CC0-Standard-Auto ersetzt (alte Dateien nur noch historisch in `tools/art/out/bf_car_user_diffuse.jpg` / Generator `convert_car_user.py`).

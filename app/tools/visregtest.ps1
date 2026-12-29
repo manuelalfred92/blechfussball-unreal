@@ -61,7 +61,7 @@ function Invoke-Scene([string]$Scene, [string]$Target) {
     $start = Get-Date
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Editor
-    $psi.Arguments = "`"$Proj`" -game -autoshot -physics=rocketsim -windowed -ResX=1280 -ResY=720 -nosound -unattended -nopause -UseFixedTimeStep -FPS=60 $($SceneArgs[$Scene]) `"-abslog=$log`""
+    $psi.Arguments = "`"$Proj`" -game -autoshot -physics=rocketsim -windowed -ResX=1280 -ResY=720 -nosound -unattended -nopause -UseFixedTimeStep -FPS=60 -bf.Ball=0 $($SceneArgs[$Scene]) `"-abslog=$log`""
     $psi.UseShellExecute = $false
     $p = [System.Diagnostics.Process]::Start($psi)
     if (-not $p.WaitForExit(300000)) {

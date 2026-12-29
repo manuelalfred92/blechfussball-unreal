@@ -45,6 +45,7 @@ public:
 	UPROPERTY(Replicated) bool bIsLobbyOpen = false;
 	UPROPERTY(Replicated) bool bIsTraining = false;
 	UPROPERTY(Replicated) bool bIsOfflineBots = false;
+	UPROPERTY(Replicated) int32 BallStyle = 0; // Ball-Sichtmodell, Wahl des Hosts
 	void PlayGoalSound();
 
 	bool CanStartMatch() const;

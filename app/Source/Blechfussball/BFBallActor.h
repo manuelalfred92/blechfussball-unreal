@@ -5,7 +5,6 @@
 #include "BFBallActor.generated.h"
 
 class UProceduralMeshComponent;
-class UMaterialInstanceDynamic;
 
 UCLASS()
 class BLECHFUSSBALL_API ABFBallActor : public AActor
@@ -22,13 +21,13 @@ public:
 	UPROPERTY(Replicated) FQuat SimRot = FQuat::Identity;
 	UPROPERTY(Replicated) FVector SimAngVel = FVector::ZeroVector;
 	UPROPERTY() UStaticMeshComponent* BallMesh = nullptr;
-	UPROPERTY() UStaticMeshComponent* BandMesh = nullptr;
-	UPROPERTY() UStaticMeshComponent* Band2Mesh = nullptr;
-	// P12k: Sichtmodell "Simple soccer football" (Smirnoff Alexander, Nutzer-ZIP):
-	// ProzeduralMesh mit zwei Sektionen (weiss/schwarz) und Texturmateralien.
-	UPROPERTY() UProceduralMeshComponent* CustomBallMesh = nullptr;
-	UPROPERTY() UMaterialInstanceDynamic* BallMatWhite = nullptr;
-	UPROPERTY() UMaterialInstanceDynamic* BallMatBlack = nullptr;
+	// Zwei Sichtmodelle (nur Optik): Blechball (Code, BFBallMesh.h) und
+	// Lederball "Dirty Football" (Poly Haven, CC0). Welcher gilt, bestimmt der
+	// Host (ABFGameState::BallStyle).
+	UPROPERTY() UProceduralMeshComponent* BlechMesh = nullptr;
+	UPROPERTY() UStaticMeshComponent* LeatherMesh = nullptr;
+	int32 ShownStyle = -1;
+	void ApplyStyle(int32 Style);
 	// P8: bf.ShowHitbox als gruenefarbene Aequatorringe (Radius
 	// BallRadius + 6) statt DrawDebug-Sphaere - siehe BFDebug.h.
 	UPROPERTY() TArray<UStaticMeshComponent*> DebugBallRings;

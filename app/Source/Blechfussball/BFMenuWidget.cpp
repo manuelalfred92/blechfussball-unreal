@@ -1,4 +1,4 @@
-﻿#include "BFMenuWidget.h"
+#include "BFMenuWidget.h"
 #include "BFDebug.h"
 #include "BFPlayerController.h"
 #include "BFGameMode.h"
@@ -88,6 +88,14 @@ void UBFMenuWidget::BuildTree()
 		SetStatus(FString::Printf(TEXT("Zerstörung: %s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS")));
 	};
 
+	// Ballwahl beim Modus; online gilt die Wahl des Hosts fuer alle.
+	auto ToggleBall = [this]()
+	{
+		G_BFSettings.BallStyle = G_BFSettings.BallStyle == 0 ? 1 : 0;
+		G_BFSettings.Save();
+		RefreshBallLabels();
+	};
+
 	// --- Hauptmenue ---
 	MainPanel = MakePanel(TEXT("HAUPTMENÜ"));
 	NameEdit = MakeEdit(MainPanel, G_BFSettings.PlayerName);
@@ -113,6 +121,7 @@ void UBFMenuWidget::BuildTree()
 	HostPortEdit = MakeEdit(HostPanel, TEXT("7777"));
 	HostPasswordEdit = MakeEdit(HostPanel, TEXT(""));
 	MakeButton(HostPanel, TEXT("Zerstörung: AN"), [ToggleDemolition](){ ToggleDemolition(); }, 340.f, &DemoLabelHost);
+	MakeButton(HostPanel, TEXT("Ball: Blechball"), [ToggleBall](){ ToggleBall(); }, 340.f, &BallLabelHost);
 	MakeButton(HostPanel, TEXT("Spiel hosten"), [this](){ if (auto* PC = PCOf(this)) { G_BFSettings.PlayerName = NameEdit->GetText().ToString(); PC->StartHosting(); } });
 	MakeButton(HostPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
@@ -136,6 +145,7 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(BotsPanel, TEXT("Schwierigkeit: Normal"), [this](){ SelectedDifficulty = 1; SetStatus(TEXT("Schwierigkeit: Normal")); });
 	MakeButton(BotsPanel, TEXT("Schwierigkeit: Schwer"), [this](){ SelectedDifficulty = 2; SetStatus(TEXT("Schwierigkeit: Schwer")); });
 	MakeButton(BotsPanel, TEXT("Zerstörung: AN"), [ToggleDemolition](){ ToggleDemolition(); }, 340.f, &DemoLabelBots);
+	MakeButton(BotsPanel, TEXT("Ball: Blechball"), [ToggleBall](){ ToggleBall(); }, 340.f, &BallLabelBots);
 	MakeButton(BotsPanel, TEXT("Match starten"), [this](){ if (auto* PC = PCOf(this)) PC->StartBotMatch(); });
 	MakeButton(BotsPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
@@ -145,6 +155,7 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(TrainingPanel, TEXT("Schusstraining"), [this](){ SelectedTraining = 1; if (auto* PC = PCOf(this)) PC->StartTraining(); });
 	MakeButton(TrainingPanel, TEXT("Flankentraining"), [this](){ SelectedTraining = 2; if (auto* PC = PCOf(this)) PC->StartTraining(); });
 	MakeButton(TrainingPanel, TEXT("Zerstörung: AN"), [ToggleDemolition](){ ToggleDemolition(); }, 340.f, &DemoLabelTraining);
+	MakeButton(TrainingPanel, TEXT("Ball: Blechball"), [ToggleBall](){ ToggleBall(); }, 340.f, &BallLabelTraining);
 	MakeButton(TrainingPanel, TEXT("Zurück"), [this](){ ShowMain(); });
 
 	// --- Steuerung ---
@@ -330,6 +341,7 @@ void UBFMenuWidget::BuildTree()
 
 	RefreshNightLabels();
 	RefreshDemolitionLabels();
+	RefreshBallLabels();
 	RefreshKeyLabels();
 	RefreshControlsList();
 	RefreshCarLabels();
@@ -590,6 +602,14 @@ void UBFMenuWidget::RefreshNightLabels()
 	const FText Label = FText::FromString(FString::Printf(TEXT("Arena: %s"), BFResolveNightMode() ? TEXT("NACHT") : TEXT("TAG")));
 	if (NightLabelPause) NightLabelPause->SetText(Label);
 	if (NightLabelSettings) NightLabelSettings->SetText(Label);
+}
+
+void UBFMenuWidget::RefreshBallLabels()
+{
+	const FText Label = FText::FromString(G_BFSettings.BallStyle == 1 ? TEXT("Ball: Leder") : TEXT("Ball: Blechball"));
+	if (BallLabelBots) BallLabelBots->SetText(Label);
+	if (BallLabelHost) BallLabelHost->SetText(Label);
+	if (BallLabelTraining) BallLabelTraining->SetText(Label);
 }
 
 void UBFMenuWidget::RefreshDemolitionLabels()
