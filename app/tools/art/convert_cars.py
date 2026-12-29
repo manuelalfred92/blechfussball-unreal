@@ -1,7 +1,8 @@
 r"""Waehlbare Autos: GLB -> UE-taugliche Teile + Team-Texturen + BFCarCatalog.h.
 
 Aufruf (Blender 5.x):
-  blender --background --factory-startup --python tools/art/convert_cars.py
+  blender --background --factory-startup --python tools/art/convert_cars.py [-- <id> ... | -- katalog]
+  (ids = nur diese Autos, Katalog bleibt; katalog = nur BFCarCatalog.h neu schreiben)
 
 Eingabe:  tools/art/cars_src/<id>.glb   (Lizenzen: CREDITS.md)
 Ausgabe:  tools/art/out/cars/<id>/SM_<id>_{body,wheel_FL,...}.glb
@@ -47,6 +48,12 @@ CARS = [
     ("kompakt", "Kompakt GT", {"body": (0.105, 0.06, 0.45, 2.6), "windows": (0.11, 0.05, 0.45, 2.6)}),
     ("transporter", "Transporter", {"zuk": (0.55, 0.14, 0.12, 4.5)}),
 ]
+
+
+# Standard-Auto (Index 0): Quelle ist bf_car_user.obj + bf_car_stylized_*.png
+# (convert_car_stylized.py). Zielmasse wie bisher im Spiel (rl_nah).
+STANDARD = ("standard", "Standard", None)
+STANDARD_SIZE = (120.507, 86.699, 57.095)
 
 
 def tris(objs):
@@ -97,6 +104,58 @@ def load(car_id):
     if len(wheels) != 4:
         raise RuntimeError(f"{car_id}: {len(wheels)} Raeder statt 4")
     return body, wheels
+
+
+def load_standard():
+    """OBJ ist rechtshaendig (X vorn, Z hoch): unveraendert lesen, der glTF-Import spiegelt korrekt."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    art = os.path.join(HERE, "out")
+    bpy.ops.wm.obj_import(filepath=os.path.join(art, "bf_car_user.obj"), forward_axis="Y", up_axis="Z",
+                          use_split_groups=True, use_split_objects=False)
+    images = {k: bpy.data.images.load(os.path.join(art, f"bf_car_stylized_{k}.png")) for k in ("body", "wheels_left", "wheels_right")}
+    mats = {}
+    for key, image in images.items():
+        m = bpy.data.materials.new("std_" + key)
+        m.use_nodes = True
+        tex = m.node_tree.nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        m.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        mats[key] = m
+    body, wheels = [], []
+    for o in [o for o in bpy.context.scene.objects if o.type == "MESH"]:
+        o.data.transform(o.matrix_world)
+        o.matrix_world = Matrix.Identity(4)
+        source = o.data.materials[0].name.split(".")[0]
+        key = "body" if source == "body" else ("wheels_left" if source in ("wheel_FL", "wheel_RL") else "wheels_right")
+        o.name = source
+        o.data.materials.clear()
+        o.data.materials.append(mats[key])
+        for d in o.data.uv_layers.active.data:
+            d.uv[1] = 1.0 - d.uv[1]  # glTF-V zaehlt von oben
+        (body if key == "body" else wheels).append(o)
+    if len(wheels) != 4 or len(body) != 1:
+        raise RuntimeError(f"standard: {len(body)} Karosserie, {len(wheels)} Raeder")
+    # Wie bisher pro Achse in die Hitbox eingepasst; Raeder bleiben rund (Hoehenmassstab).
+    lo, hi = bounds(body + wheels)
+    scale = [STANDARD_SIZE[i] / (hi[i] - lo[i]) for i in range(3)]
+    move = Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]))
+    placed = {}
+    for o in body + wheels:
+        o.data.transform(move)
+        if o in wheels:
+            c = Vector(center([o]))
+            goal = Vector([c[i] * scale[i] for i in range(3)])
+            size = Matrix.Diagonal((scale[2], scale[1], scale[2], 1))
+            o.data.transform(Matrix.Translation(goal) @ size @ Matrix.Translation(-c))
+            placed["wheel_" + ("F" if goal[0] > 0 else "R") + ("L" if goal[1] > 0 else "R")] = o
+        else:
+            o.data.transform(Matrix.Diagonal((*scale, 1)))
+    for n, o in placed.items():
+        o.name = n + "_tmp"
+    for n, o in placed.items():
+        o.name = o.data.name = n
+    return body, placed
 
 
 def normalize(body, wheels, max_stretch):
@@ -410,6 +469,40 @@ def build_bake_material(mat, image, color, team, rule, target, mode, main_color=
             if main_color:
                 shade = g.lerp(mask, 1.0, shade)
             paint = g.math("MAXIMUM", paint, mask)
+        if name.startswith("std_"):
+            # Gemaltes Licht ausgleichen (eine Seite war fast schwarz): Helligkeit
+            # von Tuerkis und Orange stauchen, abgedunkeltes Orange war dunkelrot.
+            def near(want, tol):
+                return g.step(g.math("ABSOLUTE", g.math("SUBTRACT", hue, want)), tol, tol * 0.7)
+            def flat(rgb, gain, power):
+                n = g.new("ShaderNodeVectorMath")
+                n.operation = "SCALE"
+                n.inputs[0].default_value = rgb
+                g.put(n.inputs["Scale"], g.math("MINIMUM", g.math("MULTIPLY", g.math("POWER", value, power), gain), 1.15))
+                return n.outputs[0]
+            axes = g.new("ShaderNodeSeparateXYZ")
+            g.put(axes.inputs[0], g.new("ShaderNodeNewGeometry").outputs["Position"])
+            high = g.step(axes.outputs[2], 30.0, 32.0)  # Fensterhoehe: Dunkles ist Glas, darunter Lack im Schatten
+            visible = g.lerp(high, g.step(value, 0.001, 0.003), g.step(value, 0.012, 0.022))
+            colored = g.math("MULTIPLY", g.step(sat, 0.45, 0.65), visible)
+            teal = g.math("MULTIPLY", colored, near(0.54, 0.15))
+            wrap = g.math("SUBTRACT", hue, g.step(hue, 0.9, 0.91))
+            warm = g.math("MULTIPLY", colored, g.step(g.math("ABSOLUTE", g.math("SUBTRACT", wrap, 0.03)), 0.085, 0.065))
+            red = 0.0
+            for spot in ((0.683, 0.780), (0.758, 0.510)):  # Rueckleuchten in der Quelltextur
+                d = g.new("ShaderNodeVectorMath")
+                d.operation = "DISTANCE"
+                g.put(d.inputs[0], uv.outputs[0])
+                d.inputs[1].default_value = (*spot, 0.0)
+                red = g.math("MAXIMUM", red, g.step(d.outputs["Value"], 0.0185, 0.0170))
+            warm = g.math("MULTIPLY", warm, g.math("SUBTRACT", 1.0, red))
+            if is_wheel:
+                base = g.mix(teal, base, flat(team, 1.35, 0.3))  # Felge = Teamfarbe
+            else:
+                base = g.mix(teal, base, flat((0.02, 0.36, 0.36), 1.35, 0.3))
+                base = g.mix(warm, base, flat((0.85, 0.20, 0.015), 1.2, 0.3))
+                lamp = g.math("MULTIPLY", red, g.step(sat, 0.5, 0.7))
+                glass = g.math("MULTIPLY", g.step(value, 0.014, 0.008), high)
         if name == "citybits_texture" and not is_wheel:
             # Farbpalette: Scheiben = warmes Grau, Leuchten = Palettenfelder rechts bzw. Weiss.
             warm = g.math("MULTIPLY", g.step(g.math("ABSOLUTE", g.math("SUBTRACT", hue, 0.12)), 0.07, 0.05), g.step(sat, 0.12, 0.18))
@@ -449,6 +542,8 @@ def build_bake_material(mat, image, color, team, rule, target, mode, main_color=
             # Felge (hell) metallisch, Reifen (dunkel) stumpf.
             rim = g.step(value, 0.10, 0.28)
             rough, metal = g.lerp(rim, 0.85, 0.32), g.math("MULTIPLY", rim, 0.7)
+            if name.startswith("std_"):  # Weisswandreifen statt Metall
+                rough, metal = g.lerp(teal, 0.7, 0.30), 0.0
         else:
             # Unlackiertes in der Karosserietextur: dunkel = Kunststoff, hell = Folie unter Klarlack.
             rough, metal = g.lerp(g.step(value, 0.04, 0.16), 0.55, 0.36), 0.0
@@ -557,32 +652,41 @@ def export_part(obj, car_id, part, offset, out_dir):
 def main():
     catalog = []
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []  # Probelauf: nur diese ids
-    for car_id, title, rules in CARS:
+    header_only = only == ["katalog"]
+    if header_only:
+        only = []
+    for car_id, title, rules in CARS + [STANDARD]:
         if only and car_id not in only:
             continue
         out_dir = os.path.join(OUT, car_id)
         os.makedirs(out_dir, exist_ok=True)
-        body, wheels = load(car_id)
-        placed, stretch = normalize(body, wheels, 1.0 if car_id in ("kompakt", "transporter") else 1.2)
+        if car_id == "standard":
+            (body, placed), stretch = load_standard(), 1.0
+        else:
+            body, wheels = load(car_id)
+            placed, stretch = normalize(body, wheels, 1.0 if car_id in ("kompakt", "transporter") else 1.2)
         body = [join(body, "body")]
         culled = cull_hidden(body[0])
         split_wheel_materials(list(placed.values()))
         allo = body + list(placed.values())
         decimate(allo)
         triangulate(allo)
-        atlas_uvs(allo)
-        bake(car_id, allo, rules, out_dir)
+        if not header_only:
+            atlas_uvs(allo)
+            bake(car_id, allo, rules, out_dir)
         lo, hi = bounds(allo)
         entry = {"id": car_id, "title": title, "wheels": [], "roof": hi[2],
                  "size": [round(b - a, 1) for a, b in zip(lo, hi)], "tris": tris(allo), "stretch": round(stretch, 2)}
-        export_part(body[0], car_id, "body", (0, 0, 0), out_dir)
+        if not header_only:
+            export_part(body[0], car_id, "body", (0, 0, 0), out_dir)
         radius = []
         for n in ("wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"):
             c = center([placed[n]])
             wlo, whi = bounds([placed[n]])
             radius.append((whi[2] - wlo[2]) / 2)
             entry["wheels"].append(c)
-            export_part(placed[n], car_id, n, c, out_dir)
+            if not header_only:
+                export_part(placed[n], car_id, n, c, out_dir)
         entry["radius"] = sum(radius) / 4
         catalog.append(entry)
         print("CULLED", car_id, culled)
@@ -591,6 +695,7 @@ def main():
     if only:
         print("Probelauf, Katalog unveraendert")
         return
+    standard = catalog.pop()  # Index 0, nicht Teil der Katalogliste
     lines = [
         "// Erzeugt von tools/art/convert_cars.py - nicht von Hand aendern.",
         "#pragma once",
@@ -619,13 +724,22 @@ def main():
     def arr(values):
         return "{" + ", ".join(f"{v:.3f}f" for v in values) + "}"
 
-    for e in catalog:
+    def row(e):
         w = e["wheels"]
-        lines.append(f"\t\t{{TEXT(\"{e['id']}\"), TEXT(\"{e['title']}\"), {arr([c[0] for c in w])}, "
-                     f"{arr([-c[1] for c in w])}, {arr([c[2] for c in w])}, {e['radius']:.3f}f, {e['roof']:.3f}f}},")
+        return (f"{{TEXT(\"{e['id']}\"), TEXT(\"{e['title']}\"), {arr([c[0] for c in w])}, "
+                     f"{arr([-c[1] for c in w])}, {arr([c[2] for c in w])}, {e['radius']:.3f}f, {e['roof']:.3f}f}}")
+
+    lines += ["\t\t" + row(e) + "," for e in catalog]
     lines += [
         "\t};",
         "\treturn (Index >= 1 && Index < BFCarModelCount) ? &Models[Index - 1] : nullptr;",
+        "}",
+        "// Sichtmodell inkl. Standard-Auto (Index 0, /Game/Cars/Pack/standard).",
+        "inline const FBFCarModel* BFGetVisualCarModel(int32 Index)",
+        "{",
+        "\tstatic const FBFCarModel Standard = " + row(standard) + ";",
+        "\tconst FBFCarModel* M = BFGetCarModel(Index);",
+        "\treturn M ? M : &Standard;",
         "}",
         "inline int32 BFClampCarModel(int32 Index) { return (Index >= 0 && Index < BFCarModelCount) ? Index : 0; }",
         "inline FString BFCarModelTitle(int32 Index)",

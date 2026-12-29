@@ -1123,6 +1123,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		PPV->Settings.ColorContrast = FVector4(1.04, 1.04, 1.04, 1.0);
 		PPV->Settings.bOverride_VignetteIntensity = true;
 		PPV->Settings.VignetteIntensity = 0.25f;
+		// Autos (M_CarPBR, Klarlack): Screen-Space-Reflexionen rauschen auf dem
+		// Lack; Himmel/Umgebung spiegelt weiter ueber die SkyLight-Cubemap.
+		PPV->Settings.bOverride_ScreenSpaceReflectionIntensity = true;
+		PPV->Settings.ScreenSpaceReflectionIntensity = 0.f;
 	}
 
 	// --- Wandfuss-/Decken-Rampen (P3/P9): exakt FloorWallRamps und

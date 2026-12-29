@@ -569,8 +569,10 @@ void ABFCarActor::ApplyCarModel()
 {
 	// Vor BeginPlay ist nichts zu tun: BeginPlay ruft am Ende selbst auf.
 	if (!HasActorBegunPlay() && !IsActorBeginningPlay()) return;
-	const FBFCarModel* Model = BFGetCarModel(CarModel);
-	if (!Model)
+	// Index 0 (Standard) nutzt dasselbe PBR-Paket; das alte ProceduralMesh aus
+	// BeginPlay bleibt nur Rueckfall, falls dessen Assets fehlen.
+	const FBFCarModel* Model = BFGetVisualCarModel(CarModel);
+	auto ShowFallback = [&]()
 	{
 		// Issue #4 Garage: nach einem Katalogauto wieder das Standard-Auto
 		// zeigen (ProceduralMesh war ausgeblendet, Katalogteile an).
@@ -590,8 +592,7 @@ void ABFCarActor::ApplyCarModel()
 				FlameMesh->SetRelativeLocation(VisualChildLocal(FVector(-102.f * SX, 0.f, -12.f * SZ - BFConfig::BFCarVisualCenterZRuntime()), bNewPivot));
 			}
 		}
-		return; // Standard-Auto bleibt wie in BeginPlay aufgebaut.
-	}
+	};
 	const TCHAR* TeamName = Team == 0 ? TEXT("blue") : TEXT("orange");
 	auto Load = [&](const FString& Name)
 	{
@@ -609,7 +610,8 @@ void ABFCarActor::ApplyCarModel()
 	}
 	if (!bComplete)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Auto %s unvollstaendig - Standard-Auto bleibt sichtbar"), Model->Id);
+		UE_LOG(LogTemp, Error, TEXT("Auto %s unvollstaendig - Rueckfall-Auto bleibt sichtbar"), Model->Id);
+		ShowFallback();
 		return;
 	}
 	bUsesPackModel = true;
@@ -759,7 +761,7 @@ void ABFCarActor::Tick(float DeltaSeconds)
 		ApplySpin(WheelRL, WheelSpinRadRear);
 		ApplySpin(WheelRR, WheelSpinRadRear);
 	}
-	const FBFCarModel* PackModel = bUsesPackModel ? BFGetCarModel(CarModel) : nullptr;
+	const FBFCarModel* PackModel = bUsesPackModel ? BFGetVisualCarModel(CarModel) : nullptr;
 	if (PackModel && bSimActive)
 	{
 		const float Vf = SimVel.Dot(SimRot.RotateVector(FVector(1.f, 0.f, 0.f)));

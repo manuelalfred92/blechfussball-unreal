@@ -17,7 +17,8 @@ ABFGaragePreview::ABFGaragePreview()
 	Capture->SetupAttachment(Root);
 	// Schraeg von vorn links auf das Auto am Ursprung (Fahrzeug-X = vorne).
 	Capture->SetRelativeLocation(FVector(185.f, -210.f, 105.f));
-	Capture->SetRelativeRotation((FVector(0.f, 0.f, 30.f) - FVector(185.f, -210.f, 105.f)).Rotation());
+	// Blick auf die Fahrzeugmitte (Raeder stehen unter dem Actor-Ursprung).
+	Capture->SetRelativeRotation((FVector(8.f, 0.f, 6.f) - FVector(185.f, -210.f, 105.f)).Rotation());
 	Capture->FOVAngle = 35.f;
 	Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
 	Capture->bCaptureEveryFrame = false;
@@ -37,8 +38,8 @@ ABFGaragePreview::ABFGaragePreview()
 		L->SourceRadius = 40.f;
 		return L;
 	};
-	KeyLight = MakeLight(TEXT("KeyLight"), FVector(230.f, -120.f, 260.f), 70.f, FLinearColor(1.f, 0.96f, 0.90f));
-	RimLight = MakeLight(TEXT("RimLight"), FVector(-60.f, -330.f, 120.f), 35.f, FLinearColor(0.80f, 0.90f, 1.f));
+	KeyLight = MakeLight(TEXT("KeyLight"), FVector(230.f, -120.f, 260.f), 40.f, FLinearColor(1.f, 0.96f, 0.90f));
+	RimLight = MakeLight(TEXT("RimLight"), FVector(-60.f, -330.f, 120.f), 20.f, FLinearColor(0.80f, 0.90f, 1.f));
 }
 
 void ABFGaragePreview::BeginPlay()

@@ -31,6 +31,13 @@ inline const FBFCarModel* BFGetCarModel(int32 Index)
 	};
 	return (Index >= 1 && Index < BFCarModelCount) ? &Models[Index - 1] : nullptr;
 }
+// Sichtmodell inkl. Standard-Auto (Index 0, /Game/Cars/Pack/standard).
+inline const FBFCarModel* BFGetVisualCarModel(int32 Index)
+{
+	static const FBFCarModel Standard = {TEXT("standard"), TEXT("Standard"), {36.941f, 36.941f, -32.664f, -32.685f}, {-33.101f, 33.101f, -33.101f, 33.101f}, {12.556f, 12.556f, 12.556f, 12.556f}, 12.556f, 57.095f};
+	const FBFCarModel* M = BFGetCarModel(Index);
+	return M ? M : &Standard;
+}
 inline int32 BFClampCarModel(int32 Index) { return (Index >= 0 && Index < BFCarModelCount) ? Index : 0; }
 inline FString BFCarModelTitle(int32 Index)
 {

@@ -102,7 +102,7 @@ def create_material(sample):
     glow = expr(unreal.MaterialExpressionMultiply, -500, -450)
     link(base, "RGB", glow, "A")
     level = expr(unreal.MaterialExpressionLinearInterpolate, -650, -450)
-    link(expr(unreal.MaterialExpressionScalarParameter, -900, -600, parameter_name="BodyGlow", default_value=0.75),
+    link(expr(unreal.MaterialExpressionScalarParameter, -900, -600, parameter_name="BodyGlow", default_value=0.4),
          "", level, "A")
     link(expr(unreal.MaterialExpressionScalarParameter, -900, -500, parameter_name="LightGlow", default_value=6.0),
          "", level, "B")
@@ -118,7 +118,13 @@ def main():
     parent = None
     mel = unreal.MaterialEditingLibrary
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    for car in sorted(os.listdir(ROOT)):
+    # Umgebungsvariable BF_CARS="standard,pudim": nur diese Autos (Material bleibt).
+    only = [c for c in os.environ.get("BF_CARS", "").split(",") if c]
+    if only:
+        parent = unreal.load_asset("/Game/Cars/M_CarPBR")
+        if parent is None:
+            raise RuntimeError("Cars: M_CarPBR fehlt, erst alle Autos importieren")
+    for car in only or sorted(os.listdir(ROOT)):
         src = os.path.join(ROOT, car)
         dest = f"/Game/Cars/Pack/{car}"
         if unreal.EditorAssetLibrary.does_directory_exist(dest):
