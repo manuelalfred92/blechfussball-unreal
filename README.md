@@ -8,14 +8,15 @@ Eigenständiges 3D-Blechfußball-Spiel mit Godot 4.8 (GDScript): klassischer Sta
 
 ## Download (Alpha)
 
-**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.6-alpha/Blechfussball-Alpha-Win64.zip) (ca. 301 MB) – entpacken und `Blechfussball.exe` starten.
-**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.6-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 417 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
-**Linux – Debian/Ubuntu (amd64):** [blechfussball_0.1.6-alpha1_amd64.deb](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.6-alpha/blechfussball_0.1.6-alpha1_amd64.deb) (ca. 380 MB) – `sudo apt install ./blechfussball_0.1.6-alpha1_amd64.deb`, Start über `blechfussball` oder „Blechfussball“ im Anwendungsmenü.
-**Linux – AppImage (x86_64):** [Blechfussball-Alpha-x86_64.AppImage](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.6-alpha/Blechfussball-Alpha-x86_64.AppImage) (ca. 400 MB) – `chmod +x` und starten (braucht FUSE; sonst `--appimage-extract-and-run` anhängen).
+**Aktuelle Alpha – Windows (64 Bit):** [Blechfussball-Alpha-Win64.zip](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.7-alpha/Blechfussball-Alpha-Win64.zip) (ca. 306 MB) – entpacken und `Blechfussball.exe` starten.
+**Aktuelle Alpha – Linux (x86_64):** [Blechfussball-Alpha-Linux-x64.tar.gz](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.7-alpha/Blechfussball-Alpha-Linux-x64.tar.gz) (ca. 422 MB) – entpacken und im Ordner `Blechfussball-Alpha-Linux-x64` `./Blechfussball.sh` starten.
+**Linux – Debian/Ubuntu (amd64):** [blechfussball_0.1.7-alpha1_amd64.deb](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.7-alpha/blechfussball_0.1.7-alpha1_amd64.deb) (ca. 386 MB) – `sudo apt install ./blechfussball_0.1.7-alpha1_amd64.deb`, Start über `blechfussball` oder „Blechfussball“ im Anwendungsmenü.
+**Linux – AppImage (x86_64):** [Blechfussball-Alpha-x86_64.AppImage](https://github.com/manuelalfred92/blechfussball-unreal/releases/download/v0.1.7-alpha/Blechfussball-Alpha-x86_64.AppImage) (ca. 405 MB) – `chmod +x` und starten (braucht FUSE; sonst `--appimage-extract-and-run` anhängen).
 
 Alle Builds: [Releases](https://github.com/manuelalfred92/blechfussball-unreal/releases).
 
-- Neu in v0.1.6-alpha: Boden-Wand-Rundung lÃ¤uft um die Torpfosten ins Tor (Optik und FahrflÃ¤che gleich), geschlossene LÃ¼cken in den oberen Torecken, Ã¼berarbeitete Auto-Optik (Klarlack, neues Standard-Auto) und HUD/MenÃ¼s.
+- Neu in v0.1.7-alpha: zwei wählbare Bälle – eigener Blechball und CC0-Lederball (Menü bei Bots, Hosten und Training; online bestimmt der Host, Protokoll 6). Der frühere Ball ohne Lizenzdatei ist entfernt.
+- Aus v0.1.6-alpha: Boden-Wand-Rundung läuft um die Torpfosten ins Tor (Optik und Fahrfläche gleich), geschlossene Lücken in den oberen Torecken, überarbeitete Auto-Optik (Klarlack, neues Standard-Auto) und HUD/Menüs.
 - Aus v0.1.5-alpha: Garage-Seite mit großer 3D-Vorschau des gewählten Autos (Name, „Vorheriges/Nächstes Auto“, Drehen per Knopf oder Pfeiltasten). Aus v0.1.4-alpha enthalten: Arena wieder auf Originalmaß (Rocket League) mit 45°-Ecken und exaktem Tor; Ball-/Wandkamera mit sichtbaren Kamerawerten, Kamera-Untermenü (Steifheit, Schwenk, Übergang, Wackeln), Kamera ohne Versatz bei Tempo und Flips; rechter Stick schwenkt die Kamera, Air-Roll auf X; Mausbelegung (#1), Zerstörung umschaltbar (#2), Namensschild-Größe (#3).
 - Die Alpha-Builds sind das Unreal-Engine-5.9-Projekt in `app/` (Physik auf RocketSim-Basis). Der Linux-Build wird auf Windows cross-kompiliert (x86_64); Startprobe in WSL (Ubuntu): 15-25 s ohne Absturz für tar.gz, entpacktes .deb und AppImage (`--appimage-extract-and-run`). Kein Test auf einem echten Linux-Desktop.
 - Die übrige README beschreibt das Godot-4.8-Referenzprojekt im Wurzelverzeichnis (`src/`).
