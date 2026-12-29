@@ -2,8 +2,6 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Components/TextRenderComponent.h"
-#include "ProceduralMeshComponent.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "BFRenderInterp.h"
 #include "BFCarActor.generated.h"
 
@@ -45,28 +43,14 @@ public:
 	// Debug-Overlays (Hitbox/Raeder) stehen in echten Sim-Lokal-Werten
 	// (Modus 1 ohne Ausgleich, Modus 0 gegen die Sichtmitte zurueckversetzt).
 	UPROPERTY() USceneComponent* Root = nullptr;
-	// P9-Fahrtest-Feedback 9: Sichtmodell = Nutzer-Auto (Mint, CC0 1.0;
-	// tools/art/out/bf_car_user.obj, Gruppen body/wheel_*), als
-	// ProceduralMesh aus der Datei (Fallback: eingebettete Kopie).
-	// Karosserie eine Komponente, die vier Raeder eigene Komponenten
-	// (Spin um die lokale Querachse Y).
-	UPROPERTY() UProceduralMeshComponent* CarBodyMesh = nullptr;
-	UPROPERTY() UProceduralMeshComponent* WheelFL = nullptr;
-	UPROPERTY() UProceduralMeshComponent* WheelFR = nullptr;
-	UPROPERTY() UProceduralMeshComponent* WheelRL = nullptr;
-	UPROPERTY() UProceduralMeshComponent* WheelRR = nullptr;
+	// Sichtmodell aller Autos (auch Standard Index 0) sind importierte
+	// Static Meshes aus /Game/Cars/Pack/<id> (Material M_CarPBR).
 	// Katalog-Autos: importierte Static Meshes (/Game/Cars/Pack/<id>).
 	UPROPERTY() UStaticMeshComponent* PackBody = nullptr;
 	UPROPERTY() TArray<UStaticMeshComponent*> PackWheels; // FL, FR, RL, RR
 	float PackSpinRad = 0.f;
 	bool bUsesPackModel = false;
 	UPROPERTY() UStaticMeshComponent* FlameMesh = nullptr;
-	// Kleine, quadratische Naben als Kinder der Raeder: machen die
-	// Rotation der sonst zylindrisch symmetrischen Raeder sichtbar.
-	UPROPERTY() UStaticMeshComponent* HubFL = nullptr;
-	UPROPERTY() UStaticMeshComponent* HubFR = nullptr;
-	UPROPERTY() UStaticMeshComponent* HubRL = nullptr;
-	UPROPERTY() UStaticMeshComponent* HubRR = nullptr;
 	UPROPERTY() UTextRenderComponent* NameTag = nullptr;
 	// P8: bf.ShowHitbox als sichtbare Komponenten (statt DrawDebug*): 12
 	// gelbe Kantenbalken der aktiven Box, 4 cyanfarbene Rad-Zylinder und
@@ -75,12 +59,6 @@ public:
 	UPROPERTY() TArray<UStaticMeshComponent*> DebugHitboxEdges;
 	UPROPERTY() TArray<UStaticMeshComponent*> DebugWheels;
 	UPROPERTY() UTextRenderComponent* DebugBackendText = nullptr;
-	float WheelSpinRadFront = 0.f; // pro Achse, Sicht-Radius CarUserWheelRadius
-	float WheelSpinRadRear = 0.f;  // pro Achse, Sicht-Radius CarUserWheelRadius
-	UMaterialInstanceDynamic* CarBodyMaterial = nullptr; // Teamfarbe (OnRep_Team)
-	bool bBodyUsesTextureMaterial = false; // /Game/Cars/M_BFCarUser gefunden (Tint), sonst Vollfarben
-	bool bStylizedMaterial = false; // P12d: /Game/Cars/M_CarStylized mit gebackenen Texturen (keine Team-Tinte)
-	TArray<UMaterialInstanceDynamic*> HubMaterials; // Teamfarbe der Naben
 	UFUNCTION() void OnRep_Team();
 	UFUNCTION() void OnRep_CarModel();
 	void ApplyCarModel();

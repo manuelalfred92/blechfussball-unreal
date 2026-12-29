@@ -2,19 +2,14 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
-#include "ProceduralMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
-#include "HAL/FileManager.h"
-#include "HAL/PlatformProcess.h"
-#include "Misc/Paths.h"
 #include "Math/RotationMatrix.h"
 #include "BFConfig.h"
 #include "BFDebug.h"
 #include "BFPhysics.h"
-#include "BFCarUserData.h"
 #include "BFCarCatalog.h"
 #include "BFSettings.h"
 
@@ -38,164 +33,7 @@ namespace
 		return bNewPivot ? ModelLocal + BFConfig::BFCarVisualOffset() : ModelLocal;
 	}
 
-	struct FCarObjGroup
-	{
-		FString Name;
-		TArray<TArray<int32>> Faces; // globale (1-basierte) Vertex-Indizes
-	};
 
-	// Liest v/vt/vn/f. convert_car_user.py schreibt pro Gruppe v-, vt- und
-	// vn-Bloecke mit identischer Reihenfolge; vt/vn-Indizes der Faces
-	// entsprechen daher exakt den v-Indizes (gleiches Offset-System).
-	bool ParseCarObj(const FString& Text, TArray<FVector>& OutVerts,
-		TArray<FVector2D>& OutUVs, TArray<FVector>& OutNormals,
-		TArray<FCarObjGroup>& OutGroups)
-	{
-		OutVerts.Reset();
-		OutUVs.Reset();
-		OutNormals.Reset();
-		OutGroups.Reset();
-		TArray<FString> Lines;
-		Text.ParseIntoArray(Lines, TEXT("\n"), false);
-		FCarObjGroup* Current = nullptr;
-		for (const FString& RawLine : Lines)
-		{
-			FString Line = RawLine.TrimStartAndEnd();
-			if (Line.IsEmpty() || Line.StartsWith(TEXT("#"))) continue;
-			TArray<FString> Tok;
-			Line.ParseIntoArrayWS(Tok, nullptr, true);
-			if (Tok.Num() < 2) continue;
-			if (Tok[0] == TEXT("g") && Tok.Num() >= 2)
-			{
-				OutGroups.Add(FCarObjGroup());
-				OutGroups.Last().Name = Tok[1];
-				Current = &OutGroups.Last();
-			}
-			else if (Tok[0] == TEXT("v") && Tok.Num() >= 4)
-			{
-				OutVerts.Add(FVector(FCString::Atod(*Tok[1]), FCString::Atod(*Tok[2]), FCString::Atod(*Tok[3])));
-			}
-			else if (Tok[0] == TEXT("vt") && Tok.Num() >= 3)
-			{
-				OutUVs.Add(FVector2D(FCString::Atod(*Tok[1]), FCString::Atod(*Tok[2])));
-			}
-			else if (Tok[0] == TEXT("vn") && Tok.Num() >= 4)
-			{
-				OutNormals.Add(FVector(FCString::Atod(*Tok[1]), FCString::Atod(*Tok[2]), FCString::Atod(*Tok[3])));
-			}
-			else if (Tok[0] == TEXT("f") && Current && Tok.Num() >= 4)
-			{
-				TArray<int32> Face;
-				for (int32 i = 1; i < Tok.Num(); ++i)
-				{
-					// "idx", "idx/vt", "idx//vn", "idx/vt/vn" -> nur idx.
-					// Find() ohne Slash liefert -1: dann der ganze Token.
-					const int32 Slash = Tok[i].Find(TEXT("/"), ESearchCase::IgnoreCase);
-					const FString Head = Slash >= 0 ? Tok[i].Left(Slash) : Tok[i];
-					const int32 Idx = FCString::Atoi(*Head);
-					if (Idx != 0) Face.Add(Idx);
-				}
-				if (Face.Num() >= 3) Current->Faces.Add(Face);
-			}
-			// mtllib/usemtl: fuer das Sichtmodell nicht benoetigt.
-		}
-		return OutVerts.Num() > 0 && !OutGroups.IsEmpty();
-	}
-
-	bool LoadCarObjText(FString& OutText, FString& OutSource)
-	{
-		// Dateivarianten zuerst (aktuelle Generator-Quelle im Projekt;
-		// Content\Art nur, falls jemand die Datei dorthin kopiert hat -
-		// Content bleibt fuer assetgate sonst UE-generierte Assets).
-		// Erst danach die eingebettete Kopie (BFCarUserData.h), damit ein
-		// paketierter Build ohne Projektbaum ebenfalls ein Auto zeigt.
-		const FString ExecDir = FPaths::GetPath(FPlatformProcess::ExecutablePath());
-		const TArray<FString> Candidates = {
-			FPaths::ProjectDir() / TEXT("tools/art/out/bf_car_user.obj"),
-			FPaths::ProjectContentDir() / TEXT("Art/bf_car_user.obj"),
-			ExecDir / TEXT("bf_car_user.obj"),
-			ExecDir / TEXT("Content/Art/bf_car_user.obj"),
-		};
-		for (const FString& Path : Candidates)
-		{
-			if (IFileManager::Get().FileExists(*Path) && FFileHelper::LoadFileToString(OutText, *Path))
-			{
-				OutSource = Path;
-				return true;
-			}
-		}
-		OutText = BFCarUserObjText();
-		OutSource = TEXT("<eingebettet: BFCarUserData.h>");
-		return !OutText.IsEmpty();
-	}
-
-	// Baut eine ProzeduralMesh-Sektion aus einer OBJ-Gruppe.
-	// Karosserie: Fahrzeug-Lokal-Koordinaten (X vorn, Y rechts, Z hoch)
-	// relativ zur Modellmitte (BBox-Mitte (0,0,0)). P11-2 Modus 1: Actor =
-	// SimPos, daher wird die Karosserie-Geometrie um Shift =
-	// CarVisualOffset verschoben (Komponente bleibt auf (0,0,0)); Modus 0:
-	// Actor = Sichtmitte, Shift = 0 und das Modell rotiert um seine Mitte.
-	// Raeder: um ihr Modell-Achsenmittel zentriert - die Komponente selbst
-	// wird auf das (modusabhaengig versetzte) Achsenmittel gelegt und dreht
-	// um ihre lokale Querachse Y. UV/Normale kommen aus vt/vn der Datei
-	// (Fallback: flaechengerechnete Normale), damit ein Texturmaterial
-	// (/Game/Cars/M_BFCarUser) direkt greifen kann.
-	bool BuildCarSection(const FCarObjGroup& Group, const TArray<FVector>& AllVerts,
-		const TArray<FVector2D>& AllUVs, const TArray<FVector>& AllNormals,
-		bool bWheel, const FVector& WheelCenter, const FVector& Shift, const FVector& Scale,
-		TArray<FVector>& OutVerts, TArray<int32>& OutIndices,
-		TArray<FVector>& OutNormals, TArray<FVector2D>& OutUVs)
-	{
-		OutVerts.Reset(); OutIndices.Reset(); OutNormals.Reset(); OutUVs.Reset();
-		auto Transform = [&](const FVector& V) -> FVector
-		{
-			if (bWheel) return (V - WheelCenter) * Scale;
-			return V * Scale + Shift;
-		};
-		TMap<int32, int32> LocalIndex; // globaler (0-basiert) -> lokaler Index
-		auto Resolve = [&](int32 OneBased, int32& OutLocal) -> bool
-		{
-			int32 Global = OneBased;
-			if (Global < 0) Global = (int32)AllVerts.Num() + Global + 1; // relativ zum bisherigen Stand
-			--Global;
-			if (Global < 0 || Global >= AllVerts.Num()) return false;
-			int32* Found = LocalIndex.Find(Global);
-			if (Found) { OutLocal = *Found; return true; }
-			const FVector& Src = AllVerts[Global];
-			OutLocal = OutVerts.Num();
-			LocalIndex.Add(Global, OutLocal);
-			OutVerts.Add(Transform(Src));
-			OutNormals.Add((Global < (int32)AllNormals.Num()) ? AllNormals[Global] : FVector::ZeroVector);
-			OutUVs.Add((Global < (int32)AllUVs.Num()) ? AllUVs[Global] : FVector2D(Src.X / 100.f, Src.Y / 100.f));
-			return true;
-		};
-		for (const TArray<int32>& Face : Group.Faces)
-		{
-			for (int32 i = 1; i + 1 < Face.Num(); ++i) // Quads als Fan triangulieren
-			{
-				int32 Tri[3];
-				if (!Resolve(Face[0], Tri[0]) || !Resolve(Face[i], Tri[1]) || !Resolve(Face[i + 1], Tri[2])) return false;
-				OutIndices.Add(Tri[0]); OutIndices.Add(Tri[1]); OutIndices.Add(Tri[2]);
-				// Nur ohne gelieferte Normale flaechengerechnet auffuellen.
-				if (OutNormals[Tri[0]].IsNearlyZero() && OutNormals[Tri[1]].IsNearlyZero() && OutNormals[Tri[2]].IsNearlyZero())
-				{
-					const FVector N = (OutVerts[Tri[1]] - OutVerts[Tri[0]]).Cross(OutVerts[Tri[2]] - OutVerts[Tri[0]]);
-					for (int32 k = 0; k < 3; ++k) OutNormals[Tri[k]] += N;
-				}
-			}
-		}
-		for (FVector& N : OutNormals)
-		{
-			N = N.SizeSquared() > 0.f ? N.GetSafeNormal() : FVector(0.f, 0.f, 1.f);
-		}
-		return OutIndices.Num() >= 3;
-	}
-
-	const FCarObjGroup* FindGroup(const TArray<FCarObjGroup>& Groups, const TCHAR* Name)
-	{
-		for (const FCarObjGroup& G : Groups) if (G.Name == Name) return &G;
-		return nullptr;
-	}
 }
 
 ABFCarActor::ABFCarActor()
@@ -205,21 +43,6 @@ ABFCarActor::ABFCarActor()
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
 	Root->SetMobility(EComponentMobility::Movable);
-	// Sichtmodell: ProceduralMesh-Komponenten fuer das Nutzer-Auto (BeginPlay).
-	auto MakeProc = [&](const TCHAR* Name) -> UProceduralMeshComponent*
-	{
-		UProceduralMeshComponent* C = CreateDefaultSubobject<UProceduralMeshComponent>(Name);
-		C->SetupAttachment(Root);
-		C->SetMobility(EComponentMobility::Movable);
-		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetGenerateOverlapEvents(false);
-		return C;
-	};
-	CarBodyMesh = MakeProc(TEXT("CarBody"));
-	WheelFL = MakeProc(TEXT("WheelFL"));
-	WheelFR = MakeProc(TEXT("WheelFR"));
-	WheelRL = MakeProc(TEXT("WheelRL"));
-	WheelRR = MakeProc(TEXT("WheelRR"));
 	auto MakePack = [&](const TCHAR* Name) -> UStaticMeshComponent*
 	{
 		UStaticMeshComponent* M = CreateDefaultSubobject<UStaticMeshComponent>(Name);
@@ -236,17 +59,6 @@ ABFCarActor::ABFCarActor()
 	FlameMesh->SetupAttachment(Root);
 	FlameMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FlameMesh->SetVisibility(false);
-	HubFL = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HubFL"));
-	HubFR = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HubFR"));
-	HubRL = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HubRL"));
-	HubRR = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HubRR"));
-	UStaticMeshComponent* Hubs[4] = {HubFL, HubFR, HubRL, HubRR};
-	UProceduralMeshComponent* Wheels[4] = {WheelFL, WheelFR, WheelRL, WheelRR};
-	for (int32 i = 0; i < 4; ++i)
-	{
-		Hubs[i]->SetupAttachment(Wheels[i]);
-		Hubs[i]->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	}
 	NameTag = CreateDefaultSubobject<UTextRenderComponent>(TEXT("NameTag"));
 	NameTag->SetupAttachment(Root);
 	NameTag->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -304,9 +116,7 @@ void ABFCarActor::BeginPlay()
 	// Clients, wo es keinen GameMode gibt); idempotent, loggt nur einmal.
 	BFApplyCarPivotFromCommandLine();
 	const bool bNewPivot = GetBFCarPivot() != 0;
-	const FVector Scale3 = BFConfig::BFCarVisualScaleVectorRuntime();
 	const float SX = BFConfig::BFCarVisualScaleXRuntime();
-	const float SY = BFConfig::BFCarVisualScaleYRuntime();
 	const float SZ = BFConfig::BFCarVisualScaleZRuntime();
 	// Engine-PrimitiveMeshes (keine externen Assets): nur noch fuer
 	// Debug-Overlays, Naben und Flamme.
@@ -316,15 +126,6 @@ void ABFCarActor::BeginPlay()
 
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
 	if (!Base) Base = UMaterial::GetDefaultMaterial(EMaterialDomain::MD_Surface);
-	auto PaintProc = [&](UProceduralMeshComponent* C, FLinearColor Col, float Rough = 0.6f) -> UMaterialInstanceDynamic*
-	{
-		if (!C || !Base) return nullptr;
-		UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Base, this);
-		C->SetMaterial(0, D);
-		D->SetVectorParameterValue(TEXT("Color"), Col);
-		D->SetScalarParameterValue(TEXT("Roughness"), Rough);
-		return D;
-	};
 	auto PaintStatic = [&](UStaticMeshComponent* C, FLinearColor Col, float Rough = 0.6f)
 	{
 		if (!C || !Base) return;
@@ -334,153 +135,6 @@ void ABFCarActor::BeginPlay()
 		D->SetScalarParameterValue(TEXT("Roughness"), Rough);
 	};
 
-	FLinearColor TeamCol = Team == 0 ? FLinearColor(0.1f, 0.45f, 1.0f) : FLinearColor(1.0f, 0.55f, 0.08f);
-	FLinearColor HubCol = Team == 0 ? FLinearColor(0.4f, 0.8f, 1.6f) : FLinearColor(1.6f, 0.9f, 0.3f);
-
-	// --- Sichtmodell: Nutzer-Auto (bf_car_user.obj, body + 4 Raeder) ---
-	// P9-Feedback 11: Actor-Ursprung = Sichtmitte (BFCarVisualOrigin),
-	// das Modell ist um die BBox-Mitte (0,0,0) zentriert. Raeder: FL/RL bei
-	// Y=-39,24 (links), FR/RR bei Y=+39,24 (rechts, Y=rechts); Vorderachse
-	// X=+56,36, Hinterachse -65,22.
-	FString ObjText;
-	FString ObjSource;
-	if (LoadCarObjText(ObjText, ObjSource))
-	{
-		TArray<FVector> AllVerts;
-		TArray<FVector2D> AllUVs;
-		TArray<FVector> AllNormals;
-		TArray<FCarObjGroup> Groups;
-		if (ParseCarObj(ObjText, AllVerts, AllUVs, AllNormals, Groups))
-		{
-			int32 BodyTris = 0, WheelTris = 0;
-			if (const FCarObjGroup* Body = FindGroup(Groups, TEXT("body")))
-			{
-				TArray<FVector> V; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> UV;
-				// Modus 1: Geometrie um CarVisualOffset verschoben (Actor = SimPos).
-				const FVector BodyShift = bNewPivot ? BFConfig::BFCarVisualOffset() : FVector::ZeroVector;
-				if (BuildCarSection(*Body, AllVerts, AllUVs, AllNormals, false, FVector::ZeroVector, BodyShift, BFConfig::BFCarVisualScaleVectorRuntime(), V, I, N, UV))
-				{
-					CarBodyMesh->CreateMeshSection(0, V, I, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
-					BodyTris = I.Num() / 3;
-				}
-			}
-			// Raeder: eigene Komponenten, um ihr Achsenmittel (Modell-Lokal)
-			// zentriert, Komponente auf das Achsenmittel (relativ zur Sichtmitte).
-			const struct { const TCHAR* GroupName; UProceduralMeshComponent* Mesh; float X, Y; } Wheels[4] = {
-				{TEXT("wheel_FL"), WheelFL, BFConfig::CarUserWheelFrontX, -BFConfig::CarUserWheelFrontY},
-				{TEXT("wheel_FR"), WheelFR, BFConfig::CarUserWheelFrontX,  BFConfig::CarUserWheelFrontY},
-				{TEXT("wheel_RL"), WheelRL, BFConfig::CarUserWheelRearX,  -BFConfig::CarUserWheelRearY},
-				{TEXT("wheel_RR"), WheelRR, BFConfig::CarUserWheelRearX,   BFConfig::CarUserWheelRearY},
-			};
-			for (const auto& WheelDef : Wheels)
-			{
-				const FCarObjGroup* G = FindGroup(Groups, WheelDef.GroupName);
-				if (!WheelDef.Mesh || !G) continue;
-				const FVector CenterModel(WheelDef.X, WheelDef.Y, BFConfig::CarUserWheelCenterZ);
-				TArray<FVector> V; TArray<int32> I; TArray<FVector> N; TArray<FVector2D> UV;
-				if (BuildCarSection(*G, AllVerts, AllUVs, AllNormals, true, CenterModel, FVector::ZeroVector, FVector(SZ, SY, SZ), V, I, N, UV))
-				{
-					WheelDef.Mesh->CreateMeshSection(0, V, I, N, UV, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
-					// Modus 1: Achsenmittel mit CarVisualOffset versetzt (Actor = SimPos).
-					WheelDef.Mesh->SetRelativeLocation(VisualChildLocal(CenterModel * Scale3, bNewPivot));
-					WheelDef.Mesh->SetRelativeRotation(FRotator::ZeroRotator);
-					WheelTris += I.Num() / 3;
-				}
-			}
-			if (BodyTris > 0 && WheelTris > 0)
-			{
-				// P12d: neues Sichtmodell "Stylized Car" mit gebackenen Texturen
-				// (/Game/Cars/M_CarStylized + T_StylizedBody/WheelsLeft/WheelsRight);
-				// sonst alter Texturpfad /Game/Cars/M_BFCarUser oder Vollfarbe.
-				UMaterialInterface* Styled = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Cars/M_CarStylized"));
-				UMaterialInterface* Textured = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Cars/M_BFCarUser"));
-				if (CarBodyMesh && Styled)
-				{
-					auto MakeStyled = [&](UTexture* InTex) -> UMaterialInstanceDynamic*
-					{
-						UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(Styled, this);
-						if (D && InTex) D->SetTextureParameterValue(TEXT("Tex"), InTex);
-						if (D)
-						{
-							D->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
-							// Unlit mit fester EV100=1,5-Belichtung: Faktor ~3 fuer originale Lackfarben.
-							D->SetScalarParameterValue(TEXT("Brightness"), 3.0f);
-						}
-						return D;
-					};
-					UTexture* BodyTex = LoadObject<UTexture>(nullptr, TEXT("/Game/Cars/Textures/T_StylizedBody"));
-					UTexture* LeftTex = LoadObject<UTexture>(nullptr, TEXT("/Game/Cars/Textures/T_StylizedWheelsLeft"));
-					UTexture* RightTex = LoadObject<UTexture>(nullptr, TEXT("/Game/Cars/Textures/T_StylizedWheelsRight"));
-					bStylizedMaterial = true;
-					bBodyUsesTextureMaterial = true;
-					CarBodyMaterial = MakeStyled(BodyTex);
-					CarBodyMesh->SetMaterial(0, CarBodyMaterial);
-					if (UMaterialInstanceDynamic* ML = MakeStyled(LeftTex))
-					{
-						if (WheelFL) WheelFL->SetMaterial(0, ML);
-						if (WheelRL) WheelRL->SetMaterial(0, ML);
-					}
-					if (UMaterialInstanceDynamic* MR = MakeStyled(RightTex))
-					{
-						if (WheelFR) WheelFR->SetMaterial(0, MR);
-						if (WheelRR) WheelRR->SetMaterial(0, MR);
-					}
-					UE_LOG(LogTemp, Log, TEXT("P12d: Stylized-Car Texturmaterial /Game/Cars/M_CarStylized aktiv (Body/Left/Right: %d/%d/%d)"),
-						BodyTex ? 1 : 0, LeftTex ? 1 : 0, RightTex ? 1 : 0);
-				}
-				else if (CarBodyMesh && Textured)
-				{
-					bStylizedMaterial = false;
-					bBodyUsesTextureMaterial = true;
-					CarBodyMaterial = UMaterialInstanceDynamic::Create(Textured, this);
-					CarBodyMesh->SetMaterial(0, CarBodyMaterial);
-					CarBodyMaterial->SetVectorParameterValue(TEXT("Tint"), TeamCol);
-					CarBodyMaterial->SetVectorParameterValue(TEXT("Color"), TeamCol);
-					UE_LOG(LogTemp, Log, TEXT("P9-Fahrtest 9: Nutzer-Auto Texturmaterial /Game/Cars/M_BFCarUser aktiv (Tint)"));
-				}
-				else
-				{
-					bStylizedMaterial = false;
-					bBodyUsesTextureMaterial = false;
-					CarBodyMaterial = PaintProc(CarBodyMesh, TeamCol, 0.45f);
-					UE_LOG(LogTemp, Log, TEXT("P9-Fahrtest 9: Nutzer-Auto ohne Texturmaterial (/Game/Cars/M_CarStylized und M_BFCarUser nicht gefunden) - Vollfarben-Fallback, Karosserie Teamfarbe"));
-				}
-				if (!bStylizedMaterial)
-				{
-					for (UProceduralMeshComponent* W : {WheelFL, WheelFR, WheelRL, WheelRR})
-						PaintProc(W, FLinearColor(0.05f, 0.05f, 0.06f), 0.9f);
-				}
-				UE_LOG(LogTemp, Log, TEXT("P9-Fahrtest 9: Nutzer-Auto geladen aus %s: body=%d Dreiecke, Raeder=%d, CarVisualScale=%.2f, CarVisualCenterX=%.2f, CarVisualCenterY=%.2f, CarVisualCenterZ=%.2f, CarVisualHeightScale=%.2f, SichtSkalen=%.3f/%.3f/%.3f"),
-					*ObjSource, BodyTris, WheelTris, BFConfig::BFCarVisualScaleRuntime(), BFConfig::CarVisualCenterX, BFConfig::CarVisualCenterY, BFConfig::BFCarVisualCenterZRuntime(), BFConfig::CarVisualHeightScale, SX, SY, SZ);
-			}
-			else
-			{
-				UE_LOG(LogTemp, Error, TEXT("P9-Fahrtest 9: Nutzer-Auto unvollstaendig (body=%d, Raeder=%d) aus %s - Sichtmodell bleibt leer"),
-					BodyTris, WheelTris, *ObjSource);
-			}
-		}
-		else
-		{
-			UE_LOG(LogTemp, Error, TEXT("P9-Fahrtest 9: bf_car_user.obj nicht lesbar aus %s - Sichtmodell bleibt leer"), *ObjSource);
-		}
-	}
-	else
-	{
-		UE_LOG(LogTemp, Error, TEXT("P9-Fahrtest 9: bf_car_user.obj nicht gefunden und keine eingebettete Kopie - Sichtmodell bleibt leer"));
-	}
-
-	// Naben (quadratische Querschnittsflaeche macht die Spin-Rotation sichtbar)
-	if (Box)
-	{
-		for (UStaticMeshComponent* H : {HubFL, HubFR, HubRL, HubRR})
-		{
-			H->SetStaticMesh(Box);
-			H->SetRelativeLocation(FVector::ZeroVector);
-			H->SetRelativeScale3D(FVector(9.f * SZ / 100.f, 16.f * SY / 100.f, 9.f * SZ / 100.f));
-			PaintStatic(H, HubCol, 0.3f);
-			if (UMaterialInstanceDynamic* D = Cast<UMaterialInstanceDynamic>(H->GetMaterial(0))) HubMaterials.Add(D);
-		}
-	}
 	// Boost-Flamme (nur Darstellung) hinter dem Nutzer-Modell (Heck X=-95).
 	// Modell-Lokal (-102, 0, -12-CarVisualCenterZ); Modus 1 mit
 	// CarVisualOffset versetzt (Actor = SimPos).
@@ -569,30 +223,8 @@ void ABFCarActor::ApplyCarModel()
 {
 	// Vor BeginPlay ist nichts zu tun: BeginPlay ruft am Ende selbst auf.
 	if (!HasActorBegunPlay() && !IsActorBeginningPlay()) return;
-	// Index 0 (Standard) nutzt dasselbe PBR-Paket; das alte ProceduralMesh aus
-	// BeginPlay bleibt nur Rueckfall, falls dessen Assets fehlen.
+	// Alle Modelle inkl. Standard (Index 0) laden ihr Paket aus /Game/Cars/Pack/<id>.
 	const FBFCarModel* Model = BFGetVisualCarModel(CarModel);
-	auto ShowFallback = [&]()
-	{
-		// Issue #4 Garage: nach einem Katalogauto wieder das Standard-Auto
-		// zeigen (ProceduralMesh war ausgeblendet, Katalogteile an).
-		if (bUsesPackModel)
-		{
-			bUsesPackModel = false;
-			if (PackBody) PackBody->SetVisibility(false);
-			for (UStaticMeshComponent* W : PackWheels) if (W) W->SetVisibility(false);
-			for (UProceduralMeshComponent* P : {CarBodyMesh, WheelFL, WheelFR, WheelRL, WheelRR})
-				if (P) P->SetVisibility(true, true); // inkl. Naben
-			const bool bNewPivot = GetBFCarPivot() != 0;
-			if (NameTag) NameTag->SetRelativeLocation(VisualChildLocal(FVector(0.f, 0.f, CarVisualRoofZ() + 8.f), bNewPivot));
-			if (FlameMesh)
-			{
-				const float SX = BFConfig::BFCarVisualScaleXRuntime();
-				const float SZ = BFConfig::BFCarVisualScaleZRuntime();
-				FlameMesh->SetRelativeLocation(VisualChildLocal(FVector(-102.f * SX, 0.f, -12.f * SZ - BFConfig::BFCarVisualCenterZRuntime()), bNewPivot));
-			}
-		}
-	};
 	const TCHAR* TeamName = Team == 0 ? TEXT("blue") : TEXT("orange");
 	auto Load = [&](const FString& Name)
 	{
@@ -610,13 +242,13 @@ void ABFCarActor::ApplyCarModel()
 	}
 	if (!bComplete)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Auto %s unvollstaendig - Rueckfall-Auto bleibt sichtbar"), Model->Id);
-		ShowFallback();
+		bUsesPackModel = false;
+		if (PackBody) PackBody->SetVisibility(false);
+		for (UStaticMeshComponent* W : PackWheels) if (W) W->SetVisibility(false);
+		UE_LOG(LogTemp, Error, TEXT("Auto %s unvollstaendig - kein Sichtmodell"), Model->Id);
 		return;
 	}
 	bUsesPackModel = true;
-	for (UProceduralMeshComponent* P : {CarBodyMesh, WheelFL, WheelFR, WheelRL, WheelRR})
-		if (P) P->SetVisibility(false, true); // inkl. Naben
 	// Katalogmasse gelten fuer rl_nah; custom skaliert wie das Standard-Auto.
 	const float S = BFConfig::BFCarFitHitboxActive() ? 1.f : BFConfig::BFCarVisualScaleRuntime() / 0.7f;
 	const bool bNewPivot = GetBFCarPivot() != 0;
@@ -651,27 +283,6 @@ void ABFCarActor::SetTeamVisual(int32 InTeam)
 	Team = InTeam;
 	if (NameTag) NameTag->TextRenderColor = InTeam == 0 ? FColor(80, 160, 255) : FColor(255, 150, 40);
 	if (bUsesPackModel) ApplyCarModel(); // Team-Textur
-	const FLinearColor TeamCol = InTeam == 0 ? FLinearColor(0.1f, 0.45f, 1.0f) : FLinearColor(1.0f, 0.55f, 0.08f);
-	const FLinearColor HubCol = InTeam == 0 ? FLinearColor(0.4f, 0.8f, 1.6f) : FLinearColor(1.6f, 0.9f, 0.3f);
-	// Teamfarbe auch nach BeginPlay noch setzen (SpawnActor ruft BeginPlay
-	// ggf. vor der Team-Zuweisung auf; repliziertes Team landet hier).
-	if (CarBodyMaterial)
-	{
-		if (bStylizedMaterial)
-		{
-			// P12d: gebackene Lackierung bleibt unveraendert (Teamfarbe am NameTag).
-			CarBodyMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor::White);
-		}
-		else
-		{
-			// Texturmaterial: Teamfarbe als Tint ueber diffuse.jpg (Blau = geliefert,
-			// Orange = gehue-shiftete Variante). Vollfarben-Fallback: "Color".
-			CarBodyMaterial->SetVectorParameterValue(bBodyUsesTextureMaterial ? TEXT("Tint") : TEXT("Color"), TeamCol);
-			CarBodyMaterial->SetVectorParameterValue(TEXT("Color"), TeamCol);
-		}
-	}
-	for (UMaterialInstanceDynamic* HubMat : HubMaterials)
-		if (HubMat) HubMat->SetVectorParameterValue(TEXT("Color"), HubCol);
 }
 
 void ABFCarActor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -736,31 +347,6 @@ void ABFCarActor::Tick(float DeltaSeconds)
 			FlameMesh->SetRelativeScale3D(FVector(1.1f + 0.3f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 22.f)), 0.5f, 0.5f) * BFConfig::BFCarVisualScaleZRuntime());
 	}
 	// Rollen der Raeder bei Bewegung (nur Darstellung): Achse Y, Vorzeichen vorwaerts
-	if (WheelFL && bSimActive)
-	{
-		// Vorwaerts-Geschwindigkeit entlang der lokalen X-Achse (aus SimRot).
-		// Die Radrotation selbst erfolgt um die lokale Querachse Y.
-		const FVector FwdDir = SimRot.RotateVector(FVector(1.f, 0.f, 0.f));
-		const float Vf = SimVel.Dot(FwdDir);
-		// Pro Achse mit dem sichtbaren (mit CarVisualScale skalierten)
-		// Radius drehen, Vorzeichen "+": Rollbedingung V - omega_y * R = 0
-		// -> omega_y = V/R > 0 bei Vorwaertsfahrt (+X). Die Raeder sind
-		// um ihr Achsenmittel zentriert, daher dreht die Rotation um die
-		// lokale Y-Achse sie in der Rollrichtung; die Naben als Kinder
-		// drehen mit.
-		const float SZ = BFConfig::BFCarVisualScaleZRuntime();
-		// Sicht-Raeder Nutzer-Modell: alle vier gleich (s. CarUserWheelRadius).
-		WheelSpinRadFront = FMath::Fmod(WheelSpinRadFront + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * SZ)), 2.f * PI);
-		WheelSpinRadRear = FMath::Fmod(WheelSpinRadRear + (Vf * DeltaSeconds / (BFConfig::CarUserWheelRadius * SZ)), 2.f * PI);
-		auto ApplySpin = [&](UProceduralMeshComponent* W, float SpinRad)
-		{
-			if (W) W->SetRelativeRotation(FQuat(FVector(0.f, 1.f, 0.f), SpinRad));
-		};
-		ApplySpin(WheelFL, WheelSpinRadFront);
-		ApplySpin(WheelFR, WheelSpinRadFront);
-		ApplySpin(WheelRL, WheelSpinRadRear);
-		ApplySpin(WheelRR, WheelSpinRadRear);
-	}
 	const FBFCarModel* PackModel = bUsesPackModel ? BFGetVisualCarModel(CarModel) : nullptr;
 	if (PackModel && bSimActive)
 	{

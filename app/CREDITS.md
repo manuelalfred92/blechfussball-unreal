@@ -9,13 +9,11 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - Lokale Anpassung P12l (28.12.2026): `src/Sim/BoostPad/BoostPad.cpp` sammelt einen Pad nur noch bei `boost < BOOST_MAX` ein (wie RL und der Legacy-Messstand; vorher wurde auch bei 100 Boost eingesammelt); Patch `Source/ThirdParty/RocketSim/patches/P12l_BoostPad_fullboost.patch`; `RocketSim.lib` neu gebaut (`tools/build_rocketsim.ps1` prueft `BF-Patch P12l`).
 - Hinweis des Autors in der README: Vom Verkauf eines spielbaren Rocket-League-Klons wird abgeraten; vor einer Veröffentlichung erneut prüfen.
 
-## Sichtmodell „Stylized Car“ (Split Studios, Sketchfab Free Standard)
+## Standard-Auto "Street Hatchback Polvora" (Kayque Rotondo, CC0 1.0)
 
-- Modell „Stylized Car“ von **Split Studios** (https://sketchfab.com/splitcg), https://sketchfab.com/3d-models/stylized-car-0323feeb81e84e67a13acc964b6c609b
-- Lizenz: **Sketchfab Free Standard** (https://sketchfab.com/licenses) – weltweite Nutzung, kommerziell und nicht-kommerziell, inkl. Bearbeitung; Namensnennung erforderlich (erfolgt hiermit).
-- Vom Nutzer heruntergeladene Datei: `stylized_car.glb` (GLB 2.0, 17,8 MB, 8.194 Dreiecke inkl. Bodenebene; Texturen im GLB gebacken/unlit). Bodenebene wird nicht verwendet.
-- Eingebaut als Sichtmodell über `tools/art/convert_car_stylized.py` → `tools/art/out/bf_car_user.obj` (Gruppen `body`/`wheel_FL/FR/RL/RR`), Texturen `tools/art/out/bf_car_stylized_{body,wheels_left,wheels_right}.png`, UE-Import `tools/ue/import_car_stylized.py` → `/Game/Cars/Textures/T_Stylized*` + `/Game/Cars/M_CarStylized` (Unlit, nur noch Rueckfall). Seit 29.12.2026 bearbeitete PBR-Fassung (Farben, Normal-/ORM-Texturen) ueber `tools/art/convert_cars.py` und `tools/ue/import_cars.py` -> `/Game/Cars/Pack/standard`. Eingebettete Fallback-Kopie `Source/Blechfussball/BFCarUserData.h`.
-- Gebackene Maße (CarVisualScale 1,0, P12e einheitlicher Maßstab ohne Streckung): 190 × 97,2 × 74,5 cm, Unterkante −40,7, Dach +33,81; bei `rl_nah` (×0,7) 133 × 68,0 × 52,2 cm (Dach 52,2 uu ueber Boden). Die formnahe Compound-Hitbox (`BFConfig::BFGetShapeHitboxBoxes`, 8 Boxen) ist aus den Oberflächenmaßen dieses Sichtmodells abgeleitet (siehe `.ai\plan\PHYSIK.md` P12e).
+- Modell `street_hatchback_polvora.glb` aus "rally-cars-low-poly-3d-models" von **Kayque Rotondo**, CC0 1.0, https://github.com/kayquer/rally-cars-low-poly-3d-models (gleiches Paket wie die CC0-Katalogautos unten). Quelle im Projekt: `tools/art/cars_src/standard.glb`.
+- Kennzeichen-Material entfernt (Text in der Quelltextur), Teamfarben und PBR-Texturen ueber `tools/art/convert_cars.py -- standard` -> `/Game/Cars/Pack/standard` (`M_CarPBR`). Masse im Spiel 130 x 69,7 x 44,1 uu; die Hitbox blieb unveraendert (P12e leitet sie aus den frueheren Sichtmassen ab).
+- Am 29.12.2026 ersetzte es das Sichtmodell "Stylized Car" (Split Studios, Sketchfab Free Standard). Dessen Lizenz verbietet die Abgabe als Standalone-Datei; die oeffentlich im Repository liegenden Dateien (OBJ, Texturen, uassets, eingebettete Kopie) wurden entfernt, der Code-Fallback geloescht, das Repository auf privat gestellt. Im alten Git-Verlauf sind die Dateien noch enthalten.
 
 ## Ball-Sichtmodell "Simple soccer football" (Smirnoff Alexander, Nutzer-ZIP)
 
@@ -26,7 +24,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 ## Früheres Nutzer-Auto (Mint, CC0 1.0, nicht mehr als Sichtmodell verwendet)
 
-- Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer; durch „Stylized Car“ ersetzt (alte Dateien nur noch historisch in `tools/art/out/bf_car_user_diffuse.jpg` / Generator `convert_car_user.py`).
+- Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer; spaeter durch das CC0-Standard-Auto ersetzt (alte Dateien nur noch historisch in `tools/art/out/bf_car_user_diffuse.jpg` / Generator `convert_car_user.py`).
 
 ## Bullet Physics
 - In `RocketSim.lib` enthalten; zlib-Lizenz (Datei `Source/ThirdParty/RocketSim/Bullet-LICENSE.txt`).
