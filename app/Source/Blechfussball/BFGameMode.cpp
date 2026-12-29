@@ -14,6 +14,8 @@
 #include "BFAudio.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 bool G_BFHostPending = false;
 FString G_BFHostSession = TEXT("Blechfussball Arena");
@@ -39,6 +41,8 @@ ABFGameState* ABFGameMode::GS() const { return GetGameState<ABFGameState>(); }
 void ABFGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	// P10j: Netzmessung nur im NetMatch-Test (-netmatch), reine Diagnose.
+	bMeasureNetInput = FParse::Param(FCommandLine::Get(), TEXT("netmatch"));
 	// P12: Profil zuerst (vor allen anderen Schaltern), damit Hitbox-
 	// Standard und Sichtmassstab aus dem aktiven Profil kommen.
 	BFApplyPhysicsProfileFromCommandLine();
@@ -686,6 +690,9 @@ void ABFGameMode::Tick(float DeltaSeconds)
 				for (auto& Bot : Bots) if (Bot.Slot == i) Inputs[i] = Bot.Think(Dt, Sim, Sim.Cars[i]);
 			}
 		}
+		// P10j: Anwendung im Sim-Schritt nur messen, wenn Eingaben wirklich
+		// wirken (Playing, nicht Countdown).
+		if (bMeasureNetInput && Sim.State == EBFMatchState::Playing) NoteNetInputApplied(FPlatformTime::Seconds());
 		TArray<FMatchEvent> Events = Sim.Step(Dt, Inputs);
 		// Replizierte Fahrzeug-/Ball-Zustaende aktualisieren
 		for (int32 i = 0; i < CarActors.Num(); ++i)
@@ -748,6 +755,93 @@ void ABFGameMode::SetClientInput(APlayerController* PC, const FBFInput& In)
 	{
 		NetInputLogged[Slot] = true;
 		UE_LOG(LogTemp, Log, TEXT("NetInputTest: Pitch=%.2f Yaw=%.2f Roll=%.2f Slot=%d"), In.Pitch, In.Yaw, In.Roll, Slot);
+	}
+	if (bMeasureNetInput) NoteClientInputMeasured(Slot, In);
+}
+void ABFGameMode::NoteClientInputMeasured(int32 Slot, const FBFInput& In)
+{
+	if (Slot < 0) return;
+	if (!NetInputMeasures.IsValidIndex(Slot)) NetInputMeasures.SetNum(Slot + 1);
+	FNetInputMeasure& M = NetInputMeasures[Slot];
+	const double Now = FPlatformTime::Seconds();
+	if (M.Recv == 0)
+	{
+		M.FirstRecv = Now;
+		M.LastRecv = Now;
+		M.NextLog = Now + 2.0;
+	}
+	else
+	{
+		const double Gap = Now - M.LastRecv;
+		M.MaxGapAll = FMath::Max(M.MaxGapAll, Gap);
+		// P10j: Eingabeabstand im laufenden Spiel (Playing) getrennt von
+		// Countdown/Spielstart erfassen.
+		if (Sim.State == EBFMatchState::Playing)
+		{
+			if (M.bHadPlayingRecv)
+			{
+				// MaxGap erst nach 0,5 s Playing: der Uebergang Countdown ->
+				// Playing hat in den Headless-Testlaeufen einen einmaligen
+				// Frame-Ruck (bleibt in MaxGapAll sichtbar).
+				if (Now - M.FirstPlayingRecv >= 0.5)
+				{
+					const double PlayingGap = Now - M.LastPlayingRecv;
+					if (PlayingGap > M.MaxGap)
+					{
+						M.MaxGap = PlayingGap;
+						M.MaxGapAtRecv = M.Recv + 1;
+					}
+				}
+			}
+			else
+			{
+				M.bHadPlayingRecv = true;
+				M.FirstPlayingRecv = Now;
+			}
+			M.LastPlayingRecv = Now;
+		}
+		if (In.Jump && !M.bPrevJump) ++M.JumpRises;
+		if (In.Drift && !M.bPrevDrift) ++M.DriftOn;
+		if (!In.Drift && M.bPrevDrift) ++M.DriftOff;
+		M.LastRecv = Now;
+	}
+	M.bPrevJump = In.Jump;
+	M.bPrevDrift = In.Drift;
+	++M.Recv;
+	M.bFresh = true;
+	M.FreshTime = Now;
+}
+void ABFGameMode::NoteNetInputApplied(double Now)
+{
+	for (int32 Slot = 0; Slot < NetInputMeasures.Num(); ++Slot)
+	{
+		FNetInputMeasure& M = NetInputMeasures[Slot];
+		if (M.Recv == 0) continue;
+		if (Now - M.LastRecv > 0.5) continue; // Client sendet nicht mehr (getrennt)
+		++M.Applied;
+		const double Age = FMath::Max(0.0, Now - M.LastRecv);
+		M.AgeSum += Age;
+		M.AgeMax = FMath::Max(M.AgeMax, Age);
+		if (M.bFresh)
+		{
+			const double Lat = FMath::Max(0.0, Now - M.FreshTime);
+			M.ApplyLatencySum += Lat;
+			M.ApplyLatencyMax = FMath::Max(M.ApplyLatencyMax, Lat);
+			++M.FreshApplied;
+			M.bFresh = false;
+		}
+		if (Now >= M.NextLog)
+		{
+			const double Elapsed = FMath::Max(Now - M.FirstRecv, 1e-3);
+			const float Rate = (float)(M.Recv / Elapsed);
+			const float ApplyAvgMs = M.FreshApplied > 0 ? (float)(M.ApplyLatencySum / M.FreshApplied) * 1000.f : 0.f;
+			const float AgeAvgMs = M.Applied > 0 ? (float)(M.AgeSum / M.Applied) * 1000.f : 0.f;
+			UE_LOG(LogTemp, Log, TEXT("NetInputStats: Slot=%d Recv=%d Rate=%.1f/s MaxGap=%.1fms MaxGapAt=%d MaxGapAll=%.1fms ApplyAvg=%.1fms ApplyMax=%.1fms AgeAvg=%.1fms AgeMax=%.1fms Jumps=%d DriftOn=%d DriftOff=%d Backend=%s Proto=%d"),
+				Slot, M.Recv, Rate, (float)(M.MaxGap * 1000.0), M.MaxGapAtRecv, (float)(M.MaxGapAll * 1000.0), ApplyAvgMs, (float)(M.ApplyLatencyMax * 1000.0),
+				AgeAvgMs, (float)(M.AgeMax * 1000.0), M.JumpRises, M.DriftOn, M.DriftOff,
+				GetBFPhysicsBackend() == EBFPhysBackend::RocketSim ? TEXT("rocketsim") : TEXT("legacy"), BFConfig::ProtocolVersion);
+			M.NextLog = Now + 2.0;
+		}
 	}
 }
 void ABFGameMode::SetLocalInput(int32 Slot, const FBFInput& In)

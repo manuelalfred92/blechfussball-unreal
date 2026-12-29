@@ -898,3 +898,435 @@ bool FBFPhysicsRocketSimArenaContacts::RunTest(const FString& Parameters)
 
 	return true;
 }
+
+// P10d - Restabweichung zwischen 60-Hz- und 120-Hz-Controlupdates messen
+// (nur Messung; TickRate bleibt 60, Adapter unveraendert). Direkter
+// RocketSim-Lauf mit Input je RS-Tick (120 Hz) gegen Input je zwei
+// RS-Ticks (60 Hz, wie der Adapter) bei gleichem Input-Zeitplan; einige
+// Aenderungen liegen absichtlich zwischen dem 1/60-Raster (0,06 s Tipp,
+// 0,53 s Einsatz).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsRocketSimStepRateReference, TEXT("Blechfussball.RocketSim.StepRateReference"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFPhysicsRocketSimStepRateReference::RunTest(const FString& Parameters)
+{
+	struct FRunResult
+	{
+		bool bOk = false;
+		FBFState Car;
+		float MaxZ = 0.f;
+		float YawDeg = 0.f;
+	};
+	struct FStepScenario
+	{
+		FString Name;
+		float Duration = 1.f;
+		FVector StartPos = FVector(-2000.f, 0.f, BFConfig::CarRestOffset);
+		bool bSettle = true;
+		TFunction<FBFInput(float)> Plan;
+	};
+	auto RunDirect = [](const FStepScenario& Scenario, bool bHighRate, FRunResult& Out)
+	{
+		Out = FRunResult();
+		int32 Arena = -1;
+		int32 Car = -1;
+		FString Err;
+		if (!EnsureDirectArena(Arena, Car, Err)) return;
+		BFRS::SetCarState(Arena, Car, BFToRSVec(Scenario.StartPos), BFToRSQuat(FQuat::Identity),
+			FVector::ZeroVector, FVector::ZeroVector, 100.f);
+		const FBFInput Neutral;
+		SetDirectInput(Arena, Car, Neutral);
+		if (Scenario.bSettle) BFRS::Step(Arena, 60); // 0,5 s am Boden einschwingen
+		const int32 NumSteps = FMath::RoundToInt(Scenario.Duration * (bHighRate ? 120.f : 60.f));
+		Out.MaxZ = (float)Scenario.StartPos.Z;
+		for (int32 StepIdx = 0; StepIdx < NumSteps; ++StepIdx)
+		{
+			const float T = (float)StepIdx / (bHighRate ? 120.f : 60.f);
+			SetDirectInput(Arena, Car, Scenario.Plan.IsSet() ? Scenario.Plan(T) : Neutral);
+			BFRS::Step(Arena, bHighRate ? 1 : 2);
+			BFRS::FBFRSMappedCar S;
+			if (BFRS::GetCarState(Arena, Car, S)) Out.MaxZ = FMath::Max(Out.MaxZ, (float)S.Position.Z);
+		}
+		BFRS::FBFRSMappedCar Final;
+		if (BFRS::GetCarState(Arena, Car, Final))
+		{
+			Out.bOk = true;
+			Out.Car.Pos = RSToBFVec(Final.Position);
+			Out.Car.Rot = RSToBFQuat(Final.Rotation);
+			Out.Car.Vel = RSToBFVec(Final.Velocity);
+			Out.Car.AngVel = RSToBFVec(Final.AngularVelocity);
+			const FVector Fwd = Out.Car.Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+			Out.YawDeg = FMath::RadiansToDegrees(FMath::Atan2(Fwd.Y, Fwd.X));
+		}
+		BFRS::DestroyArena(Arena);
+	};
+	auto Measure = [&](const FStepScenario& Scenario, FRunResult& High, FRunResult& Low)
+	{
+		RunDirect(Scenario, true, High);
+		RunDirect(Scenario, false, Low);
+		const float PosDiff = (float)(High.Car.Pos - Low.Car.Pos).Size();
+		const float VelDiff = (float)(High.Car.Vel - Low.Car.Vel).Size();
+		const float RotDiff = FMath::RadiansToDegrees(2.f * FMath::Acos(FMath::Clamp((float)FMath::Abs(High.Car.Rot | Low.Car.Rot), 0.f, 1.f)));
+		AddInfo(FString::Printf(TEXT("%s: 120-Hz vs 60-Hz-Update: Pos %.2f uu, Vel %.2f uu/s, Rot %.3f Grad; MaxZ %.2f/%.2f uu; Ende 60Hz (%.1f, %.1f, %.1f) Yaw %.1f Grad, Tempo %.0f"),
+			*Scenario.Name, PosDiff, VelDiff, RotDiff, High.MaxZ, Low.MaxZ,
+			Low.Car.Pos.X, Low.Car.Pos.Y, Low.Car.Pos.Z, Low.YawDeg, (float)Low.Car.Vel.Size()));
+		TestTrue(Scenario.Name + TEXT(": 120-Hz-Lauf ok"), High.bOk);
+		TestTrue(Scenario.Name + TEXT(": 60-Hz-Lauf ok"), Low.bOk);
+		TestTrue(FString::Printf(TEXT("%s: Restabweichung begrenzt (Pos %.2f <= 100 uu, Vel %.2f <= 80 uu/s, Rot %.2f <= 10 Grad)"),
+			*Scenario.Name, PosDiff, VelDiff, RotDiff),
+			PosDiff <= 100.f && VelDiff <= 80.f && RotDiff <= 10.f);
+	};
+
+	const FVector Ground(-2000.f, 0.f, BFConfig::CarRestOffset);
+	const FVector Air(0.f, 0.f, 400.f);
+	FRunResult High, Low;
+
+	{
+		FStepScenario S; S.Name = TEXT("Sprung 0.055s"); S.Duration = 1.0f; S.StartPos = Ground;
+		S.Plan = [](float T) { FBFInput In; In.Jump = T < 0.055f; return In; };
+		Measure(S, High, Low);
+		TestTrue(TEXT("Sprung 0.055s: hebt ab (MaxZ > Ruhe + 20)"), High.MaxZ > BFConfig::CarRestOffset + 20.f && Low.MaxZ > BFConfig::CarRestOffset + 20.f);
+	}
+	{
+		FStepScenario S; S.Name = TEXT("Sprung 0.105s"); S.Duration = 1.0f; S.StartPos = Ground;
+		S.Plan = [](float T) { FBFInput In; In.Jump = T < 0.105f; return In; };
+		Measure(S, High, Low);
+	}
+	{
+		FStepScenario S; S.Name = TEXT("Sprung 0.205s"); S.Duration = 1.0f; S.StartPos = Ground;
+		S.Plan = [](float T) { FBFInput In; In.Jump = T < 0.205f; return In; };
+		Measure(S, High, Low);
+	}
+	{
+		FStepScenario S; S.Name = TEXT("Lenkung ab 0.52s"); S.Duration = 1.2f; S.StartPos = Ground;
+		S.Plan = [](float T) { FBFInput In; In.Throttle = 1.f; In.Steer = T >= 0.52f ? 1.f : 0.f; return In; };
+		Measure(S, High, Low);
+		TestTrue(TEXT("Lenkung: 60-Hz-Lauf dreht (Yaw > 5 Grad)"), Low.YawDeg > 5.f);
+	}
+	{
+		FStepScenario S; S.Name = TEXT("Boost ab 0.52s"); S.Duration = 1.0f; S.StartPos = Ground;
+		S.Plan = [](float T) { FBFInput In; In.Throttle = 1.f; In.Boost = T >= 0.52f; return In; };
+		Measure(S, High, Low);
+		TestTrue(TEXT("Boost: 60-Hz-Lauf schneller als 1000 uu/s"), Low.Car.Vel.Size() > 1000.f);
+	}
+	{
+		FStepScenario S; S.Name = TEXT("Powerslide ab 0.52s"); S.Duration = 1.2f; S.StartPos = Ground;
+		S.Plan = [](float T) { FBFInput In; In.Throttle = 1.f; In.Steer = T >= 0.52f ? 1.f : 0.f; In.Drift = T >= 0.52f && T < 0.90f; return In; };
+		Measure(S, High, Low);
+		TestTrue(TEXT("Powerslide: 60-Hz-Lauf dreht (Yaw > 5 Grad)"), Low.YawDeg > 5.f);
+	}
+	{
+		FStepScenario S; S.Name = TEXT("Air-Roll ab 0.22s"); S.Duration = 0.6f; S.StartPos = Air; S.bSettle = false;
+		S.Plan = [](float T) { FBFInput In; In.Roll = T >= 0.22f ? 1.f : 0.f; return In; };
+		Measure(S, High, Low);
+		const FVector Right = Low.Car.Rot.RotateVector(FVector(0.f, 1.f, 0.f));
+		TestTrue(TEXT("Air-Roll: rechte Seite tiefer (Right.Z < -0.05)"), Right.Z < -0.05f);
+	}
+	return true;
+}
+
+// P10e - Powerslide: Adapter-Drift (bool) gegen direkten RocketSim-Lauf mit
+// demselben Input-Zeitplan (Vollgas, dann Steer+Drift an, dann loslassen).
+// Zustand (Pos/Vel/AngVel/Rot) an jedem 2-Tick-Zeitpunkt verglichen.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsRocketSimAdapterPowerslide, TEXT("Blechfussball.Adapter.PowerslideReference"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFPhysicsRocketSimAdapterPowerslide::RunTest(const FString& Parameters)
+{
+	const FVector StartPos(-2000.f, 0.f, BFConfig::CarRestOffset);
+	const FVector BallPos(0.f, 2500.f, 93.25f); // abseits der Fahrbahn
+	const int32 NumSamples = 120; // 2 s
+	auto InputAt = [](int32 SampleIdx, bool bDrift) -> FBFInput
+	{
+		FBFInput In;
+		In.Throttle = 1.f;
+		if (SampleIdx >= 60 && SampleIdx < 96)
+		{
+			In.Steer = 1.f;
+			In.Drift = bDrift;
+		}
+		return In;
+	};
+	auto YawOf = [](const FQuat& Rot) -> float
+	{
+		const FVector Fwd = Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+		return FMath::RadiansToDegrees(FMath::Atan2(Fwd.Y, Fwd.X));
+	};
+
+	int32 Arena = -1;
+	int32 DirectCar = -1;
+	FString Err;
+	if (!TestTrue(TEXT("direkte Arena"), EnsureDirectArena(Arena, DirectCar, Err))) { AddInfo(TEXT("PowerslideReference: Arena-Fehler: ") + Err); return false; }
+	FBFPhysicsRocketSim Phys;
+	if (!TestTrue(TEXT("Adapter"), EnsureAdapter(Phys, Err)))
+	{
+		AddInfo(TEXT("PowerslideReference: Adapter-Fehler: ") + Err);
+		BFRS::DestroyArena(Arena);
+		return false;
+	}
+	// Autos und Ball identisch setzen (Ball weit neben der Fahrbahn).
+	BFRS::SetCarState(Arena, DirectCar, BFToRSVec(StartPos), BFToRSQuat(FQuat::Identity), FVector::ZeroVector, FVector::ZeroVector, 100.f);
+	FBFPhysCarState CarIn;
+	CarIn.Slot = 0; CarIn.Team = 0; CarIn.Pos = StartPos; CarIn.Rot = FQuat::Identity;
+	CarIn.Vel = FVector::ZeroVector; CarIn.AngVel = FVector::ZeroVector; CarIn.Boost = 100.f;
+	TestTrue(TEXT("Adapter-Auto gesetzt"), Phys.SetCarState(0, CarIn));
+	BFRS::SetBallState(Arena, BFToRSVec(BallPos), BFToRSQuat(FQuat::Identity), FVector::ZeroVector, FVector::ZeroVector);
+	FBFPhysBallState BallIn;
+	BallIn.Pos = BallPos; BallIn.Rot = FQuat::Identity; BallIn.Vel = FVector::ZeroVector; BallIn.AngVel = FVector::ZeroVector;
+	TestTrue(TEXT("Adapter-Ball gesetzt"), Phys.SetBallState(BallIn));
+
+	bool bOk = true;
+	FFirstDivergence First;
+	float YawAccel = 0.f, YawDrift = 0.f, YawEnd = 0.f, LateralPeak = 0.f, SpeedPeak = 0.f;
+	for (int32 Sample = 1; Sample <= NumSamples; ++Sample)
+	{
+		const FBFInput In = InputAt(Sample - 1, true);
+		SetDirectInput(Arena, DirectCar, In);
+		Phys.SetCarInput(0, In);
+		BFRS::Step(Arena, 1);
+		BFRS::Step(Arena, 1);
+		Phys.Step(1.f / 60.f);
+		BFRS::FBFRSMappedCar DirectCarState;
+		FBFPhysCarState AdapterCarState;
+		if (!BFRS::GetCarState(Arena, DirectCar, DirectCarState) || !Phys.GetCarState(0, AdapterCarState))
+		{
+			bOk = false;
+			break;
+		}
+		const FBFState DC = DirectCarToBF(DirectCarState);
+		CompareStates(TEXT("Car"), DC, AdapterCarToBF(AdapterCarState), Sample * 2, First, bOk);
+		// Kennzahlen aus dem direkten Lauf.
+		const float Yaw = YawOf(DC.Rot);
+		if (Sample == 60) YawAccel = Yaw;
+		if (Sample == 96) YawDrift = Yaw;
+		if (Sample == 120) YawEnd = Yaw;
+		SpeedPeak = FMath::Max(SpeedPeak, (float)DC.Vel.Size());
+		if (Sample > 60 && Sample <= 96)
+		{
+			const FVector Right = DC.Rot.RotateVector(FVector(0.f, 1.f, 0.f));
+			LateralPeak = FMath::Max(LateralPeak, FMath::Abs((float)FVector::DotProduct(DC.Vel, Right)));
+		}
+	}
+	AddInfo(FString::Printf(TEXT("Powerslide (Drift an): Yaw nach Beschleunigung %.1f Grad, Ende Drift %.1f Grad, Ende Lauf %.1f Grad; Querdrift max %.0f uu/s; Tempo max %.0f"),
+		YawAccel, YawDrift, YawEnd, LateralPeak, SpeedPeak));
+	ReportDivergence(*this, TEXT("Powerslide (Drift an)"), First, bOk);
+	TestTrue(TEXT("Adapter = direkter BFRS-Lauf (Drift an)"), bOk);
+	TestTrue(TEXT("Powerslide: waehrend Drift dreht das Auto (Yaw-Aenderung > 10 Grad)"), FMath::Abs(YawDrift - YawAccel) > 10.f);
+	TestTrue(TEXT("Powerslide: Querbewegung messbar (max Querdrift > 30 uu/s)"), LateralPeak > 30.f);
+	BFRS::DestroyArena(Arena);
+
+	// Vergleichslauf ohne Drift (nur Adapter, gleicher Start und Zeitplan):
+	// Drift muss das Fahrverhalten messbar aendern.
+	FBFPhysicsRocketSim PhysNoDrift;
+	if (!TestTrue(TEXT("Adapter ohne Drift"), EnsureAdapter(PhysNoDrift, Err)))
+	{
+		AddInfo(TEXT("PowerslideReference: Adapter-Fehler (ohne Drift): ") + Err);
+		return false;
+	}
+	TestTrue(TEXT("Adapter-Auto ohne Drift gesetzt"), PhysNoDrift.SetCarState(0, CarIn));
+	TestTrue(TEXT("Adapter-Ball ohne Drift gesetzt"), PhysNoDrift.SetBallState(BallIn));
+	float YawAccel2 = 0.f, YawNoDrift = 0.f;
+	for (int32 Sample = 1; Sample <= 96; ++Sample)
+	{
+		PhysNoDrift.SetCarInput(0, InputAt(Sample - 1, false));
+		PhysNoDrift.Step(1.f / 60.f);
+		FBFPhysCarState S;
+		if (!PhysNoDrift.GetCarState(0, S)) break;
+		if (Sample == 60) YawAccel2 = YawOf(S.Rot);
+		if (Sample == 96) YawNoDrift = YawOf(S.Rot);
+	}
+	AddInfo(FString::Printf(TEXT("Powerslide (ohne Drift): Yaw nach Beschleunigung %.1f Grad, Ende Lenkung %.1f Grad; Drift aendert Yaw um %.1f Grad"),
+		YawAccel2, YawNoDrift, YawDrift - YawNoDrift));
+	TestTrue(TEXT("Drift aendert das Giermass (Drift vs ohne Drift > 2 Grad)"), FMath::Abs(YawDrift - YawNoDrift) > 2.f);
+	return true;
+}
+
+// P10h - Drall: physikalischer Ball-Spin im RocketSim-Zweig und Adapter.
+// Geprueft: Drehsinn aller Achsen (+/-X/Y/Z), Quaternion-Integration,
+// Drall-Cap 6 rad/s, Rollen ohne Schlupf, Drall mit Wand-/Bodenkontakt und
+// Reset nach Anstoss; je Szene Adapter = direkter BFRS-Lauf (tickweise).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsRocketSimSpinReference, TEXT("Blechfussball.RocketSim.SpinReference"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFPhysicsRocketSimSpinReference::RunTest(const FString& Parameters)
+{
+	struct FSpinRun
+	{
+		bool bStatesOk = true;
+		FFirstDivergence First;
+		FBFState FinalBall;
+		float MaxAngVel = 0.f;
+		float MaxAngVelDiff = 0.f; // groesste Aenderung von |AngVel| gegen den Startwert
+	};
+	auto RunSpin = [&](const FVector& StartPos, const FVector& StartVel, const FVector& StartAngVel, int32 NumSamples, FSpinRun& Out) -> void
+	{
+		Out = FSpinRun();
+		int32 Arena = -1;
+		int32 DirectCar = -1;
+		FString Err;
+		if (!EnsureDirectArena(Arena, DirectCar, Err))
+		{
+			Out.bStatesOk = false;
+			AddInfo(TEXT("SpinReference: Arena-Fehler: ") + Err);
+			return;
+		}
+		FBFPhysicsRocketSim Phys;
+		if (!EnsureAdapter(Phys, Err))
+		{
+			Out.bStatesOk = false;
+			BFRS::DestroyArena(Arena);
+			AddInfo(TEXT("SpinReference: Adapter-Fehler: ") + Err);
+			return;
+		}
+		// Auto parken, Ball identisch setzen.
+		const FVector CarPark(-4000.f, 0.f, BFConfig::CarRestOffset);
+		BFRS::SetCarState(Arena, DirectCar, BFToRSVec(CarPark), BFToRSQuat(FQuat::Identity), FVector::ZeroVector, FVector::ZeroVector, 0.f);
+		FBFPhysCarState CarIn;
+		CarIn.Slot = 0; CarIn.Team = 0; CarIn.Pos = CarPark; CarIn.Rot = FQuat::Identity;
+		CarIn.Vel = FVector::ZeroVector; CarIn.AngVel = FVector::ZeroVector; CarIn.Boost = 0.f;
+		Phys.SetCarState(0, CarIn);
+		BFRS::SetBallState(Arena, BFToRSVec(StartPos), BFToRSQuat(FQuat::Identity), BFToRSVec(StartVel), BFToRSVec(StartAngVel));
+		FBFPhysBallState BallIn;
+		BallIn.Pos = StartPos; BallIn.Rot = FQuat::Identity; BallIn.Vel = StartVel; BallIn.AngVel = StartAngVel;
+		Phys.SetBallState(BallIn);
+		const FBFInput Neutral;
+		SetDirectInput(Arena, DirectCar, Neutral);
+		Phys.SetCarInput(0, Neutral);
+		Out.FinalBall = FBFState{ StartPos, FQuat::Identity, StartVel, StartAngVel };
+		for (int32 Sample = 1; Sample <= NumSamples; ++Sample)
+		{
+			BFRS::Step(Arena, 1);
+			BFRS::Step(Arena, 1);
+			Phys.Step(1.f / 60.f);
+			BFRS::FBFRSMappedCar DirectCarState;
+			BFRS::FBFRSBall DirectBallState;
+			FBFPhysCarState AdapterCarState;
+			FBFPhysBallState AdapterBallState;
+			if (!BFRS::GetCarState(Arena, DirectCar, DirectCarState) || !BFRS::GetBallState(Arena, DirectBallState)
+				|| !Phys.GetCarState(0, AdapterCarState) || !Phys.GetBallState(AdapterBallState))
+			{
+				Out.bStatesOk = false;
+				break;
+			}
+			const int32 RsTick = Sample * 2;
+			CompareStates(TEXT("Car"), DirectCarToBF(DirectCarState), AdapterCarToBF(AdapterCarState), RsTick, Out.First, Out.bStatesOk);
+			const FBFState DB = DirectBallToBF(DirectBallState);
+			CompareStates(TEXT("Ball"), DB, AdapterBallToBF(AdapterBallState), RsTick, Out.First, Out.bStatesOk);
+			Out.MaxAngVel = FMath::Max(Out.MaxAngVel, (float)DB.AngVel.Size());
+			Out.MaxAngVelDiff = FMath::Max(Out.MaxAngVelDiff, (float)(DB.AngVel - StartAngVel).Size());
+			Out.FinalBall = DB;
+		}
+		BFRS::DestroyArena(Arena);
+	};
+	auto AxisOf = [](const FBFState& S, const FVector& LocalAxis) { return S.Rot.RotateVector(LocalAxis); };
+
+	const FVector AirPos(0.f, 0.f, 600.f);
+	FSpinRun R;
+
+	// 1) Drall um jede Achse in beide Richtungen (Freiflug, 0,5 s, 4 rad/s).
+	struct FSpinDir { FString Name; FVector AngVel; FVector LocalAxis; FVector ExpectSign; };
+	const FSpinDir Dirs[] = {
+		{ TEXT("Drall +Z"), FVector(0.f, 0.f, 4.f), FVector(1.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f) },
+		{ TEXT("Drall -Z"), FVector(0.f, 0.f, -4.f), FVector(1.f, 0.f, 0.f), FVector(0.f, -1.f, 0.f) },
+		{ TEXT("Drall +X"), FVector(4.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f), FVector(0.f, 0.f, 1.f) },
+		{ TEXT("Drall -X"), FVector(-4.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f), FVector(0.f, 0.f, -1.f) },
+		{ TEXT("Drall +Y"), FVector(0.f, 4.f, 0.f), FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f) },
+		{ TEXT("Drall -Y"), FVector(0.f, -4.f, 0.f), FVector(0.f, 0.f, 1.f), FVector(-1.f, 0.f, 0.f) } };
+	for (const FSpinDir& D : Dirs)
+	{
+		RunSpin(AirPos, FVector::ZeroVector, D.AngVel, 30, R);
+		const FVector Axis = AxisOf(R.FinalBall, D.LocalAxis);
+		const float Dot = (float)FVector::DotProduct(Axis, D.ExpectSign);
+		const float AngleDeg = FMath::RadiansToDegrees(2.f * FMath::Acos(FMath::Clamp((float)FMath::Abs(R.FinalBall.Rot | FQuat::Identity), 0.f, 1.f)));
+		AddInfo(FString::Printf(TEXT("%s: |w|max=%.3f, End w=(%.2f, %.2f, %.2f), Achsprojektion=%.3f, Drehwinkel=%.1f Grad"),
+			*D.Name, R.MaxAngVel, R.FinalBall.AngVel.X, R.FinalBall.AngVel.Y, R.FinalBall.AngVel.Z, Dot, AngleDeg));
+		TestTrue(D.Name + TEXT(": Drehsinn stimmt (Achsprojektion > 0,25)"), Dot > 0.25f);
+		TestTrue(D.Name + TEXT(": Quaternion gedreht (Winkel > 20 Grad)"), AngleDeg > 20.f);
+		TestTrue(D.Name + TEXT(": Drall bleibt erhalten (2 < |w| <= 6,01 rad/s)"), R.FinalBall.AngVel.Size() > 2.f && R.MaxAngVel <= BFConfig::BallMaxAngSpeed + 0.01f);
+		ReportDivergence(*this, D.Name, R.First, R.bStatesOk);
+	}
+
+	// 2) Cap: Start 10 rad/s um +X -> RocketSim begrenzt auf BALL_MAX_ANG_SPEED 6.
+	RunSpin(AirPos, FVector::ZeroVector, FVector(10.f, 0.f, 0.f), 6, R);
+	AddInfo(FString::Printf(TEXT("Drall-Cap (Start 10 rad/s +X): |w|max=%.3f, End w=(%.2f, %.2f, %.2f)"), R.MaxAngVel, R.FinalBall.AngVel.X, R.FinalBall.AngVel.Y, R.FinalBall.AngVel.Z));
+	TestTrue(FString::Printf(TEXT("Drall-Cap: |AngVel| <= 6,01 rad/s (max %.3f)"), R.MaxAngVel), R.MaxAngVel <= BFConfig::BallMaxAngSpeed + 0.01f && R.MaxAngVel > 1.f);
+	TestTrue(TEXT("Drall-Cap: Richtung bleibt +X"), R.FinalBall.AngVel.X > 0.f && FMath::Abs(R.FinalBall.AngVel.Y) < 0.05f && FMath::Abs(R.FinalBall.AngVel.Z) < 0.05f);
+	ReportDivergence(*this, TEXT("Drall-Cap"), R.First, R.bStatesOk);
+
+	// 3) Rollen ohne Schlupf (Boden): +X -> AngVel +Y, +Y -> AngVel -X.
+	//    Rollbedingung v = R * (AngVel x Z).
+	{
+		RunSpin(FVector(0.f, 0.f, 93.15f), FVector(500.f, 0.f, 0.f), FVector::ZeroVector, 36, R);
+		const FVector RollVel = R.FinalBall.AngVel.Cross(FVector(0.f, 0.f, 1.f)) * BFConfig::BallRadius;
+		const float Slip = (float)FVector::DotProduct(R.FinalBall.Vel - RollVel, FVector(1.f, 0.f, 0.f));
+		AddInfo(FString::Printf(TEXT("Rollen +X: Vel=(%.1f, %.1f, %.1f) AngVel=(%.2f, %.2f, %.2f) Soll v_x=R*w_y=%.1f Schlupf=%.1f"),
+			R.FinalBall.Vel.X, R.FinalBall.Vel.Y, R.FinalBall.Vel.Z, R.FinalBall.AngVel.X, R.FinalBall.AngVel.Y, R.FinalBall.AngVel.Z, RollVel.X, Slip));
+		TestTrue(TEXT("Rollen +X: AngVel.Y positiv (> 0,5 rad/s)"), R.FinalBall.AngVel.Y > 0.5f);
+		TestTrue(TEXT("Rollen +X: ohne Schlupf (|Schlupf| < 100 uu/s)"), FMath::Abs(Slip) < 100.f);
+		ReportDivergence(*this, TEXT("Rollen +X"), R.First, R.bStatesOk);
+	}
+	{
+		RunSpin(FVector(0.f, 0.f, 93.15f), FVector(0.f, 500.f, 0.f), FVector::ZeroVector, 36, R);
+		AddInfo(FString::Printf(TEXT("Rollen +Y: Vel=(%.1f, %.1f, %.1f) AngVel=(%.2f, %.2f, %.2f)"),
+			R.FinalBall.Vel.X, R.FinalBall.Vel.Y, R.FinalBall.Vel.Z, R.FinalBall.AngVel.X, R.FinalBall.AngVel.Y, R.FinalBall.AngVel.Z));
+		TestTrue(TEXT("Rollen +Y: AngVel.X negativ (< -0,5 rad/s)"), R.FinalBall.AngVel.X < -0.5f);
+		ReportDivergence(*this, TEXT("Rollen +Y"), R.First, R.bStatesOk);
+	}
+	{
+		// Gesetzter Drall +Y am Boden rollt den Ball in +X (Gegenprobe).
+		RunSpin(FVector(0.f, 0.f, 93.15f), FVector::ZeroVector, FVector(0.f, 4.f, 0.f), 36, R);
+		AddInfo(FString::Printf(TEXT("Drall +Y am Boden: Vel=(%.1f, %.1f, %.1f) AngVel=(%.2f, %.2f, %.2f)"),
+			R.FinalBall.Vel.X, R.FinalBall.Vel.Y, R.FinalBall.Vel.Z, R.FinalBall.AngVel.X, R.FinalBall.AngVel.Y, R.FinalBall.AngVel.Z));
+		TestTrue(TEXT("Drall +Y am Boden: rollt in +X (v_x > 50 uu/s)"), R.FinalBall.Vel.X > 50.f);
+		ReportDivergence(*this, TEXT("Drall +Y am Boden"), R.First, R.bStatesOk);
+	}
+
+	// 4) Schuss mit Drall gegen Stirnwand/Boden (ohne Tor: Y = 1500): Drall
+	//    aendert sich am Kontakt, Cap bleibt, Adapter = direkt.
+	{
+		const FVector StartAngVel(0.f, 3.f, 0.5f);
+		RunSpin(FVector(2500.f, 1500.f, 300.f), FVector(3000.f, 0.f, 0.f), StartAngVel, 60, R);
+		AddInfo(FString::Printf(TEXT("Wand/Boden mit Drall: End Vel=(%.0f, %.0f, %.0f) AngVel=(%.2f, %.2f, %.2f) |w|max=%.3f Aenderung=%.2f"),
+			R.FinalBall.Vel.X, R.FinalBall.Vel.Y, R.FinalBall.Vel.Z, R.FinalBall.AngVel.X, R.FinalBall.AngVel.Y, R.FinalBall.AngVel.Z, R.MaxAngVel, R.MaxAngVelDiff));
+		TestTrue(FString::Printf(TEXT("Wand/Boden mit Drall: Drall aendert sich (> 0,1; Aenderung %.2f)"), R.MaxAngVelDiff), R.MaxAngVelDiff > 0.1f);
+		TestTrue(TEXT("Wand/Boden mit Drall: Cap eingehalten"), R.MaxAngVel <= BFConfig::BallMaxAngSpeed + 0.01f);
+		TestTrue(TEXT("Wand/Boden mit Drall: Endzustand endlich"), !FMath::IsNaN(R.FinalBall.Vel.X) && !FMath::IsNaN(R.FinalBall.AngVel.Z));
+		ReportDivergence(*this, TEXT("Wand/Boden mit Drall"), R.First, R.bStatesOk);
+	}
+
+	// 5) Reset nach Anstoss: Adapter ResetKickoff setzt Drall und Drehung zurueck.
+	{
+		FBFPhysicsRocketSim Phys;
+		FString Err;
+		if (TestTrue(TEXT("Reset: Adapter"), EnsureAdapter(Phys, Err)))
+		{
+			FBFPhysBallState BallIn;
+			BallIn.Pos = FVector(0.f, 0.f, 600.f); BallIn.Rot = FQuat::Identity;
+			BallIn.Vel = FVector(200.f, 0.f, 0.f); BallIn.AngVel = FVector(2.f, 3.f, 4.f);
+			TestTrue(TEXT("Reset: Ball mit Drall gesetzt"), Phys.SetBallState(BallIn));
+			Phys.Step(1.f / 60.f);
+			FBFPhysBallState Spinning;
+			TestTrue(TEXT("Reset: Drall vor Reset vorhanden"), Phys.GetBallState(Spinning) && Spinning.AngVel.Size() > 1.f);
+			const FVector DrallVorher = Spinning.AngVel;
+			TArray<FBFPhysCarState> NoCars;
+			FBFPhysBallState Kickoff;
+			Kickoff.Pos = FVector(0.f, 0.f, 93.25f); Kickoff.Rot = FQuat::Identity;
+			Kickoff.Vel = FVector::ZeroVector; Kickoff.AngVel = FVector::ZeroVector;
+			Phys.ResetKickoff(NoCars, Kickoff);
+			FBFPhysBallState Reset;
+			TestTrue(TEXT("Reset: Zustand lesbar"), Phys.GetBallState(Reset));
+			const float ResetRotDot = FMath::Abs((float)(Reset.Rot | FQuat::Identity));
+			AddInfo(FString::Printf(TEXT("Reset nach Anstoss: Drall vorher=(%.1f, %.1f, %.1f) nachher |w|=%.4f, Rot-Dot=%.4f"),
+				DrallVorher.X, DrallVorher.Y, DrallVorher.Z, Reset.AngVel.Size(), ResetRotDot));
+			TestTrue(TEXT("Reset nach Anstoss: AngVel 0"), Reset.AngVel.Size() < 0.02f);
+			TestTrue(TEXT("Reset nach Anstoss: Rot Identity"), ResetRotDot > 0.9999f);
+			// 0,25 s stehen lassen: kein Drall entsteht von selbst.
+			for (int32 i = 0; i < 30; ++i) Phys.Step(1.f / 120.f);
+			FBFPhysBallState After;
+			if (Phys.GetBallState(After))
+			{
+				AddInfo(FString::Printf(TEXT("Reset nach Anstoss: 0,25 s spaeter |w|=%.4f, Pos=(%.2f, %.2f, %.2f)"),
+					After.AngVel.Size(), After.Pos.X, After.Pos.Y, After.Pos.Z));
+				TestTrue(TEXT("Reset nach Anstoss: bleibt ohne Drall (|w| < 0,1)"), After.AngVel.Size() < 0.1f);
+			}
+		}
+	}
+	return true;
+}

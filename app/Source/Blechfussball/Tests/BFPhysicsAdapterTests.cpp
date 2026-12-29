@@ -263,6 +263,108 @@ bool FBFPhysicsAdapterAirControls::RunTest(const FString& Parameters)
 	return true;
 }
 
+// P10e - Control-Semantik Boden/Luft: Belegung W/S wirkt am Boden nur als
+// Gas/Bremse (Pitch +1 dreht am Boden nicht), Steer +1 dreht am Boden nach
+// rechts; in der Luft: Pitch +1 Nase runter, Roll +1 rechte Seite tiefer,
+// Yaw +1 nach rechts. (Ausfuehrlichere Luftwerte: Adapter.AirControls.)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsAdapterControlSemantics, TEXT("Blechfussball.Adapter.ControlSemantics"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFPhysicsAdapterControlSemantics::RunTest(const FString& Parameters)
+{
+	// --- Boden: W-artig (Throttle=1, Pitch=1) faehrt vorwaerts, ohne zu nicken.
+	{
+		FBFPhysicsRocketSim Phys;
+		FString Err;
+		if (!TestTrue(TEXT("Boden vorwaerts: Init + AddCar"), EnsureReady(Phys, Err))) { AddInfo(TEXT("Init-Fehler: ") + Err); return false; }
+		if (!TestTrue(TEXT("Boden vorwaerts: auf Boden"), PlaceOnGround(Phys, FVector(-2000.f, 0.f, 17.f)))) return false;
+		Phys.SetCarInput(0, MakeInput(1.f, 0.f, 1.f, 0.f, 0.f)); // Gas + Pitch (W-Taste)
+		float MaxTiltDeg = 0.f;
+		bool bGroundedAll = true;
+		for (int32 i = 0; i < 120; ++i) // 1 s
+		{
+			Phys.Step(Dt120);
+			FBFPhysCarState S;
+			if (!Phys.GetCarState(0, S)) break;
+			const FVector Fwd = S.Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+			MaxTiltDeg = FMath::Max(MaxTiltDeg, FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((float)FMath::Abs(Fwd.Z), 0.f, 1.f))));
+			if (!S.bGrounded) bGroundedAll = false;
+		}
+		FBFPhysCarState End;
+		TestTrue(TEXT("Boden vorwaerts: Zustand"), Phys.GetCarState(0, End));
+		AddInfo(FString::Printf(TEXT("Boden W-artig 1 s: Pos=(%.1f, %.1f, %.1f) Vel.X=%.1f Neigung max=%.2f Grad grounded immer=%d"),
+			End.Pos.X, End.Pos.Y, End.Pos.Z, End.Vel.X, MaxTiltDeg, bGroundedAll ? 1 : 0));
+		TestTrue(TEXT("Boden W-artig: faehrt vorwaerts (> 400 uu)"), End.Pos.X > -1600.f && End.Vel.X > 300.f);
+		TestTrue(TEXT("Boden W-artig: Pitch erzeugt keine Nickbewegung (Neigung < 2 Grad)"), MaxTiltDeg < 2.f);
+		TestTrue(TEXT("Boden W-artig: bleibt am Boden"), End.bGrounded);
+	}
+	// --- Boden: S-artig (Throttle=-1, Pitch=-1) faehrt rueckwaerts, ohne zu nicken.
+	{
+		FBFPhysicsRocketSim Phys;
+		FString Err;
+		if (!TestTrue(TEXT("Boden rueckwaerts: Init + AddCar"), EnsureReady(Phys, Err))) { AddInfo(TEXT("Init-Fehler: ") + Err); return false; }
+		if (!TestTrue(TEXT("Boden rueckwaerts: auf Boden"), PlaceOnGround(Phys, FVector(-2000.f, 0.f, 17.f)))) return false;
+		Phys.SetCarInput(0, MakeInput(-1.f, 0.f, -1.f, 0.f, 0.f)); // Rueckwaerts + Pitch -1 (S-Taste)
+		float MaxTiltDeg = 0.f;
+		for (int32 i = 0; i < 120; ++i)
+		{
+			Phys.Step(Dt120);
+			FBFPhysCarState S;
+			if (!Phys.GetCarState(0, S)) break;
+			const FVector Fwd = S.Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+			MaxTiltDeg = FMath::Max(MaxTiltDeg, FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp((float)FMath::Abs(Fwd.Z), 0.f, 1.f))));
+		}
+		FBFPhysCarState End;
+		TestTrue(TEXT("Boden rueckwaerts: Zustand"), Phys.GetCarState(0, End));
+		AddInfo(FString::Printf(TEXT("Boden S-artig 1 s: Pos=(%.1f, %.1f, %.1f) Vel.X=%.1f Neigung max=%.2f Grad"),
+			End.Pos.X, End.Pos.Y, End.Pos.Z, End.Vel.X, MaxTiltDeg));
+		TestTrue(TEXT("Boden S-artig: faehrt rueckwaerts (Vel.X < -100)"), End.Vel.X < -100.f && End.Pos.X < -2000.f);
+		TestTrue(TEXT("Boden S-artig: Pitch -1 erzeugt keine Nickbewegung (Neigung < 2 Grad)"), MaxTiltDeg < 2.f);
+	}
+	// --- Boden: Steer +1 (mit Gas) dreht nach rechts (Yaw positiv).
+	{
+		FBFPhysicsRocketSim Phys;
+		FString Err;
+		if (!TestTrue(TEXT("Boden Steer: Init + AddCar"), EnsureReady(Phys, Err))) { AddInfo(TEXT("Init-Fehler: ") + Err); return false; }
+		if (!TestTrue(TEXT("Boden Steer: auf Boden"), PlaceOnGround(Phys, FVector(-2000.f, 0.f, 17.f)))) return false;
+		Phys.SetCarInput(0, MakeInput(1.f, 1.f, 0.f, 0.f, 0.f));
+		StepSeconds(Phys, 0.6f);
+		FBFPhysCarState End;
+		TestTrue(TEXT("Boden Steer: Zustand"), Phys.GetCarState(0, End));
+		const float YawDeg = YawDegOf(End.Rot);
+		AddInfo(FString::Printf(TEXT("Boden Steer +1 0.6 s: Yaw=%.2f Grad"), YawDeg));
+		TestTrue(TEXT("Boden Steer +1: Yaw positiv (> 5 Grad)"), YawDeg > 5.f);
+		TestTrue(TEXT("Boden Steer +1: bleibt am Boden"), End.bGrounded);
+	}
+	// --- Luft: Pitch +1 Nase runter, Roll +1 rechte Seite tiefer, Yaw +1 rechts.
+	{
+		FBFPhysicsRocketSim Phys;
+		FString Err;
+		if (!TestTrue(TEXT("Luft: Init + AddCar"), EnsureReady(Phys, Err))) { AddInfo(TEXT("Init-Fehler: ") + Err); return false; }
+		if (!TestTrue(TEXT("Luft Pitch: Start"), PlaceInAir(Phys, FVector(0.f, 0.f, 400.f)))) return false;
+		Phys.SetCarInput(0, MakeInput(0.f, 0.f, 1.f, 0.f, 0.f));
+		StepSeconds(Phys, 0.3f);
+		FBFPhysCarState S;
+		TestTrue(TEXT("Luft Pitch: Zustand"), Phys.GetCarState(0, S));
+		const FVector PitchFwd = S.Rot.RotateVector(FVector(1.f, 0.f, 0.f));
+		if (!TestTrue(TEXT("Luft Roll: Start"), PlaceInAir(Phys, FVector(0.f, 0.f, 400.f)))) return false;
+		Phys.SetCarInput(0, MakeInput(0.f, 0.f, 0.f, 0.f, 1.f));
+		StepSeconds(Phys, 0.3f);
+		TestTrue(TEXT("Luft Roll: Zustand"), Phys.GetCarState(0, S));
+		const FVector RollRight = S.Rot.RotateVector(FVector(0.f, 1.f, 0.f));
+		if (!TestTrue(TEXT("Luft Yaw: Start"), PlaceInAir(Phys, FVector(0.f, 0.f, 400.f)))) return false;
+		Phys.SetCarInput(0, MakeInput(0.f, 0.f, 0.f, 1.f, 0.f));
+		StepSeconds(Phys, 0.3f);
+		TestTrue(TEXT("Luft Yaw: Zustand"), Phys.GetCarState(0, S));
+		const float AirYawDeg = YawDegOf(S.Rot);
+		AddInfo(FString::Printf(TEXT("Luft 0.3 s: Pitch +1 Forward.Z=%.3f, Roll +1 Right.Z=%.3f, Yaw +1 Yaw=%.2f Grad"),
+			PitchFwd.Z, RollRight.Z, AirYawDeg));
+		TestTrue(TEXT("Luft Pitch +1: Forward.Z negativ (Nase runter)"), PitchFwd.Z < -0.05f);
+		TestTrue(TEXT("Luft Roll +1: Right.Z negativ (rechte Seite tiefer)"), RollRight.Z < -0.05f);
+		TestTrue(TEXT("Luft Yaw +1: Yaw positiv (> 5 Grad)"), AirYawDeg > 5.f);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFPhysicsAdapterGoalEvent, TEXT("Blechfussball.Adapter.GoalEvent"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
 bool FBFPhysicsAdapterGoalEvent::RunTest(const FString& Parameters)

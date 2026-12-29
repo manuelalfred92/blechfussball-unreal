@@ -76,6 +76,19 @@ public:
 	bool bNetMatchRotLogged = false;
 	// P9 (P7b-Review Fund 6): 3D-Nachweis - groesstes |Fwd.Z| der replizierten SimRot.
 	float NetMatchFwdZMax = 0.f;
+	// P10j: Netzmessung im NetMatch-Test (Senderate Client, Replikationsrate
+	// der SimPos/SimRot des eigenen Autos; reine Diagnose).
+	int32 NetMatchSends = 0;
+	double NetMatchFirstSend = 0.0;
+	double NetMatchLastSend = 0.0;
+	double NetMatchMaxSendGap = 0.0;
+	bool bNetMatchRepSeen = false;
+	int32 NetMatchRepUpdates = 0;
+	double NetMatchFirstRepTime = 0.0;
+	double NetMatchLastRepTime = 0.0;
+	double NetMatchMaxRepGap = 0.0;
+	FVector NetMatchLastRepPos = FVector::ZeroVector;
+	FQuat NetMatchLastRepRot = FQuat::Identity;
 	int32 AutoHostPort = 7777;
 	FString AutoHostPassword;
 	FString AutoJoinAddress = TEXT("127.0.0.1");

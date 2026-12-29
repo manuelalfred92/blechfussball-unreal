@@ -456,6 +456,27 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 				// SimRot-Replikation beobachten: erste Probe merken, Aenderung melden.
 				if (ABFCarActor* Car = LocalCar())
 				{
+					// P10j: Replikationsrate der Fahrzeugzustaende (SimPos/SimRot).
+					const double RepNow = FPlatformTime::Seconds();
+					const bool bRepChanged = !bNetMatchRepSeen
+						|| (Car->SimPos - NetMatchLastRepPos).SizeSquared() > 0.0001
+						|| FMath::Abs(Car->SimRot | NetMatchLastRepRot) < 0.999999;
+					if (bRepChanged)
+					{
+						if (bNetMatchRepSeen)
+						{
+							NetMatchMaxRepGap = FMath::Max(NetMatchMaxRepGap, RepNow - NetMatchLastRepTime);
+						}
+						else
+						{
+							bNetMatchRepSeen = true;
+							NetMatchFirstRepTime = RepNow;
+						}
+						NetMatchLastRepTime = RepNow;
+						NetMatchLastRepPos = Car->SimPos;
+						NetMatchLastRepRot = Car->SimRot;
+						++NetMatchRepUpdates;
+					}
 					// P9 (P7b-Review Fund 6): 3D-Nachweis - Neigung aus SimRot
 					// (Vorwaertsachse X), nicht nur Quat-Aenderung.
 					NetMatchFwdZMax = FMath::Max(NetMatchFwdZMax,
@@ -476,9 +497,17 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 				NetMatchTimer -= DeltaSeconds;
 				if (NetMatchTimer < 0.f)
 				{
-					UE_LOG(LogTemp, Log, TEXT("NetMatch Ende: Online=1 Lobby=%d State=%d Rocketsim=%d SimRotChanged=%d FwdZMax=%.3f FwdZ3D=%d"),
+					// P10j: Senderate, groesster Sendeabstand und Replikationsrate
+					// (SimPos/SimRot des eigenen Autos) je Klient.
+					const float SendRate = (NetMatchSends > 1 && NetMatchLastSend > NetMatchFirstSend)
+						? (float)((NetMatchSends - 1) / (NetMatchLastSend - NetMatchFirstSend)) : 0.f;
+					const float RepRate = (NetMatchRepUpdates > 1 && NetMatchLastRepTime > NetMatchFirstRepTime)
+						? (float)((NetMatchRepUpdates - 1) / (NetMatchLastRepTime - NetMatchFirstRepTime)) : 0.f;
+					UE_LOG(LogTemp, Log, TEXT("NetMatch Ende: Online=1 Lobby=%d State=%d Rocketsim=%d SimRotChanged=%d FwdZMax=%.3f FwdZ3D=%d Sends=%d SendRate=%.1f MaxSendGap=%.1f RepUpdates=%d RepRate=%.1f MaxRepGap=%.1f"),
 						NMGS->LobbyPlayers.Num(), NMGS->MatchState, NMGS->bUseRocketSim ? 1 : 0, bNetMatchRotLogged ? 1 : 0,
-						NetMatchFwdZMax, NetMatchFwdZMax > 0.2f ? 1 : 0);
+						NetMatchFwdZMax, NetMatchFwdZMax > 0.2f ? 1 : 0,
+						NetMatchSends, SendRate, NetMatchMaxSendGap * 1000.0,
+						NetMatchRepUpdates, RepRate, NetMatchMaxRepGap * 1000.0);
 					FPlatformMisc::RequestExit(false);
 				}
 				// Kein return: unten muss SendInput() den distinctive Input absetzen.
@@ -1039,9 +1068,13 @@ FBFInput ABFPlayerController::PollInput()
 	{
 		In.Throttle = 0.f; In.Steer = 0.f; In.AirRoll = 0.90f;
 		In.Pitch = 0.10f; In.Yaw = 0.50f; In.Roll = 0.90f;
-		// Jump als Puls: nur Flanken loesen Sprung aus (PrevJump-Edge), sonst
-		// bleibt das Auto nach dem ersten Sprung am Boden und SimRot aendert sich nicht.
-		In.Jump = FMath::Fmod(FPlatformTime::Seconds(), 1.0f) < 0.25f;
+		// P10j: kurze Jump-Pulse (80 ms) und Powerslide-Haltephase (300 ms)
+		// je Sekunde - kurze Eingaben und Haltezustand muessen ueber den
+		// Netzpfad ankommen (Host zaehlt die Flanken in NetInputStats).
+		// (double: float verliert bei der grossen Sekundenzahl die Nachkommastellen)
+		const double Phase = FMath::Fmod(FPlatformTime::Seconds(), 1.0);
+		In.Jump = Phase < 0.08;
+		In.Drift = Phase >= 0.40 && Phase < 0.70;
 		return In;
 	}
 	// Tastatur und Gamepad direkt abfragen (P10e): Es gibt keine
@@ -1074,6 +1107,21 @@ void ABFPlayerController::SendInput(const FBFInput& In)
 	if (!IsLocalController()) return;
 	if (GetNetMode() == NM_Client)
 	{
+		if (bNetMatch)
+		{
+			// P10j: Senderate und groesster Abstand zwischen zwei Sends.
+			const double Now = FPlatformTime::Seconds();
+			if (NetMatchSends == 0)
+			{
+				NetMatchFirstSend = Now;
+			}
+			else
+			{
+				NetMatchMaxSendGap = FMath::Max(NetMatchMaxSendGap, Now - NetMatchLastSend);
+			}
+			NetMatchLastSend = Now;
+			++NetMatchSends;
+		}
 		Server_SendInput(In.Throttle, In.Steer, In.Jump, In.Boost, In.Drift, In.AirRoll, In.Pitch, In.Yaw, In.Roll);
 		return;
 	}

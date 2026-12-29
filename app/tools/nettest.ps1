@@ -133,6 +133,53 @@ else { Write-Host "FAIL: Client meldet keine SimRot-Aenderung (Log: $nmLog)."; $
 # P9 (P7b-Review Fund 6): 3D-Nachweis - |Fwd.Z| der replizierten SimRot muss > 0,2 werden.
 if ($nmTxt -match "FwdZ3D=1") { Write-Host "OK: NetMatch-Client-SimRot neigt sich in 3D (|Fwd.Z| > 0,2)." }
 else { Write-Host "FAIL: NetMatch-Client meldet keinen 3D-Nachweis (Log: $nmLog)."; $ok = $false }
+# P10j: Netzmessung (reine Diagnose-Logs, Protokoll unveraendert): Senderate
+# und Sendeabstand des Clients, Empfangsrate, Anwendungsverzoegerung,
+# Eingabealter, kurze Jump-Pulse (80 ms) und Powerslide-Halten am Host.
+if ($nmTxt -match "SendRate=([0-9.]+) MaxSendGap=([0-9.]+)") {
+    $sendRate = [double]$Matches[1]
+    $sendGap = [double]$Matches[2]
+    if ($sendRate -ge 55 -and $sendRate -le 65) { Write-Host "OK: Client sendet Eingaben mit $sendRate /s (60 Hz, kein 50-ms-Raster)." }
+    else { Write-Host "FAIL: Client-Senderate $sendRate /s ausserhalb 55..65."; $ok = $false }
+    if ($sendGap -le 50) { Write-Host "OK: Groesster Client-Sendeabstand $sendGap ms <= 50 ms." }
+    else { Write-Host "FAIL: Groesster Client-Sendeabstand $sendGap ms > 50 ms."; $ok = $false }
+} else { Write-Host "FAIL: NetMatch-Client-Log enthaelt keine Senderate (Log: $nmLog)."; $ok = $false }
+$hostStatLines = @([regex]::Matches($hostTxt3, "NetInputStats: Slot=1 [^\r\n]+"))
+if ($hostStatLines.Count -gt 0) {
+    $stat = $hostStatLines[-1].Value
+    Write-Host "INFO: Host letzte NetInputStats: $stat"
+    $recv = 0; $rate = 0.0; $gap = 0.0; $gapAll = 0.0; $applyMax = 0.0; $applyAvg = 0.0; $ageAvg = 0.0
+    $jumps = 0; $driftOn = 0; $driftOff = 0; $backend = ""
+    if ($stat -match "Recv=(\d+)") { $recv = [int]$Matches[1] }
+    if ($stat -match "Rate=([0-9.]+)/s") { $rate = [double]$Matches[1] }
+    if ($stat -match "MaxGap=([0-9.]+)ms") { $gap = [double]$Matches[1] }
+    if ($stat -match "MaxGapAll=([0-9.]+)ms") { $gapAll = [double]$Matches[1] }
+    if ($stat -match "ApplyAvg=([0-9.]+)ms") { $applyAvg = [double]$Matches[1] }
+    if ($stat -match "ApplyMax=([0-9.]+)ms") { $applyMax = [double]$Matches[1] }
+    if ($stat -match "AgeAvg=([0-9.]+)ms") { $ageAvg = [double]$Matches[1] }
+    if ($stat -match "Jumps=(\d+)") { $jumps = [int]$Matches[1] }
+    if ($stat -match "DriftOn=(\d+)") { $driftOn = [int]$Matches[1] }
+    if ($stat -match "DriftOff=(\d+)") { $driftOff = [int]$Matches[1] }
+    if ($stat -match "Backend=(\w+)") { $backend = $Matches[1] }
+    if ($recv -ge 120) { Write-Host "OK: Host hat $recv Client-Eingaben empfangen." }
+    else { Write-Host "FAIL: Host empfing nur $recv Client-Eingaben."; $ok = $false }
+    if ($rate -ge 55 -and $rate -le 65) { Write-Host "OK: Host empfaengt Client-Eingaben mit $rate /s (60 Hz)." }
+    else { Write-Host "FAIL: Host-Empfangsrate $rate /s ausserhalb 55..65."; $ok = $false }
+    if ($gap -le 50) { Write-Host "OK: Groesster Empfangsabstand im laufenden Spiel $gap ms <= 50 ms (inkl. Start/Uebergang: $gapAll ms)." }
+    else { Write-Host "FAIL: Empfangsabstand im laufenden Spiel $gap ms > 50 ms."; $ok = $false }
+    if ($applyMax -le 25) { Write-Host "OK: Eingabe wirkt spaetestens nach $applyMax ms im Host-Sim-Schritt (Mittel $applyAvg ms)." }
+    else { Write-Host "FAIL: Anwendungsverzoegerung $applyMax ms > 25 ms."; $ok = $false }
+    if ($ageAvg -le 25) { Write-Host "OK: Mittleres Alter der angewandten Eingabe $ageAvg ms <= 25 ms." }
+    else { Write-Host "FAIL: Mittleres Eingabealter $ageAvg ms > 25 ms."; $ok = $false }
+    if ($jumps -ge 4) { Write-Host "OK: Host sah $jumps kurze Jump-Pulse (80 ms) ueber den Netzpfad." }
+    else { Write-Host "FAIL: Host sah nur $jumps Jump-Pulse (erwartet >= 4)."; $ok = $false }
+    if ($driftOn -ge 4 -and $driftOff -ge 3) { Write-Host "OK: Host sah Powerslide-Halten ($driftOn mal an, $driftOff mal aus)." }
+    else { Write-Host "FAIL: Powerslide-Flanken unvollstaendig (an=$driftOn aus=$driftOff)."; $ok = $false }
+    if ($backend -eq "rocketsim") { Write-Host "OK: Host-Backend=rocketsim (wie Client Rocketsim=1)." }
+    else { Write-Host "FAIL: Host-Backend='$backend' (erwartet rocketsim)."; $ok = $false }
+} else {
+    Write-Host "FAIL: Host-Log enthaelt keine NetInputStats-Zeile (Log: $nmHostLog)."; $ok = $false
+}
 
 # --- Phase 4 (P7a-4): Host mit -physics=rocketsim, Client sieht repliziertes bUseRocketSim ---
 Stop-Tree $hostProc

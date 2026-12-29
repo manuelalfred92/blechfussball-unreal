@@ -82,6 +82,38 @@ private:
 	TArray<FBFInput> ClientInputs;
 	TArray<bool> ClientInputValid;
 	TArray<bool> NetInputLogged; // P7b-NetTest: distinctive Input je Slot einmal melden
+	// P10j: Messung des Client-Eingabepfads auf dem Host (nur -netmatch,
+	// reine Diagnose; keine Physik-/Netzaenderung).
+	struct FNetInputMeasure
+	{
+		int32 Recv = 0;            // empfangene Eingabe-RPCs
+		double FirstRecv = 0.0;
+		double LastRecv = 0.0;
+		double MaxGapAll = 0.0;    // groesster Abstand seit erstem Empfang (s, inkl. Countdown/Start)
+		double MaxGap = 0.0;       // groesster Abstand zwischen zwei Empfaengen in Playing (s)
+		int32 MaxGapAtRecv = 0;    // Recv-Nummer, bei der MaxGap auftrat
+		bool bHadPlayingRecv = false;
+		double FirstPlayingRecv = 0.0;
+		double LastPlayingRecv = 0.0;
+		bool bFresh = false;       // seit dem letzten Sim-Schritt neu empfangen
+		double FreshTime = 0.0;
+		int32 FreshApplied = 0;
+		double ApplyLatencySum = 0.0; // Empfang -> erster anwendender Sim-Schritt (s)
+		double ApplyLatencyMax = 0.0;
+		int32 Applied = 0;         // Sim-Schritte mit diesem Eingang
+		double AgeSum = 0.0;       // Alter des angewandten Eingangs (s)
+		double AgeMax = 0.0;
+		int32 JumpRises = 0;       // Flanken im empfangenen Zustand
+		int32 DriftOn = 0;
+		int32 DriftOff = 0;
+		bool bPrevJump = false;
+		bool bPrevDrift = false;
+		double NextLog = 0.0;
+	};
+	TArray<FNetInputMeasure> NetInputMeasures; // je Slot; nur mit -netmatch gefuellt
+	bool bMeasureNetInput = false;
+	void NoteClientInputMeasured(int32 Slot, const FBFInput& In);
+	void NoteNetInputApplied(double Now);
 	TArray<BFBotAI> Bots;
 
 	ABFGameState* GS() const;
