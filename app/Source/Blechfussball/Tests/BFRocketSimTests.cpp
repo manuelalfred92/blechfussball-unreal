@@ -70,9 +70,9 @@ bool FBFRocketSimMeshExport::RunTest(const FString& Parameters)
 		// boegen je Ecke (2*8+1 = 17 Kanten je Ecke -> 72 Kanten statt 52,
 		// Rampen inkl. Eck-Patches), Tor-Anfasung P12j und Tor-Tunnel G3.
 		// Deterministisch aus BFArenaGeometry::Build(); Aenderung hier =
-		// Geometrie-Aenderung (gemessen 28.12.2026: 6804 Dreiecke, 3622 Punkte).
-		TestTrue(FString::Printf(TEXT("Export-Dreiecke = 6804 (P14: 45-Grad-Ecken + Tor-Anfasung + Tor-Tunnel, Ist %d)"), NumTris), NumTris == 6804);
-		TestTrue(FString::Printf(TEXT("Export-Punkte = 3622 (P14: 45-Grad-Ecken + Tor-Anfasung + Tor-Tunnel, Ist %d)"), NumVerts), NumVerts == 3622);
+		// Geometrie-Aenderung (29.12.2026, Rundung um die Torpfosten: 6728/3602).
+		TestTrue(FString::Printf(TEXT("Export-Dreiecke = 6728 (45-Grad-Ecken + Pfostenrundung + Tor-Tunnel, Ist %d)"), NumTris), NumTris == 6728);
+		TestTrue(FString::Printf(TEXT("Export-Punkte = 3602 (45-Grad-Ecken + Pfostenrundung + Tor-Tunnel, Ist %d)"), NumVerts), NumVerts == 3602);
 	}
 	return true;
 }

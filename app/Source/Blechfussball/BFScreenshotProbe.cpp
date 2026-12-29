@@ -38,6 +38,28 @@ static void PlaceWallShot(ABFPlayerController* PC)
 	if (FParse::Param(FCommandLine::Get(), TEXT("bf.ShotCarCam"))) PC->bBallCam = false;
 	const FVector Fwd = Pose >= 5 ? FVector(0.f, 0.f, Pose == 5 ? 1.f : -1.f) : (Along + FVector(0.f, 0.f, 0.6f)).GetSafeNormal();
 	const FQuat Rot = FRotationMatrix::MakeFromXZ(Fwd, Up).ToQuat();
+	// 7 = am Boden vor dem Pfosten des +X-Tors (Uebergang Rampe/Pfosten),
+	// Ball aus dem Bild.
+	// 8 = am Boden am Rand der Toroeffnung, direkt vor dem Pfosten.
+	if (Pose == 8)
+	{
+		const FVector EdgePos(BFConfig::FieldHalfLength - 170.f, BFConfig::GoalHalfWidth - 40.f, 17.f);
+		GM->DebugPlaceForShot(FMath::Max(0, GM->SlotForController(PC)), EdgePos, FQuat::Identity, FVector(0.f, -2500.f, 93.f));
+		return;
+	}
+	if (Pose == 7)
+	{
+		const FVector PostPos(BFConfig::FieldHalfLength - 1000.f, BFConfig::GoalHalfWidth + 250.f, 17.f);
+		GM->DebugPlaceForShot(FMath::Max(0, GM->SlotForController(PC)), PostPos, FQuat::Identity, FVector(0.f, -2500.f, 93.f));
+		return;
+	}
+	// 9/10 = laengs an der Seitenwand (tief/hoch), Ball in der Feldmitte.
+	if (Pose == 9 || Pose == 10)
+	{
+		const FVector SidePos(0.f, WallY, Pose == 9 ? 330.f : 1000.f);
+		GM->DebugPlaceForShot(FMath::Max(0, GM->SlotForController(PC)), SidePos, FRotationMatrix::MakeFromXZ(Along, Up).ToQuat(), FVector(1200.f, 0.f, 93.f));
+		return;
+	}
 	GM->DebugPlaceForShot(FMath::Max(0, GM->SlotForController(PC)), Pos, Rot, Pos + Fwd * 230.f + Up * 100.f);
 }
 

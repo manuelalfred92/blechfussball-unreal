@@ -39,6 +39,8 @@ namespace BFArenaGeometry
 	constexpr float FloorWallRampRadius = 256.f;    // ca. 256, in RL nicht kreisfoermig
 	constexpr float WallCeilingRampRadius = 512.f;  // P14: 512 aus RL-Kollisionsmesh (War 256, ungeprueft)
 	constexpr int32 FloorWallRampSegments = 8;      // Rundungssegmente der Boden-Wand-Rampe
+	constexpr float GoalInnerRampRadius = 130.f;    // Rundung Boden/Seitenwand im Tortunnel
+	constexpr int32 GoalCornerStations = 12;        // Stationen der Rundung um den Torpfosten
 	constexpr int32 WallCeilingRampSegments = 8;    // Rundungssegmente der Wand-Decke-Rampe
 	// P14: Ecken = 45-Grad-Ebene mit zwei Uebergangsboegen (45 Grad je Bogen).
 	// CornerArcSegments = Segmente je Uebergangsbogen; der Fruehere 90-Grad-
@@ -114,14 +116,9 @@ namespace BFArenaGeometry
 
 	// Erzeugt die komplette Arena-Geometrie (deterministisch).
 	FBFMeshSet Build();
-
-	// R (Nutzerfeedback Uebergang am Torpfosten): Nur-Sicht-Variante der
-	// Boden-Wand-Rampen. Wie Build().FloorWallRamps, aber die Tor-Anfasung
-	// beginnt erst an der Aussenkante des Torrahmens (BFConfig::
-	// GoalFrameFootOuterY, P14 1112,755) und blendet ueber 96 uu weich in
-	// den Kollisionsradius ein; der Rahmen-/LED-Fuss wird nicht mehr
-	// durchdrungen. Kollision/Export bleiben unveraendert (Build().FloorWallRamps).
-	FBFMesh BuildVisualFloorWallRamps();
+	// Rundung um die Torpfosten: Radius je Station (0 = Stirnwand-Rampe 256,
+	// GoalCornerStations = Tortunnel 130). Kollision und Pfosten-Optik teilen sie.
+	float GoalCornerRadius(int32 Station);
 
 	// P5a: Exportiert die fuer RocketSim noetigen Abschnitte (EndWalls,
 	// Corners, FloorWallRamps, WallCeilingRamps, Goals) als eine .cmf-Datei

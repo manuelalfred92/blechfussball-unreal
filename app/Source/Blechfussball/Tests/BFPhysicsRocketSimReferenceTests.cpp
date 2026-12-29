@@ -817,6 +817,10 @@ bool FBFPhysicsRocketSimArenaContacts::RunTest(const FString& Parameters)
 				GP.X * Side >= ScoreX - 3.f && GP.X * Side <= HalfL + GoalD && FMath::Abs(GP.Y) <= GoalW && GP.Z <= GoalH && GP.Z >= 0.f);
 			TestTrue(FString::Printf(TEXT("%s: Adapter-Torposition wie direkt"), *Name), (St.AdapterGoalPos - GP).Size() <= 1.f);
 		}
+		else if (GoalTeam == -2) // Tor moeglich: nur Gleichheit beider Laeufe pruefen
+		{
+			TestTrue(FString::Printf(TEXT("%s: Tor direkt und Adapter gleich"), *Name), (St.DirectGoals > 0) == (St.AdapterGoals > 0));
+		}
 		else
 		{
 			TestTrue(FString::Printf(TEXT("%s: kein Tor direkt (Anzahl %d)"), *Name, St.DirectGoals), St.DirectGoals == 0);
@@ -875,6 +879,69 @@ bool FBFPhysicsRocketSimArenaContacts::RunTest(const FString& Parameters)
 		[&](const FVector& P) { return PenGoalArea(P); }, -1);
 	RunContact(TEXT("Querlatte 6000"), FVector(4300.f, 0.f, 642.775f), FVector(6000.f, 0.f, 0.f), 30,
 		[&](const FVector& P) { return PenGoalArea(P); }, -1);
+
+	// --- Pfostenfuss: Rundung um den Pfosten (Ball und Auto) ---
+	// Abstand zum echten Kollisionsnetz statt Formel: gilt auch auf der Rundung.
+	TArray<FVector> PostTris;
+	for (const BFArenaGeometry::FBFMesh& M : BFArenaGeometry::Build().AllMeshes())
+	{
+		for (int32 i = 0; i + 2 < M.Indices.Num(); i += 3)
+		{
+			const FVector& A = M.Vertices[M.Indices[i]];
+			const FVector& B = M.Vertices[M.Indices[i + 1]];
+			const FVector& C = M.Vertices[M.Indices[i + 2]];
+			if (FMath::Max3(A.X, B.X, C.X) < 4000.f) continue;
+			PostTris.Add(A); PostTris.Add(B); PostTris.Add(C);
+		}
+	}
+	auto MeshDist = [&PostTris](const FVector& P) -> float
+	{
+		float Best = FLT_MAX;
+		for (int32 i = 0; i + 2 < PostTris.Num(); i += 3)
+			Best = FMath::Min(Best, (float)FVector::Dist(P, FMath::ClosestPointOnTriangleToPoint(P, PostTris[i], PostTris[i + 1], PostTris[i + 2])));
+		return Best;
+	};
+	auto PenPost = [&](const FVector& P) { return FMath::Max(R - MeshDist(P), PenGoalArea(P)); };
+	RunContact(TEXT("Pfostenfuss frontal flach 3000"), FVector(3800.f, 892.755f, 94.f), FVector(3000.f, 0.f, 0.f), 60, PenPost, -2);
+	RunContact(TEXT("Pfostenfuss frontal flach 1000"), FVector(4400.f, 892.755f, 94.f), FVector(1000.f, 0.f, 0.f), 90, PenPost, -2);
+	RunContact(TEXT("Pfostenfuss von aussen schraeg 2500"), FVector(4000.f, 1900.f, 94.f), FVector(1870.f, -1660.f, 0.f), 60, PenPost, -2);
+	RunContact(TEXT("Pfostenfuss von innen schraeg 2500"), FVector(4000.f, 100.f, 94.f), FVector(2070.f, 1400.f, 0.f), 60, PenPost, -2);
+	RunContact(TEXT("Pfostenfuss entlang der Stirnwand 2000"), FVector(4840.f, 2000.f, 100.f), FVector(0.f, -2000.f, 0.f), 60, PenPost, -2);
+
+	auto RunCar = [&](const FString& Name, const FVector& StartPos, const FVector2D& Dir, float Speed)
+	{
+		int32 Arena = -1, Car = -1;
+		FString Err;
+		if (!TestTrue(Name + TEXT(": Arena"), EnsureDirectArena(Arena, Car, Err))) return;
+		const FQuat Rot(FVector::UpVector, FMath::Atan2(Dir.Y, Dir.X));
+		BFRS::SetCarState(Arena, Car, BFToRSVec(StartPos), BFToRSQuat(Rot), BFToRSVec(Rot.GetForwardVector() * Speed), FVector::ZeroVector, 0.f);
+		SetDirectInput(Arena, Car, FBFInput(1.f, 0.f, false, false, false));
+		float MinDist = FLT_MAX;
+		int32 Slow = 0, MaxSlow = 0;
+		bool bInside = true;
+		FString Path;
+		for (int32 Tick = 1; Tick <= 240; ++Tick)
+		{
+			BFRS::Step(Arena, 1);
+			BFRS::FBFRSMappedCar S;
+			BFRS::GetCarState(Arena, Car, S);
+			const FBFState C = DirectCarToBF(S);
+			MinDist = FMath::Min(MinDist, MeshDist(C.Pos));
+			Slow = C.Vel.Size() < 100.f ? Slow + 1 : 0;
+			MaxSlow = FMath::Max(MaxSlow, Slow);
+			bInside &= C.Pos.Z > 0.f && FMath::Abs(C.Pos.X) < (FMath::Abs(C.Pos.Y) < GoalW && C.Pos.Z < GoalH ? HalfL + GoalD : HalfL);
+			if (Tick % 30 == 0) Path += FString::Printf(TEXT(" (%.0f,%.0f,%.0f|%.0f)"), C.Pos.X, C.Pos.Y, C.Pos.Z, C.Vel.Size());
+		}
+		AddInfo(FString::Printf(TEXT("%s: kleinster Abstand %.1f uu, laengster Stillstand %d Ticks, Weg%s"), *Name, MinDist, MaxSlow, *Path));
+		TestTrue(Name + TEXT(": Auto bleibt in der Arena"), bInside);
+		TestTrue(FString::Printf(TEXT("%s: Auto versinkt nicht (Abstand %.1f uu > 5)"), *Name, MinDist), MinDist > 5.f);
+		TestTrue(FString::Printf(TEXT("%s: Auto haengt nicht fest (%d Ticks < 60)"), *Name, MaxSlow), MaxSlow < 60);
+		BFRS::DestroyArena(Arena);
+	};
+	RunCar(TEXT("Auto Pfostenfuss frontal"), FVector(4000.f, 892.755f, 17.f), FVector2D(1.f, 0.f), 1400.f);
+	RunCar(TEXT("Auto Pfostenfuss von aussen schraeg"), FVector(4200.f, 1700.f, 17.f), FVector2D(0.75f, -0.66f), 1400.f);
+	RunCar(TEXT("Auto Pfostenfuss von innen schraeg"), FVector(4200.f, 200.f, 17.f), FVector2D(0.8f, 0.6f), 1400.f);
+	RunCar(TEXT("Auto entlang der Stirnwand"), FVector(4780.f, 2200.f, 17.f), FVector2D(0.05f, -1.f), 1400.f);
 
 	// --- Tore: Torraum-Seitenwand, -Rueckwand, -Decke ---
 	RunContact(TEXT("Torraum +X Seitenwand 2000/450"), FVector(4800.f, 600.f, 300.f), FVector(2000.f, 450.f, 0.f), 45,

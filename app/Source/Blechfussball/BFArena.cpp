@@ -1,4 +1,4 @@
-﻿#include "BFArena.h"
+#include "BFArena.h"
 #include "BFSettings.h"
 #include "Engine/World.h"
 #include "Components/StaticMeshComponent.h"
@@ -336,6 +336,7 @@ static AActor* PadGlowColumn(UWorld* World, const FVector& BasePos, float Radius
 // tauschen die Tor-/Rampen-Erzeuger wie bei BFArenaGeometry).
 static void AddOrientedTri(BFArenaGeometry::FBFMesh& M, const FVector& A, const FVector& B, const FVector& C, const FVector& DesiredNormal)
 {
+	if ((B - A).Cross(C - A).SizeSquared() < 1e-4f) return; // zusammengefallene Punkte
 	FVector Bb = B, Cc = C;
 	if ((B - A).Cross(C - A).Dot(DesiredNormal) < 0.f) { Bb = C; Cc = B; }
 	const int32 I0 = M.Vertices.Add(A);
@@ -350,185 +351,179 @@ static void AddOrientedQuad(BFArenaGeometry::FBFMesh& M, const FVector& A, const
 	AddOrientedTri(M, A, C, D, DesiredNormal);
 }
 
-// G3: abgerundeter Torrahmen (Nutzerfeedback: statt Balken und flackerndem
-// Netz): flaches Band entlang eines Rechtecks mit vier gerundeten Ecken in der
-// Torlinien-Ebene (Y,Z), Tiefe X von XFront (Feldseite) bis XBack. Goal-Lokal:
-// +X ins Tor. Wi/Hi = lichte Innenmasse, Ri = innerer Eckenradius, Band =
-// Rahmenbreite nach aussen; die unteren Ecken laufen in den Boden (Band unten
-// unter Z=0). Algebraische Normalen zeigen zur sichtbaren Seite (wie
-// BFArenaGeometry; Render-Windung wird beim Erzeugen getauscht).
-static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XFront, float XBack)
+// Ueberstand des Torrahmens vor der Rampe: unten fast buendig (kein Absatz im
+// Uebergang), ab 150 uu Hoehe die vollen 20 uu.
+static float BFGoalFrameProud(float Z)
 {
-	const float Wi = GoalHalfWidth;  // P14: lichte halbe Breite = RL-Tormund (war -10)
-	const float Hi = GoalHeight;     // P14: lichte Hoehe = RL-Tormund (war -10)
+	return 4.f + 16.f * FMath::Clamp(Z / 150.f, 0.f, 1.f);
+}
+
+// Abgerundeter Torrahmen, goal-lokal (+X ins Tor): oben ein Band um die
+// Toroeffnung, unten folgt es der Fahrflaeche - Rampe der Stirnwand, um die
+// Pfostenkante herum, in den Tortunnel. Dieselben Stationen und Segmente wie
+// die Kollision (BFArenaGeometry), daher deckungsgleich.
+static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XBack)
+{
+	const float Wi = GoalHalfWidth;
+	const float Hi = GoalHeight;
 	const float Ri = BFConfig::GoalFrameCornerRadius;
 	const float Band = BFConfig::GoalFrameBand;
-	const float FootR = BFConfig::GoalFrameFootRadius;
-	const float Toe = BFConfig::GoalFrameToeRadius;
+	const float FootZ = BFArenaGeometry::FloorWallRampRadius; // ab hier senkrecht
+	const float XFront = -BFGoalFrameProud(FootZ);
 	const int32 ArcN = 8;
-	const int32 FootN = 16;
-	const float Ro = Ri + Band;
 
-	struct FSeg { FVector2D P0, P1, Q0, Q1, OutN; };
-	TArray<FSeg> Segs;
-
-	auto AddStraight = [&Segs, Band](const FVector2D& A, const FVector2D& B, const FVector2D& OutN)
+	// --- oberer Teil: Pfosten, obere Ecken, Querlatte ---
+	auto V3 = [](const FVector2D& P, float X) { return FVector(X, P.X, P.Y); };
+	auto AddBand = [&](const FVector2D& P0, const FVector2D& P1, const FVector2D& Q0, const FVector2D& Q1, const FVector2D& OutN)
 	{
-		FSeg S; S.P0 = A; S.P1 = B; S.OutN = OutN;
-		S.Q0 = A + OutN * Band; S.Q1 = B + OutN * Band;
-		Segs.Add(S);
+		const FVector N(0.f, OutN.X, OutN.Y);
+		AddOrientedQuad(Out, V3(P0, XFront), V3(P1, XFront), V3(Q1, XFront), V3(Q0, XFront), FVector(-1.f, 0.f, 0.f));
+		AddOrientedQuad(Out, V3(P0, XBack), V3(P1, XBack), V3(Q1, XBack), V3(Q0, XBack), FVector(1.f, 0.f, 0.f));
+		AddOrientedQuad(Out, V3(P0, XFront), V3(P1, XFront), V3(P1, XBack), V3(P0, XBack), -N);
+		AddOrientedQuad(Out, V3(Q0, XFront), V3(Q1, XFront), V3(Q1, XBack), V3(Q0, XBack), N);
 	};
-	auto AddArc = [&Segs, Ri, Ro, ArcN](const FVector2D& C, float A0, float A1)
+	AddBand(FVector2D(-(Wi - Ri), Hi), FVector2D(Wi - Ri, Hi), FVector2D(-(Wi - Ri), Hi + Band), FVector2D(Wi - Ri, Hi + Band), FVector2D(0.f, 1.f));
+	for (float S : { -1.f, 1.f })
 	{
+		AddBand(FVector2D(S * Wi, FootZ), FVector2D(S * Wi, Hi - Ri), FVector2D(S * (Wi + Band), FootZ), FVector2D(S * (Wi + Band), Hi - Ri), FVector2D(S, 0.f));
+		const FVector2D C(S * (Wi - Ri), Hi - Ri);
 		for (int32 i = 0; i < ArcN; ++i)
 		{
-			const float a0 = A0 + (A1 - A0) * (float)i / (float)ArcN;
-			const float a1 = A0 + (A1 - A0) * (float)(i + 1) / (float)ArcN;
-			const FVector2D d0(FMath::Cos(a0), FMath::Sin(a0));
-			const FVector2D d1(FMath::Cos(a1), FMath::Sin(a1));
-			FSeg S;
-			S.P0 = C + d0 * Ri; S.P1 = C + d1 * Ri;
-			S.Q0 = C + d0 * Ro; S.Q1 = C + d1 * Ro;
-			const float am = 0.5f * (a0 + a1);
-			S.OutN = FVector2D(FMath::Cos(am), FMath::Sin(am));
-			Segs.Add(S);
+			const float A0 = UE_HALF_PI * i / ArcN, A1 = UE_HALF_PI * (i + 1) / ArcN, Am = 0.5f * (A0 + A1);
+			const FVector2D D0(S * FMath::Cos(A0), FMath::Sin(A0)), D1(S * FMath::Cos(A1), FMath::Sin(A1));
+			AddBand(C + D0 * Ri, C + D1 * Ri, C + D0 * (Ri + Band), C + D1 * (Ri + Band), FVector2D(S * FMath::Cos(Am), FMath::Sin(Am)));
 		}
-	};
-	// R2: untere Ecken - Innenbogen (Radius Ri um (Wi-Ri, Ri)) und Aussen-Flare
-	// (Radius FootR um (Wi+Band+FootR, FootR), 270 -> 180 Grad) synchron ueber
-	// FootN Segmente. Beide enden oben bei (Wi bzw. Wi+Band, Ri) und unten
-	// tangential am Boden (Aussenkante Q bei Wi+Band+FootR). So laeuft der
-	// Pfostenfuss weich nach aussen in den Boden und schliesst an die Sicht-Rampe an.
-	auto AddBottomCorner = [&Segs, Ri, Wi, Band, FootR, FootN](float Sign)
-	{
-		const FVector2D CIn(Wi - Ri, Ri);
-		const FVector2D COut(Wi + Band + FootR, FootR);
-		auto InnerPt = [&CIn, Ri](float t)
-		{
-			const float a = -UE_HALF_PI + t * UE_HALF_PI;
-			return CIn + FVector2D(FMath::Cos(a), FMath::Sin(a)) * Ri;
-		};
-		auto OuterPt = [&COut, FootR](float t)
-		{
-			const float b = 1.5f * UE_PI - t * UE_HALF_PI;
-			return COut + FVector2D(FMath::Cos(b), FMath::Sin(b)) * FootR;
-		};
-		for (int32 i = 0; i < FootN; ++i)
-		{
-			const float t0 = (float)i / (float)FootN;
-			const float t1 = (float)(i + 1) / (float)FootN;
-			FSeg S;
-			S.P0 = InnerPt(t0); S.P1 = InnerPt(t1);
-			S.Q0 = OuterPt(t0); S.Q1 = OuterPt(t1);
-			if (Sign < 0.f)
-			{
-				S.P0.X = -S.P0.X; S.P1.X = -S.P1.X;
-				S.Q0.X = -S.Q0.X; S.Q1.X = -S.Q1.X;
-			}
-			const FVector2D NVec = 0.5f * (S.Q0 + S.Q1) - 0.5f * (S.P0 + S.P1);
-			const float NLen = NVec.Size();
-			S.OutN = NLen > 1e-4f ? NVec / NLen : FVector2D(Sign, 0.f);
-			Segs.Add(S);
-		}
-	};
-	// Kontur: unten rechts, rechte Seite, rechts oben, oben, links oben,
-	// linke Seite, unten links. KEINE untere Gerade (Rasenebene).
-	AddBottomCorner(1.f);
-	AddStraight(FVector2D(Wi, Ri), FVector2D(Wi, Hi - Ri), FVector2D(1.f, 0.f));
-	AddArc(FVector2D(Wi - Ri, Hi - Ri), 0.f, UE_HALF_PI);
-	AddStraight(FVector2D(Wi - Ri, Hi), FVector2D(-(Wi - Ri), Hi), FVector2D(0.f, 1.f));
-	AddArc(FVector2D(-(Wi - Ri), Hi - Ri), UE_HALF_PI, UE_PI);
-	AddStraight(FVector2D(-Wi, Hi - Ri), FVector2D(-Wi, Ri), FVector2D(-1.f, 0.f));
-	AddBottomCorner(-1.f);
+	}
 
-	auto V3 = [](const FVector2D& P, float X) { return FVector(X, (float)P.X, (float)P.Y); };
-	// R2: Front-Rundung (Toe) - Feldseite ist lokales -X (XFront negativ).
-	// Fuer Hoehen Z < Toe wandert die Frontflaeche um Off(Z) nach vorn und
-	// landet bei Z = 0 tangential auf dem Rasen.
-	auto FrontX = [Toe, XFront](float Z)
+	// --- Fuss: Spalten quer (Rahmen-Aussenkante, Pfostenkante, Stationen um
+	// den Pfosten, Rahmen-Rueckseite), Zeilen entlang des Rampenprofils ---
+	const int32 Stations = BFArenaGeometry::GoalCornerStations;
+	const int32 Segs = BFArenaGeometry::FloorWallRampSegments;
+	const int32 Cols = Stations + 3;
+	for (float S : { -1.f, 1.f })
 	{
-		if (Z >= Toe) return XFront;
-		const float D = Toe - Z;
-		const float Off = Toe - FMath::Sqrt(FMath::Max(0.f, Toe * Toe - D * D));
-		return XFront - Off;
-	};
-	auto AddQuad = [&Out](const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector& Normal)
-	{
-		AddOrientedQuad(Out, A, B, C, D, Normal);
-	};
-	for (const FSeg& S : Segs)
-	{
-		const FVector OutN3(0.f, (float)S.OutN.X, (float)S.OutN.Y);
-		const float FP0 = FrontX((float)S.P0.Y), FP1 = FrontX((float)S.P1.Y);
-		const float FQ0 = FrontX((float)S.Q0.Y), FQ1 = FrontX((float)S.Q1.Y);
-		// Vorderseite (Feldseite): Normale -X, folgt der Toe-Rundung
-		AddQuad(V3(S.P0, FP0), V3(S.P1, FP1), V3(S.Q1, FQ1), V3(S.Q0, FQ0), FVector(-1.f, 0.f, 0.f));
-		// Rueckseite (Torseite, X = XBack): Normale +X
-		AddQuad(V3(S.P0, XBack), V3(S.P1, XBack), V3(S.Q1, XBack), V3(S.Q0, XBack), FVector(1.f, 0.f, 0.f));
-		// Innenflaeche (zur Oeffnung): Normale -OutN
-		AddQuad(V3(S.P0, FP0), V3(S.P1, FP1), V3(S.P1, XBack), V3(S.P0, XBack), -OutN3);
-		// Aussenflaeche: Normale +OutN
-		AddQuad(V3(S.Q0, FQ0), V3(S.Q1, FQ1), V3(S.Q1, XBack), V3(S.Q0, XBack), OutN3);
+		auto ColDir = [&](int32 Col) // Richtung von der Wand ins Freie
+		{
+			const float Phi = UE_HALF_PI * FMath::Clamp(Col - 1, 0, Stations) / Stations;
+			return FVector2D(-FMath::Cos(Phi), -S * FMath::Sin(Phi));
+		};
+		auto Pt = [&](int32 Col, int32 Row) // Row Segs+1 = Anschluss an den oberen Teil
+		{
+			const float R = BFArenaGeometry::GoalCornerRadius(FMath::Clamp(Col - 1, 0, Stations));
+			const float A = UE_HALF_PI * FMath::Min(Row, Segs) / Segs;
+			const float Depth = Row >= Segs ? 0.f : R * (1.f - FMath::Sin(A));
+			const float Z = Row > Segs ? FootZ : R * (1.f - FMath::Cos(A));
+			const FVector2D D = ColDir(Col);
+			const float BaseX = Col == Cols - 1 ? XBack : -BFGoalFrameProud(Z);
+			const float BaseY = S * (Col == 0 ? Wi + Band : Wi);
+			const float Lift = Row > Segs ? 0.f : 1.5f * (1.f - Z / FootZ);
+			return FVector(BaseX + (Col == Cols - 1 ? 0.f : D.X * Depth), BaseY + D.Y * Depth, Z + Lift);
+		};
+		// Gemeinsame Eckpunkte -> glatte Normalen; einzelne Facetten wuerden
+		// den Himmel je fuer sich spiegeln und helle Splitter zeigen.
+		const int32 Base = Out.Vertices.Num();
+		for (int32 Row = 0; Row <= Segs + 1; ++Row)
+			for (int32 Col = 0; Col < Cols; ++Col) Out.Vertices.Add(Pt(Col, Row));
+		auto AddGridTri = [&](int32 A, int32 B, int32 C, const FVector& N)
+		{
+			const FVector Cr = (Out.Vertices[B] - Out.Vertices[A]).Cross(Out.Vertices[C] - Out.Vertices[A]);
+			if (Cr.Dot(N) < 0.f) Swap(B, C);
+			Out.Indices.Add(A); Out.Indices.Add(B); Out.Indices.Add(C);
+		};
+		for (int32 Row = 0; Row <= Segs; ++Row)
+		{
+			for (int32 Col = 0; Col + 1 < Cols; ++Col)
+			{
+				const FVector2D N2 = ColDir(Col) + ColDir(Col + 1);
+				const FVector N(N2.X, N2.Y, 1.f);
+				const int32 I = Base + Row * Cols + Col;
+				AddGridTri(I, I + 1, I + Cols + 1, N);
+				AddGridTri(I, I + Cols + 1, I + Cols, N);
+			}
+			// Aussenseite und Rueckseite schliessen
+			const FVector F0 = Pt(0, Row), F1 = Pt(0, Row + 1), B0 = Pt(Cols - 1, Row), B1 = Pt(Cols - 1, Row + 1);
+			AddOrientedQuad(Out, F0, F1, FVector(XBack, F1.Y, F1.Z), FVector(XBack, F0.Y, F0.Z), FVector(0.f, S, 0.f));
+			AddOrientedQuad(Out, B0, B1, FVector(XBack, S * (Wi + Band), B1.Z), FVector(XBack, S * (Wi + Band), B0.Z), FVector(1.f, 0.f, 0.f));
+		}
 	}
 }
 
-// G3: LED-Band im Torrahmen (teamfarben leuchtend, wie die Pad-LEDs): schmales
-// Band auf der Rahmen-Vorderseite entlang derselben abgerundeten Kontur.
-// Off0/Off1 = Abstand des Bandes von der Rahmen-Innenkante (nach aussen),
-// XPlane = Ebene vor der Rahmenfront (lokal, negativ = Feldseite).
-static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float XPlane, float Off0, float Off1)
+// LED-Band im Torrahmen (teamfarben): laeuft ueber Querlatte und Pfosten, biegt
+// am Fuss nach aussen ab und folgt der Rampe bis zum Ende der Stirnwand. Der
+// Verlauf wird auf der abgewickelten Flaeche konstruiert (Y, Weglaenge ab
+// Rampenfuss), dadurch ist das Band ueberall gleich breit und der Bogen rund.
+static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float Off0, float Off1)
 {
-	const float Wi = GoalHalfWidth; // P14: RL-Tormund (war -10)
+	const float Wi = GoalHalfWidth;
 	const float Hi = GoalHeight;
-	const float Ri = 130.f;
-	const int32 ArcN = 8;
+	const float Ri = BFConfig::GoalFrameCornerRadius;
+	const float Band = BFConfig::GoalFrameBand;
+	const float R = BFArenaGeometry::FloorWallRampRadius;
+	const int32 Segs = BFArenaGeometry::FloorWallRampSegments;
+	const float ArcLen = UE_HALF_PI * R;
+	const float Mid = 0.5f * (Off0 + Off1);
+	const float Half = 0.5f * (Off1 - Off0);
+	const float FootS = 50.f;  // Abstand der Bandmitte vom Rampenfuss
+	const float BendR = 170.f; // Bogenradius auf der abgewickelten Flaeche
 
-	struct FSeg { FVector2D A0, A1, B0, B1; };
-	TArray<FSeg> Segs;
-	auto AddStraight = [&Segs, Off0, Off1](const FVector2D& P0, const FVector2D& P1, const FVector2D& OutN)
+	// (Abstand Q von der Pfostenkante, Weglaenge S) -> Punkt knapp vor der Flaeche
+	auto Surf = [&](float Sign, const FVector2D& P)
 	{
-		FSeg S;
-		S.A0 = P0 + OutN * Off0; S.A1 = P1 + OutN * Off0;
-		S.B0 = P0 + OutN * Off1; S.B1 = P1 + OutN * Off1;
-		Segs.Add(S);
-	};
-	auto AddArc = [&Segs, Ri, ArcN, Off0, Off1](const FVector2D& C, float A0, float A1)
-	{
-		const float r0 = Ri + Off0;
-		const float r1 = Ri + Off1;
-		for (int32 i = 0; i < ArcN; ++i)
+		const float Q = (float)P.X, S = (float)P.Y;
+		float Depth = 0.f, Z = R + (S - ArcLen);
+		if (S < ArcLen)
 		{
-			const float a0 = A0 + (A1 - A0) * (float)i / (float)ArcN;
-			const float a1 = A0 + (A1 - A0) * (float)(i + 1) / (float)ArcN;
-			const FVector2D d0(FMath::Cos(a0), FMath::Sin(a0));
-			const FVector2D d1(FMath::Cos(a1), FMath::Sin(a1));
-			FSeg S;
-			S.A0 = C + d0 * r0; S.A1 = C + d1 * r0;
-			S.B0 = C + d0 * r1; S.B1 = C + d1 * r1;
-			Segs.Add(S);
+			const float J = FMath::Max(0.f, S) / ArcLen * Segs;
+			const int32 J0 = FMath::Min(FMath::FloorToInt(J), Segs - 1);
+			const float A0 = UE_HALF_PI * J0 / Segs, A1 = UE_HALF_PI * (J0 + 1) / Segs;
+			Depth = R * (1.f - FMath::Lerp(FMath::Sin(A0), FMath::Sin(A1), J - J0));
+			Z = R * (1.f - FMath::Lerp(FMath::Cos(A0), FMath::Cos(A1), J - J0));
 		}
+		const float Proud = BFGoalFrameProud(Z) * FMath::Clamp((Band + 25.f - Q) / 20.f, 0.f, 1.f);
+		const float Lift = 3.f * FMath::Clamp(1.f - Z / R, 0.f, 1.f);
+		return FVector(-(Depth + Proud + 3.f), Sign * (Wi + Q), Z + Lift);
 	};
-	// Kontur wie beim Rahmen (Wi/Hi/Ri; der Eckenradius waechst mit dem Offset mit).
-	AddStraight(FVector2D(-(Wi - Ri), 0.f), FVector2D(Wi - Ri, 0.f), FVector2D(0.f, -1.f));
-	AddArc(FVector2D(Wi - Ri, Ri), -UE_HALF_PI, 0.f);
-	AddStraight(FVector2D(Wi, Ri), FVector2D(Wi, Hi - Ri), FVector2D(1.f, 0.f));
-	AddArc(FVector2D(Wi - Ri, Hi - Ri), 0.f, UE_HALF_PI);
-	AddStraight(FVector2D(Wi - Ri, Hi), FVector2D(-(Wi - Ri), Hi), FVector2D(0.f, 1.f));
-	AddArc(FVector2D(-(Wi - Ri), Hi - Ri), UE_HALF_PI, UE_PI);
-	AddStraight(FVector2D(-Wi, Hi - Ri), FVector2D(-Wi, Ri), FVector2D(-1.f, 0.f));
-	AddArc(FVector2D(-(Wi - Ri), Ri), UE_PI, 1.5f * UE_PI);
+	const FVector Facing(-1.f, 0.f, 0.3f);
 
-	auto V3 = [](const FVector2D& P, float X) { return FVector(X, (float)P.X, (float)P.Y); };
-	// R2: LED-Band folgt der Front-Rundung (Toe) bis auf den Boden.
-	const float Toe = BFConfig::GoalFrameToeRadius;
-	auto LedX = [Toe, XPlane](float Z)
+	// Querlatte und obere Ecken (flach, vor der Rahmenfront)
+	const float XTop = -(BFGoalFrameProud(R) + 3.f);
+	AddOrientedQuad(Out, FVector(XTop, -(Wi - Ri), Hi + Off0), FVector(XTop, Wi - Ri, Hi + Off0),
+		FVector(XTop, Wi - Ri, Hi + Off1), FVector(XTop, -(Wi - Ri), Hi + Off1), Facing);
+	for (float Sign : { -1.f, 1.f })
 	{
-		if (Z >= Toe) return XPlane;
-		const float D = Toe - Z;
-		return XPlane - (Toe - FMath::Sqrt(FMath::Max(0.f, Toe * Toe - D * D)));
-	};
-	for (const FSeg& S : Segs)
-		AddOrientedQuad(Out, V3(S.A0, LedX((float)S.A0.Y)), V3(S.A1, LedX((float)S.A1.Y)), V3(S.B1, LedX((float)S.B1.Y)), V3(S.B0, LedX((float)S.B0.Y)), FVector(-1.f, 0.f, 0.f));
+		const int32 ArcN = 16;
+		auto Top = [&](int32 i, float Off)
+		{
+			const float A = UE_HALF_PI * i / ArcN;
+			return FVector(XTop, Sign * (Wi - Ri + (Ri + Off) * FMath::Cos(A)), Hi - Ri + (Ri + Off) * FMath::Sin(A));
+		};
+		for (int32 i = 0; i < ArcN; ++i)
+			AddOrientedQuad(Out, Top(i, Off0), Top(i + 1, Off0), Top(i + 1, Off1), Top(i, Off1), Facing);
+
+		// Mittellinie: Pfosten hinunter, Viertelbogen, Rampe entlang
+		TArray<FVector2D> Line, Normal;
+		TArray<float> Width;
+		auto Add = [&](const FVector2D& P, const FVector2D& N, float W) { Line.Add(P); Normal.Add(N); Width.Add(W); };
+		const float TopS = ArcLen + (Hi - Ri - R);
+		const float BendS = FootS + BendR;
+		for (int32 i = 0; i < 24; ++i) Add(FVector2D(Mid, FMath::Lerp(TopS, BendS, i / 24.f)), FVector2D(1.f, 0.f), Half);
+		for (int32 i = 0; i < 32; ++i)
+		{
+			const float A = UE_HALF_PI * i / 32.f;
+			const FVector2D N(FMath::Cos(A), FMath::Sin(A));
+			Add(FVector2D(Mid + BendR, BendS) - N * BendR, N, Half);
+		}
+		const float StartQ = Mid + BendR, EndQ = BFConfig::EndWallTangentY() - Wi;
+		for (int32 i = 0; i <= 32; ++i)
+		{
+			const float Q = FMath::Lerp(StartQ, EndQ, i / 32.f);
+			// laeuft am Ende der Stirnwand spitz aus statt hart abzubrechen
+			Add(FVector2D(Q, FootS), FVector2D(0.f, 1.f), Half * FMath::Clamp((EndQ - Q) / 400.f, 0.02f, 1.f));
+		}
+		for (int32 i = 0; i + 1 < Line.Num(); ++i)
+			AddOrientedQuad(Out, Surf(Sign, Line[i] - Normal[i] * Width[i]), Surf(Sign, Line[i + 1] - Normal[i + 1] * Width[i + 1]),
+				Surf(Sign, Line[i + 1] + Normal[i + 1] * Width[i + 1]), Surf(Sign, Line[i] + Normal[i] * Width[i]), Facing);
+	}
 }
 
 // G3: Torraum innen: Seiten/Dach als durchsichtiger Tunnel (OutGlass, Material
@@ -1148,10 +1143,10 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// Tiefe 60 wie die frueheren Balken (Feldseite lokal X=-20..+40).
 		{
 			BFArenaGeometry::FBFMesh FrameMesh;
-			BuildGoalFrameMesh(FrameMesh, -20.f, 40.f);
+			BuildGoalFrameMesh(FrameMesh, 40.f);
 			// G3: LED-Band im Rahmen (22 uu breit, 1,5 uu vor der Rahmenfront)
 			BFArenaGeometry::FBFMesh FrameLedMesh;
-			BuildGoalFrameLedMesh(FrameLedMesh, -21.5f, 30.f, 52.f);
+			BuildGoalFrameLedMesh(FrameLedMesh, 30.f, 52.f);
 			BFArenaGeometry::FBFMesh InteriorGlass, InteriorSolid;
 			BuildGoalInteriorMeshes(InteriorGlass, InteriorSolid);
 			for (float Side : {-1.f, 1.f})
@@ -1190,7 +1185,21 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// nicht verdeckt; die Deckenrampe lag bisher gar nicht vor.
 		// Physik unveraendert (nur Optik, NoCollision).
 		// Rampen-UV sind Welt/100 uu: UVTiling 100/275 ergibt ~275 uu pro Wandkachel.
-		const BFArenaGeometry::FBFMesh VisualFloorRamps = BFArenaGeometry::BuildVisualFloorWallRamps();
+		// Die Rundung um die Torpfosten zeichnet bereits der Torrahmen auf
+		// derselben Flaeche; hier weglassen, sonst flimmern beide ineinander.
+		BFArenaGeometry::FBFMesh VisualFloorRamps;
+		VisualFloorRamps.Vertices = Geom.FloorWallRamps.Vertices;
+		for (int32 i = 0; i + 2 < Geom.FloorWallRamps.Indices.Num(); i += 3)
+		{
+			bool bAtPost = true;
+			for (int32 c = 0; c < 3; ++c)
+			{
+				const FVector& P = Geom.FloorWallRamps.Vertices[Geom.FloorWallRamps.Indices[i + c]];
+				bAtPost &= FMath::Abs(P.Y) <= GoalHalfWidth + 0.01f && FMath::Abs(P.X) >= FieldHalfLength - BFArenaGeometry::FloorWallRampRadius - 0.01f;
+			}
+			if (bAtPost) continue;
+			for (int32 c = 0; c < 3; ++c) VisualFloorRamps.Indices.Add(Geom.FloorWallRamps.Indices[i + c]);
+		}
 		CreateArenaRampMesh(World, VisualFloorRamps, TEXT("BFArenaRampMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		CreateArenaRampMesh(World, Geom.WallCeilingRamps, TEXT("BFArenaCeilRampMesh"), FLinearColor(0.38f, 0.48f, 0.62f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		// P9-Feedback 11: Rampen-Endkappen an der Toroeffnung sichtbar machen.

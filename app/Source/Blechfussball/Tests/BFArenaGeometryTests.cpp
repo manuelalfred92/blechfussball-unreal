@@ -146,12 +146,17 @@ bool FBFArenaGeometryDimensions::RunTest(const FString& Parameters)
 		if (FMath::Abs(P.X) < FieldHalfLength - 0.01f) bNoRampCaps = false;
 	}
 	TestTrue(TEXT("Goals ohne Rampen-Endkappen vor der Torlinie (P12j)"), bNoRampCaps);
-	bool bTaperTip = false;
+	// Rundung laeuft um den Pfosten: volle Rampe an der Pfostenkante und Fuss
+	// der Tunnelrundung (GoalHalfWidth - 130) auf der Torlinie.
+	bool bFullAtPost = false, bTunnelFoot = false;
 	for (const FVector& P : Set.FloorWallRamps.Vertices)
 	{
-		if (Near(P.Z, 0.f, 0.01f) && Near(FMath::Abs(P.Y), GoalHalfWidth, 0.01f)) bTaperTip = true;
+		if (!Near(P.Z, 0.f, 0.01f)) continue;
+		if (Near(FMath::Abs(P.X), FieldHalfLength - FloorWallRampRadius, 0.05f) && Near(FMath::Abs(P.Y), GoalHalfWidth, 0.05f)) bFullAtPost = true;
+		if (Near(FMath::Abs(P.X), FieldHalfLength, 0.05f) && Near(FMath::Abs(P.Y), GoalHalfWidth - GoalInnerRampRadius, 0.05f)) bTunnelFoot = true;
 	}
-	TestTrue(TEXT("Rampen-Anfasung endet am Torpfosten (GoalHalfWidth, Z=0)"), bTaperTip);
+	TestTrue(TEXT("Rampe hat an der Pfostenkante volle Breite 256"), bFullAtPost);
+	TestTrue(TEXT("Rundung schliesst an die Tunnelrundung an"), bTunnelFoot);
 	TestTrue(TEXT("Torrueckwand bei |X| = 6000 (5120 + 880, P13)"), Near(MeshMaxX(Set.Goals), FieldHalfLength + GoalDepth) && Near(MeshMinX(Set.Goals), -(FieldHalfLength + GoalDepth)));
 	for (const FVector& P : Set.EndWalls.Vertices)
 	{
@@ -295,16 +300,57 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFArenaGeometryVisualRampClearance, TEXT("Blec
 
 bool FBFArenaGeometryVisualRampClearance::RunTest(const FString& Parameters)
 {
-	const FBFMesh Collision = Build().FloorWallRamps;
-	const FBFMesh Visual = BuildVisualFloorWallRamps();
-	TestTrue(TEXT("Sicht-Rampe nicht leer"), !Visual.IsEmpty() && Visual.TriangleCount() > 100);
-	float CollMinAbsY = TNumericLimits<float>::Max();
-	for (const FVector& P : Collision.Vertices) CollMinAbsY = FMath::Min(CollMinAbsY, FMath::Abs(P.Y));
-	TestTrue(FString::Printf(TEXT("Kollision erreicht GoalHalfWidth (min|Y|=%.2f)"), CollMinAbsY), Near(CollMinAbsY, GoalHalfWidth, 0.05f));
-	float VisMinAbsY = TNumericLimits<float>::Max();
-	for (const FVector& P : Visual.Vertices) VisMinAbsY = FMath::Min(VisMinAbsY, FMath::Abs(P.Y));
-	const float FrameOuterY = BFConfig::GoalFrameFootOuterY;
-	TestTrue(FString::Printf(TEXT("Sicht-Rampe beginnt an Rahmen-Aussenkante (min|Y|=%.2f >= %.2f)"), VisMinAbsY, FrameOuterY), VisMinAbsY >= FrameOuterY - 0.05f);
-	TestTrue(TEXT("Sicht-Rampe hat volle Hoehe 256"), MeshMaxZ(Visual) > 255.f);
+	const FBFMeshSet Set = Build();
+	// Am Uebergang Rampe -> Tortunnel (|X| = 5120) muss jeder Profilpunkt der
+	// Rundung im Tunnel wieder vorkommen, sonst gibt es dort eine Stufe.
+	int32 Checked = 0;
+	for (const FVector& P : Set.FloorWallRamps.Vertices)
+	{
+		if (!Near(FMath::Abs(P.X), FieldHalfLength, 0.01f) || FMath::Abs(P.Y) > GoalHalfWidth - 0.01f) continue;
+		bool bFound = false;
+		for (const FVector& G : Set.Goals.Vertices) if (G.Equals(P, 0.05f)) { bFound = true; break; }
+		TestTrue(FString::Printf(TEXT("Profilpunkt (%.1f, %.1f, %.1f) auch im Tunnel"), P.X, P.Y, P.Z), bFound);
+		++Checked;
+	}
+	TestTrue(FString::Printf(TEXT("Uebergang geprueft (%d Punkte)"), Checked), Checked >= 4 * FloorWallRampSegments);
+	TestTrue(TEXT("Radius 256 an der Stirnwand"), Near(GoalCornerRadius(0), FloorWallRampRadius, 0.01f));
+	TestTrue(TEXT("Radius 130 im Tunnel"), Near(GoalCornerRadius(GoalCornerStations), GoalInnerRampRadius, 0.01f));
+
+	// Keine Loecher rund um Pfosten und Tor: Strahlen aus Feld und Torraum in
+	// alle Richtungen muessen immer eine Arenaflaeche treffen.
+	int32 Holes = 0;
+	const FVector Eyes[] = { FVector(4600.f, 700.f, 300.f), FVector(4950.f, 850.f, 420.f), FVector(5500.f, 300.f, 200.f), FVector(-4600.f, -700.f, 300.f), FVector(-5500.f, -300.f, 200.f) };
+	const int32 NumRays = 6000;
+	const TArray<FBFMesh> All = Set.AllMeshes();
+	for (const FVector& Eye : Eyes)
+	{
+		for (int32 r = 0; r < NumRays; ++r)
+		{
+			const double Zd = 1.0 - 2.0 * (r + 0.5) / NumRays, Rd = FMath::Sqrt(1.0 - Zd * Zd), Ph = r * 2.399963229728653;
+			const FVector D(Rd * FMath::Cos(Ph), Rd * FMath::Sin(Ph), Zd);
+			bool bHit = false;
+			for (const FBFMesh& M : All)
+			{
+				for (int32 i = 0; i + 2 < M.Indices.Num() && !bHit; i += 3)
+				{
+					const FVector& A = M.Vertices[M.Indices[i]];
+					const FVector E1 = M.Vertices[M.Indices[i + 1]] - A, E2 = M.Vertices[M.Indices[i + 2]] - A;
+					const FVector H = D.Cross(E2);
+					const double Det = E1.Dot(H);
+					if (FMath::Abs(Det) < 1e-9) continue;
+					const FVector S = Eye - A;
+					const double U = S.Dot(H) / Det;
+					if (U < -1e-5 || U > 1.00001) continue;
+					const FVector Q = S.Cross(E1);
+					const double V = D.Dot(Q) / Det;
+					if (V < -1e-5 || U + V > 1.00001) continue;
+					bHit = E2.Dot(Q) / Det > 0.0;
+				}
+				if (bHit) break;
+			}
+			if (!bHit && ++Holes <= 10) AddInfo(FString::Printf(TEXT("Loch: von (%.0f, %.0f, %.0f) Richtung (%.3f, %.3f, %.3f)"), Eye.X, Eye.Y, Eye.Z, D.X, D.Y, D.Z));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("Keine Loecher um Pfosten und Tor (%d von %d Strahlen)"), Holes, 5 * NumRays), Holes == 0);
 	return true;
 }

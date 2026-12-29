@@ -48,7 +48,7 @@ namespace BFConfig
 	constexpr float GoalFrameOuterY = GoalHalfWidth + GoalFrameBand; // 982,755
 	constexpr float GoalFrameFootRadius = 130.f;       // Flare des Pfostenfusses nach aussen (Y-Z-Ebene)
 	constexpr float GoalFrameFootOuterY = GoalFrameOuterY + GoalFrameFootRadius; // 1112,755
-	constexpr float GoalFrameToeRadius = 60.f;         // Front-Rundung nach vorn auf den Rasen (X), 60 uu
+
 	// RocketSim-Mutator: Tor-Erkennung an der Torlinie (FieldHalfLength + 4,25).
 	constexpr float GoalBaseThresholdY = FieldHalfLength + 4.25f; // 5124,25
 
