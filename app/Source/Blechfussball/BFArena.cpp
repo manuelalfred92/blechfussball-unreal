@@ -20,6 +20,7 @@
 #include "Engine/Texture2D.h"
 #include "BFConfig.h"
 #include "BFArenaGeometry.h"
+#include "BFGrass.h"
 #include "ProceduralMeshComponent.h"
 #include "EngineUtils.h"
 #include "UObject/StrongObjectPtr.h"
@@ -117,6 +118,21 @@ static UMaterialInterface* GetFieldParentMaterial()
 	{
 		bLoaded = true;
 		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_BFField")))
+			Parent.Reset(Loaded);
+	}
+	return Parent.IsValid() ? Parent.Get() : nullptr;
+}
+
+// Sichtbeton fuer Banden und Rundungen (tools/ue/import_wall.py): projiziert
+// aus der Weltposition, braucht weder UVs noch Tangenten.
+static UMaterialInterface* GetWallParentMaterial()
+{
+	static TStrongObjectPtr<UMaterialInterface> Parent;
+	static bool bLoaded = false;
+	if (!bLoaded)
+	{
+		bLoaded = true;
+		if (UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Arena/Materials/M_BFWall")))
 			Parent.Reset(Loaded);
 	}
 	return Parent.IsValid() ? Parent.Get() : nullptr;
@@ -222,6 +238,15 @@ static UMaterialInstanceDynamic* Paint(UWorld* World, FLinearColor Col, float Ro
 		G->SetScalarParameterValue(TEXT("Roughness"), 0.03f);
 		G->SetScalarParameterValue(TEXT("Specular"), 1.0f);
 		return G;
+	}
+	if (Surface == EBFArenaSurface::Wall)
+	{
+		if (UMaterialInterface* WallParent = GetWallParentMaterial())
+		{
+			UMaterialInstanceDynamic* W = UMaterialInstanceDynamic::Create(WallParent, World);
+			if (W) W->SetVectorParameterValue(TEXT("Color"), Col);
+			return W;
+		}
 	}
 	UMaterialInstanceDynamic* D = UMaterialInstanceDynamic::Create(GetArenaParentMaterial(), World);
 	if (!D) return nullptr;
@@ -449,7 +474,7 @@ static void BuildGoalFrameMesh(BFArenaGeometry::FBFMesh& Out, float XBack)
 }
 
 // LED-Band im Torrahmen (teamfarben): laeuft ueber Querlatte und Pfosten, biegt
-// am Fuss nach aussen ab und folgt der Rampe bis zum Ende der Stirnwand. Der
+// am Fuss nach aussen ab und geht dort in die Aussenlinie (M_BFWall) ueber. Der
 // Verlauf wird auf der abgewickelten Flaeche konstruiert (Y, Weglaenge ab
 // Rampenfuss), dadurch ist das Band ueberall gleich breit und der Bogen rund.
 static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float Off0, float Off1)
@@ -511,15 +536,10 @@ static void BuildGoalFrameLedMesh(BFArenaGeometry::FBFMesh& Out, float Off0, flo
 		{
 			const float A = UE_HALF_PI * i / 32.f;
 			const FVector2D N(FMath::Cos(A), FMath::Sin(A));
-			Add(FVector2D(Mid + BendR, BendS) - N * BendR, N, Half);
+			Add(FVector2D(Mid + BendR, BendS) - N * BendR, N, FMath::Lerp(Half, 30.f, i / 32.f));
 		}
-		const float StartQ = Mid + BendR, EndQ = BFConfig::EndWallTangentY() - Wi;
-		for (int32 i = 0; i <= 32; ++i)
-		{
-			const float Q = FMath::Lerp(StartQ, EndQ, i / 32.f);
-			// laeuft am Ende der Stirnwand spitz aus statt hart abzubrechen
-			Add(FVector2D(Q, FootS), FVector2D(0.f, 1.f), Half * FMath::Clamp((EndQ - Q) / 400.f, 0.02f, 1.f));
-		}
+		// Ab hier uebernimmt die Aussenlinie im Wandmaterial (M_BFWall).
+		Add(FVector2D(Mid + BendR, FootS), FVector2D(0.f, 1.f), 30.f);
 		for (int32 i = 0; i + 1 < Line.Num(); ++i)
 			AddOrientedQuad(Out, Surf(Sign, Line[i] - Normal[i] * Width[i]), Surf(Sign, Line[i + 1] - Normal[i + 1] * Width[i + 1]),
 				Surf(Sign, Line[i + 1] + Normal[i + 1] * Width[i + 1]), Surf(Sign, Line[i] + Normal[i] * Width[i]), Facing);
@@ -746,6 +766,8 @@ static void CreateArenaRampMesh(UWorld* World, const BFArenaGeometry::FBFMesh& R
 	}
 	PMC->CreateMeshSection(0, Ramp.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 	PMC->SetMaterial(0, Paint(World, Col, Rough, Surface, Tiling));
+	// Aussenlinie im Wandmaterial: nachts heller (ApplyLighting).
+	Actor->Tags.Add(TEXT("BFNightRampLed"));
 }
 
 void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
@@ -813,8 +835,8 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 	}
 	// G3-Nachtrag 12: Mahdstreifen, Team-Flaechen (Torraum blau/orange),
 	// weisse und teamfarbene Linien, Torraum-Linien, Torlinie und Mittelkreis
-	// (Ring 1170..1230 + Punkt 90) stehen in der Feldtextur (T_FieldMask +
-	// T_FieldStripe, tools/art/gen_field_mask.ps1) auf der Bodenplatte
+	// (Ring 1170..1230 + Punkt 90) berechnet das Bodenmaterial aus der
+	// Weltposition (tools/ue/field_hlsl.py) auf der Bodenplatte
 	// (M_BFField). Die frueheren Boxen/Cylinder (Z 5,2..13) sind entfallen.
 
 	// --- Seitenwaende (Y): helle Paneele + abwechselnde Akzentstreifen + Goldkante ---
@@ -878,7 +900,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		// G3: Torraum-Boxen entfallen - der Innenraum entsteht weiter unten als
 		// ProzeduralMesh (Seiten/Dach durchsichtig, Rueckwand abgerundet in
 		// Teamfarbe). Weisse Torlinie am Tormund.
-		// G3-Nachtrag 12: Torlinie am Tormund steht in der Feldtextur (T_FieldMask).
+		// G3-Nachtrag 12: Torlinie am Tormund zeichnet das Bodenmaterial (M_BFField).
 		// G3: Torrahmen (abgerundet) - die Rahmen-Actoren entstehen weiter unten
 		// nach dem Aufraeumen (BFArenaGoalFrameMesh*). Kein Netz mehr: das
 		// Masken-Netz flackerte stark und wurde nach Nutzerfeedback entfernt,
@@ -1176,15 +1198,14 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		}
 
 		const BFArenaGeometry::FBFMeshSet Geom = BFArenaGeometry::Build();
-		// P9: beide Rampen sichtbar, mit Farbe bewusst abgesetzt von Wand
-		// (0.72,0.80,0.88), Rasen und Dachtraegern: Boden-Wand warmgrau-
-		// orange, Wand-Decke dunkles Blaugrau. Die Wandkuben reichen
+		// P9: beide Rampen sichtbar. Boden-Wand im selben grauen Sichtbeton wie
+		// die Bande (Nutzerwahl 29.12.2026), Wand-Decke dunkles Blaugrau. Die Wandkuben reichen
 		// zwar bis Z=0, ihre Innenflaeche liegt aber exakt auf der
 		// Wandebene (Y=+-FieldHalfWidth / X=+-FieldHalfLength) - die Rampe liegt innen davon
 		// (256 uu davor am Boden, P14: 512 uu an der Wand hoch zur Decke) und wird
 		// nicht verdeckt; die Deckenrampe lag bisher gar nicht vor.
 		// Physik unveraendert (nur Optik, NoCollision).
-		// Rampen-UV sind Welt/100 uu: UVTiling 100/275 ergibt ~275 uu pro Wandkachel.
+		// M_BFWall projiziert aus der Weltposition; UVs zaehlen nur ohne dieses Material.
 		// Die Rundung um die Torpfosten zeichnet bereits der Torrahmen auf
 		// derselben Flaeche; hier weglassen, sonst flimmern beide ineinander.
 		BFArenaGeometry::FBFMesh VisualFloorRamps;
@@ -1200,7 +1221,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			if (bAtPost) continue;
 			for (int32 c = 0; c < 3; ++c) VisualFloorRamps.Indices.Add(Geom.FloorWallRamps.Indices[i + c]);
 		}
-		CreateArenaRampMesh(World, VisualFloorRamps, TEXT("BFArenaRampMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
+		CreateArenaRampMesh(World, VisualFloorRamps, TEXT("BFArenaRampMesh"), WallCol, 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		CreateArenaRampMesh(World, Geom.WallCeilingRamps, TEXT("BFArenaCeilRampMesh"), FLinearColor(0.38f, 0.48f, 0.62f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 		// P9-Feedback 11: Rampen-Endkappen an der Toroeffnung sichtbar machen.
 		// P12j: Die Endkappen entfallen (Stirnwand-Rampe laeuft zum Torpfosten
@@ -1228,7 +1249,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 					GoalCaps.Indices.Add(Geom.Goals.Indices[i + 2]);
 				}
 			}
-			CreateArenaRampMesh(World, GoalCaps, TEXT("BFArenaGoalCapMesh"), FLinearColor(0.85f, 0.58f, 0.28f), 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
+			CreateArenaRampMesh(World, GoalCaps, TEXT("BFArenaGoalCapMesh"), WallCol, 0.6f, EBFArenaSurface::Wall, FVector2D(100.f / 275.f, 100.f / 275.f));
 			UE_LOG(LogTemp, Log, TEXT("P9-Feedback 11: Tor-Rampenkappen %d Dreiecke sichtbar"), GoalCaps.TriangleCount());
 		}
 		UE_LOG(LogTemp, Log, TEXT("P9-Rampen: FloorWallRamps Kollision %d / Sicht %d Dreiecke, WallCeilingRamps %d Dreiecke (Radius %g)"),
@@ -1305,6 +1326,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			OutPadVisuals.Add(V);
 		}
 	}
+	BFGrass::Build(World);
 	ApplyLighting(World, BFResolveNightMode());
 }
 
@@ -1418,6 +1440,15 @@ void BFArena::ApplyLighting(UWorld* World, bool bNight)
 			}
 			++Count;
 		}
+		else if (A->ActorHasTag(TEXT("BFNightRampLed")))
+		{
+			if (UProceduralMeshComponent* PMC = A->FindComponentByClass<UProceduralMeshComponent>())
+			{
+				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(PMC->GetMaterial(0)))
+					MID->SetScalarParameterValue(TEXT("LedBoost"), P.GoalLedBoost);
+			}
+			++Count;
+		}
 		else if (A->ActorHasTag(TEXT("BFNightGoalLed")))
 		{
 			if (UProceduralMeshComponent* PMC = A->FindComponentByClass<UProceduralMeshComponent>())
@@ -1425,7 +1456,7 @@ void BFArena::ApplyLighting(UWorld* World, bool bNight)
 				if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(PMC->GetMaterial(0)))
 				{
 					const FLinearColor Base = A->GetActorLocation().X > 0.f ? FLinearColor(1.80f, 0.50f, 0.02f) : FLinearColor(0.10f, 0.40f, 2.00f);
-					MID->SetVectorParameterValue(TEXT("Color"), Base * P.GoalLedBoost);
+					MID->SetVectorParameterValue(TEXT("Color"), Base * (1.0f + 0.6f * P.GoalLedBoost)); // wie die Aussenlinie in M_BFWall
 				}
 			}
 			++Count;

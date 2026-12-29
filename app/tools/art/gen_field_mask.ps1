@@ -73,8 +73,8 @@ FillRect $gl $ledBlue (-($FHL - $Inset) - 30) (-($FHL - $Inset) + 30) (-$lineIns
 FillRect $gl $ledOrange (($FHL - $Inset) - 30) (($FHL - $Inset) + 30) (-$lineInsetY) $lineInsetY
 # Torraum-Querlinien (X = +-(FieldHalfLength - 1000) = +-4120)
 $xq = $FHL - 1000.0
-FillRect $gl $ledBlue (-$xq - 30) (-$xq + 30) (-$zoneY) $zoneY
-FillRect $gl $ledOrange ($xq - 30) ($xq + 30) (-$zoneY) $zoneY
+FillRect $gl $ledBlue (-$xq - 30) (-$xq + 30) (-$zoneY - 30) ($zoneY + 30)
+FillRect $gl $ledOrange ($xq - 30) ($xq + 30) (-$zoneY - 30) ($zoneY + 30)
 # Torraum-Seitenlinien (X 4120..5120, Y = +-(GoalHalfWidth + 300))
 foreach ($s in @(-1.0, 1.0)) {
     $brush = if ($s -lt 0) { $ledBlue } else { $ledOrange }

@@ -98,7 +98,7 @@ Eigener Strang neben G5/G6, aufgenommen am 28.12.2026. **Beginn nur auf Auftrag 
 
 | Paket | Inhalt | Braucht | Status | Fertig, wenn / Nachweis |
 |---|---|---|---|---|
-| L1 | Ausgangsmessung ohne Limit (`-MaxFPS=0`, `stat unit`) in 1080p, 1440p und 4K, 4K nativ und mit TSR; Unsloth/STRATA vorher beenden; Editor-Lauf und gepacktes Spiel getrennt werten | – | offen | Game, Draw, RHIT und GPU in ms sowie FPS je Auflösung notiert; Engpass (CPU oder Grafikkarte) benannt; schließt den offenen FPS-Punkt aus G0 |
+| L1 | Ausgangsmessung ohne Limit (`-MaxFPS=0`, `stat unit`) in 1080p, 1440p und 4K, 4K nativ und mit TSR; Unsloth/STRATA vorher beenden; Editor-Lauf und gepacktes Spiel getrennt werten | – | fertig (29.12.2026) | Game, Draw, RHIT und GPU in ms sowie FPS je Auflösung notiert; Engpass (CPU oder Grafikkarte) benannt; schließt den offenen FPS-Punkt aus G0. Ergebnis: `plan\LEISTUNG.md` (Engpass Grafikkarte; gepackt 1080p 265, 1440p 163, 4K 80, 4K TSR67 124, 4K Nacht 71 FPS; L3 lohnt derzeit nicht) |
 | L2 | Grafikmenü: Auflösung (1080p/1440p/4K) und FPS-Limit (60/100/120/240) als getrennte Einstellungen, TSR-Stufen (Qualität/Ausgewogen/Leistung), Detailstufe | – | offen | alle 12 Kombinationen wählbar, gespeichert und nach Neustart aktiv; Limit wirkt auch im Shipping-Build (`BFApplyDevFrameLimit` greift dort nicht); `-MaxFPS` und `-autoshot` funktionieren weiter |
 | L3 | CPU-Last der Arena senken: gleiche Teile instanzieren, feste Teile statisch, Materialinstanzen teilen, Boost-Pad-Pulsieren begrenzen oder ins Material verlegen | L1 | offen | Messung vorher/nachher; Optik, Tag/Nacht und Pad-Zustände unverändert (auch auf Clients); Physiktakt unverändert. Nur Teile umsetzen, die laut L1 lohnen |
 | L4 | Shader Model 6 (laut Log vom 28.12.2026 läuft D3D12 mit SM5) | L1 | offen | Log zeigt SM6; Bild und FPS vorher/nachher; gepacktes Spiel startet unter Windows und Linux (Vulkan); Verhalten auf Grafikkarten ohne SM6 geklärt |
@@ -201,3 +201,14 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - Ball ohne Lizenz entfernt (Code, Assets, Quellen). Neu: Blechball (Geometrie in `BFBallMesh.h`, Material `M_BallBlech`) und "Dirty Football" (Poly Haven, CC0, `tools/ue/import_balls.py`).
 - Menue "Ball: Blechball/Leder" bei Bots, Hosten, Training; gespeichert als `BallStyle`, Start-Schalter `-bf.Ball=0|1`. Online gilt die Wahl des Hosts (`ABFGameState::BallStyle`), `ProtocolVersion` 6. Groesse und Physik unveraendert.
 - `physiktest.ps1` 90/90, `nettest.ps1` PASS, Host/Client-Lauf: Client zeigt den Ball des Hosts. Nutzerabnahme 29.12.2026; `visregtest.ps1` nimmt fest mit `-bf.Ball=0` auf. Offen: alter Ball liegt noch im Git-Verlauf und in Releases bis v0.1.6-alpha.
+
+## Nachtrag 29.12.2026: hochwertigere Oberflaechen (Nutzerwunsch: Stil behalten, Rasen mit Halmen)
+- Verworfen vom Nutzer: Konzeptbilder im Stil von Rocket League und die Probe "Blechspielzeug" (vollstaendig entfernt).
+- Rasenhalme: `BFGrass.cpp` (Instanzen, nur Optik, `-bf.Rasen=0` schaltet ab), `M_BFGrass` (`tools/ue/import_grass.py`), Hoehenmaske `tools/art/gen_grass_height.ps1` (nutzt `T_FieldLed.png` aus `gen_field_mask.ps1`).
+- Feldzeichnung (L9, Teil Linien): `M_BFField` berechnet Linien, Torraeume und Maehstreifen aus der Weltposition (`tools/ue/field_hlsl.py`). Grund: die Feldtexturen (3584x2901) hatten keine Mipmaps, ferne Linien zerfielen oder fehlten. Texturen T_FieldMask/Led/Stripe aus Content entfernt.
+- Rasen vom Nutzer abgenommen (29.12.2026).
+- Banden/Rundungen: Sichtbeton `M_BFWall` (`tools/ue/import_wall.py`), aus der Weltposition projiziert (vorher auf der Rundung verzogen), berechnete Fugen, Ankerloecher, Schmutz am Fuss. Rundung jetzt grau wie die Bande (Nutzerwahl). Nur Optik.
+- Als Naechstes moeglich: Tribuenen/Dach (Beton in die Laenge gezogen), Autos.
+- Offen: G6-Baseline neu aufnehmen (beim Commit); Leistung mit berechneten Linien und Sichtbeton noch nicht gemessen (mit Halmen, davor: Editor 1440p 132, 4K 75, 4K TSR67 112 FPS).
+- Aussenlinien (Nutzerhinweis 29.12.2026): die Bodenlinien bei y=3936 lagen unter der Bodenrundung (ab 3840). Jetzt leuchtet die Linie am Fuss der Rundung (`M_BFWall`, Lage wie das Torrahmenband, links blau, rechts orange, nachts heller); Halme enden davor. `physiktest.ps1` 90/90, `nettest.ps1` PASS; Sichtabnahme offen.
+- Aussenlinie auf Nutzerwunsch breiter (60 uu) und heller; Torrahmenband endet jetzt nach dem Pfostenbogen und ist gleich hell. `physiktest.ps1` 90/90, `nettest.ps1` PASS.

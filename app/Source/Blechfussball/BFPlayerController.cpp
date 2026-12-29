@@ -1,4 +1,5 @@
 #include "BFPlayerController.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "BFCarCatalog.h"
 #include "BFGameInstance.h"
 #include "Components/BFAudioComponent.h"
@@ -574,6 +575,14 @@ void ABFPlayerController::Tick(float DeltaSeconds)
 	}
 
 	// Auto-Tests: nach Ablauf Probe schreiben und sauber beenden.
+	// L1 (tools\leistungstest.ps1): laufende CSV-Aufzeichnung vor dem Beenden
+	// abschliessen, sonst schreibt der Profiler keine Datei.
+#if CSV_PROFILER
+	if ((bAutoBot || bAutoTrain) && AutoElapsed > 24.f && FCsvProfiler::Get()->IsCapturing() && !FCsvProfiler::Get()->IsEndCapturePending())
+	{
+		FCsvProfiler::Get()->EndCapture();
+	}
+#endif
 	if ((bAutoBot || bAutoTrain) && !bProbeWritten && AutoElapsed > 25.f)
 	{
 		bProbeWritten = true;

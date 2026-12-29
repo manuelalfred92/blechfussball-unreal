@@ -11,6 +11,6 @@ public class Blechfussball : ModuleRules
 		{
 			"Core", "CoreUObject", "Engine", "InputCore", "UMG", "Slate", "SlateCore", "AudioExtensions", "ProceduralMeshComponent", "BFRocketSim"
 		});
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription", "RenderCore" });
 	}
 }
