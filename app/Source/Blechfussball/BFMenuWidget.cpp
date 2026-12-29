@@ -11,6 +11,10 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/Slider.h"
+#include "Components/Image.h"
+#include "Styling/SlateBrush.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "BFGaragePreview.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/PanelWidget.h"
@@ -90,7 +94,7 @@ void UBFMenuWidget::BuildTree()
 	MakeButton(MainPanel, TEXT("Spiel beitreten"), [this](){ ShowJoin(); });
 	MakeButton(MainPanel, TEXT("Gegen Bots"), [this](){ ShowBots(); });
 	MakeButton(MainPanel, TEXT("Training"), [this](){ ShowTraining(); });
-	MakeButton(MainPanel, TEXT("Auto: Standard"), [this](){ CycleCarModel(); }, 340.f, &CarLabelMain);
+	MakeButton(MainPanel, TEXT("Garage: Standard"), [this](){ ShowGarage(0); }, 340.f, &CarLabelMain);
 	MakeButton(MainPanel, TEXT("Steuerung"), [this](){ ShowControls(); });
 	MakeButton(MainPanel, TEXT("Einstellungen"), [this](){ ShowSettings(); });
 	MakeButton(MainPanel, TEXT("Spiel beenden"), [this](){ if (auto* PC = PCOf(this)) PC->QuitFromMenu(); });
@@ -236,6 +240,19 @@ void UBFMenuWidget::BuildTree()
 		SetOnlyVisible(SettingsPanel);
 	});
 
+	// --- Garage (Issue #4): grosse 3D-Vorschau des gewaehlten Autos ---
+	GaragePanel = MakePanel(TEXT("GARAGE"));
+	GarageNameLabel = MakeText(GaragePanel, TEXT("Auto"), 24.f, FLinearColor(1.f, 0.85f, 0.3f));
+	GaragePreviewImage = NewObject<UImage>(this);
+	if (auto* VSlot = Cast<UVerticalBoxSlot>(GaragePanel->AddChild(GaragePreviewImage)))
+		VSlot->SetHorizontalAlignment(HAlign_Center);
+	MakeButton(GaragePanel, TEXT("Vorheriges Auto"), [this](){ CycleGarageModel(-1); });
+	MakeButton(GaragePanel, TEXT("Nächstes Auto"), [this](){ CycleGarageModel(1); });
+	MakeButton(GaragePanel, TEXT("Drehen links"), [this](){ RotateGaragePreview(-30.f); });
+	MakeButton(GaragePanel, TEXT("Drehen rechts"), [this](){ RotateGaragePreview(30.f); });
+	MakeText(GaragePanel, TEXT("Pfeiltasten links/rechts drehen das Auto."), 16.f);
+	MakeButton(GaragePanel, TEXT("Zurück"), [this](){ if (GarageReturnTarget == 1) ShowLobby(); else ShowMain(); });
+
 	// --- Belegung Tastatur / Controller (Mehrfachbelegung, Freeroll) ---
 	KeyPanelActions = { EBFKeyAction::Forward, EBFKeyAction::Backward, EBFKeyAction::SteerLeft, EBFKeyAction::SteerRight,
 		EBFKeyAction::Jump, EBFKeyAction::Boost, EBFKeyAction::Drift, EBFKeyAction::FreeRollLeft, EBFKeyAction::FreeRollRight,
@@ -286,7 +303,7 @@ void UBFMenuWidget::BuildTree()
 		const int32 Format = F;
 		MakeButton(LobbyPanel, FString::Printf(TEXT("Format %dv%d"), Format, Format), [this, Format](){ if (auto* PC = PCOf(this)) PC->RequestSetFormat(Format); }, 200.f);
 	}
-	MakeButton(LobbyPanel, TEXT("Auto: Standard"), [this](){ CycleCarModel(); }, 340.f, &CarLabelLobby);
+	MakeButton(LobbyPanel, TEXT("Garage: Standard"), [this](){ ShowGarage(1); }, 340.f, &CarLabelLobby);
 	LeaveButton = MakeButton(LobbyPanel, TEXT("Verlassen"), [this](){ if (auto* PC = PCOf(this)) PC->LeaveToMenu(); });
 
 	// --- Pause ---
@@ -331,6 +348,14 @@ void UBFMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 }
 
+void UBFMenuWidget::NativeDestruct()
+{
+	CloseGaragePreview();
+	if (IsValid(GaragePreviewActor)) GaragePreviewActor->Destroy();
+	GaragePreviewActor = nullptr;
+	Super::NativeDestruct();
+}
+
 // Belegungsaufnahme im Menue/Pausenmenue: nur waehrend CapturingKeyIndex >= 0.
 // Rueckfallebene fuer fehlenden Widget-Fokus bzw. Achsen: ABFPlayerController::Tick.
 bool UBFMenuWidget::HandleCapturedKey(const FKey& Pressed)
@@ -372,6 +397,12 @@ FReply UBFMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEve
 	{
 		HandleCapturedKey(InKeyEvent.GetKey());
 		return FReply::Handled();
+	}
+	if (GaragePanel && GaragePanel->IsVisible())
+	{
+		const FKey Key = InKeyEvent.GetKey();
+		if (Key == EKeys::Left) { RotateGaragePreview(-30.f); return FReply::Handled(); }
+		if (Key == EKeys::Right) { RotateGaragePreview(30.f); return FReply::Handled(); }
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
@@ -506,20 +537,42 @@ UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, T
 
 void UBFMenuWidget::RefreshCarLabels()
 {
-	const FText Label = FText::FromString(FString::Printf(TEXT("Auto: %s"), *BFCarModelTitle(G_BFSettings.CarModel)));
+	const FText Label = FText::FromString(FString::Printf(TEXT("Garage: %s"), *BFCarModelTitle(G_BFSettings.CarModel)));
 	if (CarLabelMain) CarLabelMain->SetText(Label);
 	if (CarLabelLobby) CarLabelLobby->SetText(Label);
 }
 
-void UBFMenuWidget::CycleCarModel()
+void UBFMenuWidget::RefreshGarageLabels()
 {
-	G_BFSettings.CarModel = (BFClampCarModel(G_BFSettings.CarModel) + 1) % BFCarModelCount;
+	if (GarageNameLabel)
+	{
+		const int32 Index = BFClampCarModel(G_BFSettings.CarModel);
+		GarageNameLabel->SetText(FText::FromString(FString::Printf(TEXT("%s  (%d/%d)"), *BFCarModelTitle(Index), Index + 1, BFCarModelCount)));
+	}
+}
+
+void UBFMenuWidget::CycleGarageModel(int32 Delta)
+{
+	// Issue #4: Auswahl in der Garage, Vorschau und Labels sofort mitziehen.
+	G_BFSettings.CarModel = ((BFClampCarModel(G_BFSettings.CarModel) + Delta) % BFCarModelCount + BFCarModelCount) % BFCarModelCount;
 	G_BFSettings.Save();
 	RefreshCarLabels();
+	RefreshGarageLabels();
+	if (GaragePreviewActor) GaragePreviewActor->SetPreviewModel(G_BFSettings.CarModel);
 	if (auto* PC = PCOf(this))
 	{
 		if (PC->GetNetMode() == NM_Client) PC->Server_SetCarModel(G_BFSettings.CarModel);
 	}
+}
+
+void UBFMenuWidget::RotateGaragePreview(float DeltaDeg)
+{
+	if (GaragePreviewActor) GaragePreviewActor->RotateBy(DeltaDeg);
+}
+
+void UBFMenuWidget::CloseGaragePreview()
+{
+	if (IsValid(GaragePreviewActor)) GaragePreviewActor->SetPreviewActive(false);
 }
 
 void UBFMenuWidget::RefreshDevModeLabel()
@@ -657,7 +710,9 @@ void UBFMenuWidget::SetOnlyVisible(UWidget* Visible)
 {
 	// Panelwechsel beendet eine laufende Belegungsaufnahme.
 	if (Visible != KeysPanel && Visible != PadKeysPanel) CancelKeyCapture();
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
+	// Issue #4: Vorschau nur waehrend die Garage sichtbar ist rendern.
+	if (Visible != GaragePanel) CloseGaragePreview();
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, GaragePanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(W == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	for (int32 i = 0; i < PanelBoxes.Num() && i < PanelBackdrops.Num(); ++i)
 		if (PanelBackdrops[i]) PanelBackdrops[i]->SetVisibility(PanelBoxes[i] == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -706,6 +761,36 @@ void UBFMenuWidget::ShowKeyPanel(bool bGamepad, int32 ReturnTarget)
 	SetOnlyVisible(bGamepad ? PadKeysPanel : KeysPanel);
 	SetStatus(TEXT(""));
 }
+void UBFMenuWidget::ShowGarage(int32 ReturnTarget)
+{
+	// Issue #4: eigene Garage-Seite mit grosser 3D-Vorschau des gewaehlten Autos.
+	GarageReturnTarget = ReturnTarget;
+	if (GetWorld() && !IsValid(GaragePreviewActor))
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GaragePreviewActor = GetWorld()->SpawnActor<ABFGaragePreview>(ABFGaragePreview::StaticClass(),
+			FVector(0.f, 0.f, -30000.f), FRotator::ZeroRotator, Params);
+	}
+	if (IsValid(GaragePreviewActor))
+	{
+		GaragePreviewActor->SetPreviewModel(G_BFSettings.CarModel);
+		GaragePreviewActor->SetPreviewActive(true);
+		if (GaragePreviewImage)
+		{
+			if (UTextureRenderTarget2D* RT = GaragePreviewActor->GetRenderTarget())
+			{
+				FSlateBrush Brush;
+				Brush.SetResourceObject(RT);
+				Brush.ImageSize = FVector2D(520.f, 325.f);
+				Brush.DrawAs = ESlateBrushDrawType::Image;
+				GaragePreviewImage->SetBrush(Brush);
+			}
+		}
+	}
+	RefreshGarageLabels();
+	SetOnlyVisible(GaragePanel);
+}
 void UBFMenuWidget::ShowLobby() { SetOnlyVisible(LobbyPanel); RefreshLobby(); }
 void UBFMenuWidget::ShowPause(bool bShow)
 {
@@ -729,7 +814,8 @@ void UBFMenuWidget::ShowResults(bool bShow)
 void UBFMenuWidget::HideAll()
 {
 	CancelKeyCapture();
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
+	CloseGaragePreview();
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, GaragePanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(ESlateVisibility::Collapsed);
 	for (UBorder* Frame : PanelBackdrops)
 		if (Frame) Frame->SetVisibility(ESlateVisibility::Collapsed);

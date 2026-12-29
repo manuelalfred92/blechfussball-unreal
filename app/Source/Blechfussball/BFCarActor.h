@@ -96,6 +96,8 @@ public:
 	void ApplyVisualChildOffsets(bool bNewPivot);
 	// Issue #3: Namensschild-Groesse aus G_BFSettings.NameTagScale anwenden.
 	void ApplyNameTagStyle();
+	// Issue #4 Garage: Sichtmodell wechseln (auch Standard 0 nach Katalogauto).
+	void SetPreviewModel(int32 Model);
 	// Standalone/Listen-Host: Anzeige zwischen den letzten zwei Sim-Schritten.
 	void ApplyRenderAlpha(float Alpha);
 	void SetTeamVisual(int32 InTeam);

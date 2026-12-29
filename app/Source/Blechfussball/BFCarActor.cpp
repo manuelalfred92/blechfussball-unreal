@@ -554,6 +554,17 @@ void ABFCarActor::OnRep_CarModel()
 	ApplyCarModel();
 }
 
+void ABFCarActor::SetPreviewModel(int32 Model)
+{
+	// Issue #4 Garage: wechselt das Sichtmodell ohne Physik/Netz (nur Anzeige).
+	// Namensschild und Debug-Anzeigen gehoeren nicht in die Vorschau.
+	if (NameTag) { NameTag->SetText(FText::GetEmpty()); NameTag->SetVisibility(false); }
+	if (DebugBackendText) DebugBackendText->SetVisibility(false);
+	if (FlameMesh) FlameMesh->SetVisibility(false);
+	CarModel = BFClampCarModel(Model);
+	ApplyCarModel();
+}
+
 void ABFCarActor::ApplyCarModel()
 {
 	// Vor BeginPlay ist nichts zu tun: BeginPlay ruft am Ende selbst auf.
@@ -561,6 +572,24 @@ void ABFCarActor::ApplyCarModel()
 	const FBFCarModel* Model = BFGetCarModel(CarModel);
 	if (!Model)
 	{
+		// Issue #4 Garage: nach einem Katalogauto wieder das Standard-Auto
+		// zeigen (ProceduralMesh war ausgeblendet, Katalogteile an).
+		if (bUsesPackModel)
+		{
+			bUsesPackModel = false;
+			if (PackBody) PackBody->SetVisibility(false);
+			for (UStaticMeshComponent* W : PackWheels) if (W) W->SetVisibility(false);
+			for (UProceduralMeshComponent* P : {CarBodyMesh, WheelFL, WheelFR, WheelRL, WheelRR})
+				if (P) P->SetVisibility(true, true); // inkl. Naben
+			const bool bNewPivot = GetBFCarPivot() != 0;
+			if (NameTag) NameTag->SetRelativeLocation(VisualChildLocal(FVector(0.f, 0.f, CarVisualRoofZ() + 8.f), bNewPivot));
+			if (FlameMesh)
+			{
+				const float SX = BFConfig::BFCarVisualScaleXRuntime();
+				const float SZ = BFConfig::BFCarVisualScaleZRuntime();
+				FlameMesh->SetRelativeLocation(VisualChildLocal(FVector(-102.f * SX, 0.f, -12.f * SZ - BFConfig::BFCarVisualCenterZRuntime()), bNewPivot));
+			}
+		}
 		return; // Standard-Auto bleibt wie in BeginPlay aufgebaut.
 	}
 	const TCHAR* TeamName = Team == 0 ? TEXT("blue") : TEXT("orange");

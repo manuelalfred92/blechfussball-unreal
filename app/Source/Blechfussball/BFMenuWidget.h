@@ -22,7 +22,7 @@ public:
 	UFUNCTION() void HandleClick() { if (Callback) Callback(); }
 };
 
-class UButton; class UTextBlock; class UEditableTextBox; class USlider; class UVerticalBox; class UWidget; class UCanvasPanel; class UPanelWidget; class UBorder;
+class UButton; class UTextBlock; class UEditableTextBox; class USlider; class UVerticalBox; class UWidget; class UCanvasPanel; class UPanelWidget; class UBorder; class UImage; class ABFGaragePreview;
 
 UCLASS()
 class BLECHFUSSBALL_API UBFMenuWidget : public UUserWidget
@@ -30,6 +30,7 @@ class BLECHFUSSBALL_API UBFMenuWidget : public UUserWidget
 	GENERATED_BODY()
 public:
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	// Mausbelegung (Issue #1): Maustasten waehrend der Aufnahme abfangen, bevor
@@ -45,6 +46,8 @@ public:
 	// bFromPause: "Speichern und zurueck" fuehrt in die Pause (sonst Hauptmenue).
 	void ShowSettings(bool bFromPause = false);
 	void ShowCameraSettings(); // Einstellungen -> Kamera
+	// Issue #4: Garage-Seite mit 3D-Vorschau; ReturnTarget 0 = Hauptmenue, 1 = Lobby.
+	void ShowGarage(int32 ReturnTarget);
 	// Belegung Tastatur (bGamepad=false) oder Controller (bGamepad=true);
 	// ReturnTarget: 0 = Einstellungen, 1 = Pause, 2 = Steuerung.
 	void ShowKeyPanel(bool bGamepad, int32 ReturnTarget);
@@ -72,6 +75,10 @@ public:
 	UPROPERTY() UVerticalBox* ControlsPanel = nullptr;
 	UPROPERTY() UVerticalBox* SettingsPanel = nullptr;
 	UPROPERTY() UVerticalBox* CameraPanel = nullptr;
+	UPROPERTY() UVerticalBox* GaragePanel = nullptr;
+	UPROPERTY() UImage* GaragePreviewImage = nullptr;
+	UPROPERTY() UTextBlock* GarageNameLabel = nullptr;
+	UPROPERTY() ABFGaragePreview* GaragePreviewActor = nullptr;
 	UPROPERTY() UVerticalBox* KeysPanel = nullptr;
 	UPROPERTY() UVerticalBox* PadKeysPanel = nullptr;
 	UPROPERTY() UVerticalBox* ControlsKeyBox = nullptr;
@@ -154,7 +161,11 @@ private:
 	void RefreshNightLabels();
 	void RefreshDemolitionLabels();
 	void RefreshCarLabels();
-	void CycleCarModel();
+	void RefreshGarageLabels();
+	void CycleGarageModel(int32 Delta);
+	void RotateGaragePreview(float DeltaDeg);
+	void CloseGaragePreview();
+	int32 GarageReturnTarget = 0; // 0 = Hauptmenue, 1 = Lobby
 	void RefreshKeyLabels();
 	void RefreshControlsList();
 	void BeginKeyCapture(bool bGamepad, int32 ActionIndex);
