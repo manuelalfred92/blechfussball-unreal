@@ -1,6 +1,6 @@
 # G5 – HUD-/Menü-Art (29.12.2026)
 
-Status: umgesetzt; **Sichtabnahme Nutzer offen**. FX: nicht umgesetzt (laut `GRAFIK.md` nur auf Nutzerwunsch) – damit keine zusätzlichen FX-Kosten.
+Status: **abgenommen** (Nutzer 29.12.2026: "G5 passt erstmal, abgenommen"). FX: nicht umgesetzt (laut `GRAFIK.md` nur auf Nutzerwunsch) – damit keine zusätzlichen FX-Kosten.
 
 ## Umfang
 - Reine Optik; keine Änderungen an Spiel-, Physik-, Netz- oder Einstellungslogik, keine neuen Assets.
@@ -20,6 +20,5 @@ Status: umgesetzt; **Sichtabnahme Nutzer offen**. FX: nicht umgesetzt (laut `GRA
 - Build Succeeded.
 
 ## Offen
-- Sichtabnahme durch den Nutzer (Menü und HUD im Spiel).
 - FX (Boost-Flamme, Überschall-Spur, Toreffekt, Wandstaub) optional – nur auf Nutzerwunsch.
 - G1/G3-Sichtabnahme weiterhin offen; Edit-Boxen/Slider noch im Standard-Look.
