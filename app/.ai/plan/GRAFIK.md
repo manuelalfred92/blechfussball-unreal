@@ -32,7 +32,7 @@ Regeln und Status: `../PLAN.md`.
 | G3 | umgesetzt 28.12.2026 (Sichtabnahme Nutzer offen; Beleg `../grafik/G3_gate.md`) | Stadionmöbel: Tribüne, Flutlicht (`gen_stadium.py`), Tornetz (`gen_goal_net.py`); Deko ohne Gameplay-Kollision | Bild vorher/nachher; nettest + physiktest PASS |
 | G4 | fertig 28.12.2026 (in PLAN.md als G2 geführt; Nutzerabnahme 28.12.2026 „passt, weiter“) | Beleuchtung/Atmosphäre/Post: Flutlichter, HDRI oder Verlaufshimmel, Nebel, Tonemapping, feste Belichtung; Befund G0: gelbe Engine-Warnung „Multiple directional lights are competing…“ oben links beseitigen | Ball + Teamfarben aus jeder Kamerapose sichtbar; FPS |
 | G5 | fertig 29.12.2026 (HUD-/Menü-Art; Nutzerabnahme "passt erstmal"; Beleg `../grafik/G5_gate.md`) | HUD-/Menü-Art; FX (Boost-Flamme, Überschall-Spur, Toreffekt, Wandstaub) optional, nur auf Nutzerwunsch | UI lesbar; FX-Kosten dokumentiert: keine FX umgesetzt (nur auf Nutzerwunsch), daher keine Mehrkosten |
-| G6 | Werkzeug fertig 29.12.2026, Baseline offen (wartet auf Sichtabnahme G1/G3/G4) | Visuelle Regression: gegen die abgenommene G1–G4-Baseline höchstens 1 % der Pixel mit Kanaldifferenz >8/255 | `tools\visregtest.ps1` PASS; physiktest 57/57; Protokoll unverändert |
+| G6 | Erledigt 29.12.2026 (Baseline Commit 02d20ed, Vergleich PASS) | Visuelle Regression: gegen die abgenommene G1–G4-Baseline höchstens 1 % der Pixel mit Kanaldifferenz >8/255 | `tools\visregtest.ps1` PASS; physiktest 57/57; Protokoll unverändert |
 
 Mapping zur älteren Tabelle: altes G2 (Beleuchtung) -> neues G4; altes G3 (Arena-Optik) -> neues G3; altes G4 (Auto-/Ballmodell) -> neues G2; altes G5 (FX) Teil des neuen G5; altes G6 (Stadion/Qualitätsstufen) -> neues G3/G5 plus die G6-Abnahmekriterien.
 

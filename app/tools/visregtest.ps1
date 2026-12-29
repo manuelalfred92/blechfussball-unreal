@@ -10,7 +10,7 @@
 param(
     [switch]$UpdateBaseline,
     [switch]$SkipBuild,
-    [string[]]$Scenes = @("day", "night", "wall", "corner", "garage"),
+    [string[]]$Scenes = @("day", "night", "wall", "corner", "post", "garage"),
     [string]$BaselineDir = "",
     [string]$CandidateDir = "",
     [string]$OutDir = "",
@@ -38,6 +38,7 @@ $SceneArgs = @{
     night  = "-bf.Night=1"
     wall   = "-bf.Night=0 -bf.ShotWall=2"
     corner = "-bf.Night=0 -bf.ShotWall=3"
+    post   = "-bf.Night=0 -bf.ShotWall=7 -bf.ShotCarCam"
     garage = "-bf.ShotGarage"
 }
 # powershell -File uebergibt "a,b" als eine Zeichenkette.
