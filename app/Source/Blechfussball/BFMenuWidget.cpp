@@ -24,6 +24,7 @@
 #include "BFSettings.h"
 #include "BFProfile.h"
 #include "BFCarCatalog.h"
+#include "BFUiStyle.h"
 
 static ABFPlayerController* PCOf(UBFMenuWidget* W)
 {
@@ -50,8 +51,9 @@ void UBFMenuWidget::BuildTree()
 		// Dunkelblaues Panel (UBorder) mit Cyan-/Gold-Akzenten; die eigentlichen
 		// Inhalte liegen in einer inneren VerticalBox (Border fasst nur ein Kind).
 		UBorder* Frame = NewObject<UBorder>(this);
-		Frame->SetBrushColor(FLinearColor(0.02f, 0.05f, 0.12f, 0.93f));
-		Frame->SetPadding(FMargin(26.f, 22.f, 26.f, 22.f));
+		// G5: abgerundete dunkle Platte mit feiner Cyan-Kante (BFUiStyle.h).
+		Frame->SetBrush(BFUi::PanelBrush(14.f, 0.93f));
+		Frame->SetPadding(FMargin(28.f, 24.f, 28.f, 24.f));
 		RootCanvas->AddChild(Frame);
 		if (auto* CSlot = Cast<UCanvasPanelSlot>(Frame->Slot))
 		{
@@ -513,6 +515,8 @@ UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, T
 {
 	(void)Width;
 	UButton* Btn = NewObject<UButton>(this);
+	// G5: einheitliche dunkelblaue Schaltflaeche (Hover heller, Druck bernstein).
+	Btn->SetStyle(BFUi::ButtonStyle());
 	if (auto* Box = Cast<UVerticalBox>(Parent))
 	{
 		if (auto* VSlot = Cast<UVerticalBoxSlot>(Box->AddChild(Btn)))
@@ -526,7 +530,8 @@ UButton* UBFMenuWidget::MakeButton(UPanelWidget* Parent, const FString& Label, T
 	if (OutLabel) *OutLabel = T;
 	T->SetText(FText::FromString(Label));
 	T->SetFontSize(18);
-	T->SetColorAndOpacity(FLinearColor(0.85f, 0.97f, 1.0f));
+	T->SetColorAndOpacity(BFUi::TextLight());
+	BFUi::Shadow(T, 0.45f, 1.f);
 	Btn->AddChild(T);
 	UBFButtonHandler* HandlerObj = NewObject<UBFButtonHandler>(this);
 	HandlerObj->Callback = Handler;
@@ -684,6 +689,8 @@ UTextBlock* UBFMenuWidget::MakeText(UPanelWidget* Parent, const FString& Label, 
 	T->SetText(FText::FromString(Label));
 	T->SetColorAndOpacity(Col);
 	T->SetFontSize(static_cast<int32>(Size));
+	// G5: dunkler Schatten, damit helle Schrift auch ueber hellem Stadion liest.
+	BFUi::Shadow(T, 0.70f);
 	if (auto* Box = Cast<UVerticalBox>(Parent))
 	{
 		if (auto* VSlot = Cast<UVerticalBoxSlot>(Box->AddChild(T))) VSlot->SetHorizontalAlignment(HAlign_Center);

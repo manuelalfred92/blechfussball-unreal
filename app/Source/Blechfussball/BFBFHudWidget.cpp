@@ -11,6 +11,7 @@
 #include "Components/Border.h"
 #include "Components/VerticalBox.h"
 #include "Blueprint/WidgetTree.h"
+#include "BFUiStyle.h"
 
 static void SetT(UTextBlock* T, const FString& S) { if (T) T->SetText(FText::FromString(S)); }
 static ABFPlayerController* OwningPC(const UUserWidget* W)
@@ -46,9 +47,10 @@ void UBFBFHudWidget::BuildTree()
 		T->SetFontSize(static_cast<int32>(Size));
 	};
 	// Dunkelblaue Panels (UBorder) hinter Score/Zeit, Boost und Speed/Info.
+	// G5: abgerundete dunkle Platten mit feiner Cyan-Kante (BFUiStyle.h).
 	auto PanelRect = [&](float AX, float AY, float X, float Y, float SX, float SY) {
 		UBorder* P = NewObject<UBorder>(this);
-		P->SetBrushColor(FLinearColor(0.02f, 0.05f, 0.12f, 0.78f));
+		P->SetBrush(BFUi::PanelBrush(10.f, 0.80f));
 		RootCanvas->AddChild(P);
 		Place(P, AX, AY, X, Y, SX, SY);
 	};
@@ -56,17 +58,21 @@ void UBFBFHudWidget::BuildTree()
 	TitleText = NewObject<UTextBlock>(this);
 	SetT(TitleText, TEXT("BLECHFUSSBALL"));
 	TitleText->SetColorAndOpacity(FLinearColor(0.35f, 0.9f, 1.0f));
+	BFUi::Shadow(TitleText, 0.75f);
 	TopCenter(TitleText, 12.f, 22.f, 14.f);
 	ScoreText = NewObject<UTextBlock>(this);
 	SetT(ScoreText, TEXT("Blau 0 : 0 Orange"));
 	ScoreText->SetColorAndOpacity(FLinearColor(1, 0.9, 0.3));
+	BFUi::Shadow(ScoreText, 0.80f, 2.5f);
 	TopCenter(ScoreText, 38.f, 40.f, 30.f);
 	TimeText = NewObject<UTextBlock>(this);
 	SetT(TimeText, TEXT("05:00"));
+	BFUi::Shadow(TimeText, 0.75f);
 	TopCenter(TimeText, 82.f, 32.f, 24.f);
 	BannerText = NewObject<UTextBlock>(this);
 	SetT(BannerText, TEXT(""));
 	BannerText->SetColorAndOpacity(FLinearColor(1, 1, 1));
+	BFUi::Shadow(BannerText, 0.85f, 3.f);
 	RootCanvas->AddChild(BannerText);
 	Place(BannerText, 0.5f, 0.35f, -600.f, -60.f, 1200.f, 120.f);
 	BannerText->SetJustification(ETextJustify::Center);
@@ -77,12 +83,14 @@ void UBFBFHudWidget::BuildTree()
 	SetT(InfoText, TEXT(""));
 	InfoText->SetFontSize(16);
 	InfoText->SetColorAndOpacity(FLinearColor(0.8f, 0.9f, 1.0f));
+	BFUi::Shadow(InfoText, 0.70f);
 	RootCanvas->AddChild(InfoText);
 	Place(InfoText, 0.0f, 1.0f, 30.f, -112.f, 288.f, 20.f);
 	SpeedText = NewObject<UTextBlock>(this);
 	SetT(SpeedText, TEXT("0 km/h"));
 	SpeedText->SetFontSize(20);
 	SpeedText->SetColorAndOpacity(FLinearColor(1.0f, 0.9f, 0.4f));
+	BFUi::Shadow(SpeedText, 0.70f);
 	RootCanvas->AddChild(SpeedText);
 	Place(SpeedText, 0.0f, 1.0f, 30.f, -80.f, 288.f, 32.f);
 	// Boost gross rechts unten
@@ -90,6 +98,7 @@ void UBFBFHudWidget::BuildTree()
 	SetT(BoostText, TEXT("Boost 33"));
 	BoostText->SetFontSize(28);
 	BoostText->SetColorAndOpacity(FLinearColor(0.35f, 0.95f, 1.0f));
+	BFUi::Shadow(BoostText, 0.75f);
 	BoostText->SetJustification(ETextJustify::Right);
 	RootCanvas->AddChild(BoostText);
 	Place(BoostText, 1.0f, 1.0f, -318.f, -112.f, 288.f, 32.f);
@@ -107,6 +116,7 @@ void UBFBFHudWidget::BuildTree()
 	}
 	PlayerListText = NewObject<UTextBlock>(this);
 	SetT(PlayerListText, TEXT(""));
+	BFUi::Shadow(PlayerListText, 0.75f);
 	PlayerListWidget->AddChild(PlayerListText);
 	PlayerListWidget->SetVisibility(ESlateVisibility::Collapsed);
 	SetVisible(false);
