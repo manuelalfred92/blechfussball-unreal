@@ -209,6 +209,6 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - Rasen vom Nutzer abgenommen (29.12.2026).
 - Banden/Rundungen: Sichtbeton `M_BFWall` (`tools/ue/import_wall.py`), aus der Weltposition projiziert (vorher auf der Rundung verzogen), berechnete Fugen, Ankerloecher, Schmutz am Fuss. Rundung jetzt grau wie die Bande (Nutzerwahl). Nur Optik.
 - Als Naechstes moeglich: Tribuenen/Dach (Beton in die Laenge gezogen), Autos.
-- Offen: G6-Baseline neu aufnehmen (beim Commit); Leistung mit berechneten Linien und Sichtbeton noch nicht gemessen (mit Halmen, davor: Editor 1440p 132, 4K 75, 4K TSR67 112 FPS).
+- G6-Baseline neu aufgenommen (Commit be2617c), zweiter Lauf PASS. Offen: Leistung mit berechneten Linien und Sichtbeton noch nicht gemessen (mit Halmen, davor: Editor 1440p 132, 4K 75, 4K TSR67 112 FPS).
 - Aussenlinien (Nutzerhinweis 29.12.2026): die Bodenlinien bei y=3936 lagen unter der Bodenrundung (ab 3840). Jetzt leuchtet die Linie am Fuss der Rundung (`M_BFWall`, Lage wie das Torrahmenband, links blau, rechts orange, nachts heller); Halme enden davor. `physiktest.ps1` 90/90, `nettest.ps1` PASS; Sichtabnahme offen.
 - Aussenlinie auf Nutzerwunsch breiter (60 uu) und heller; Torrahmenband endet jetzt nach dem Pfostenbogen und ist gleich hell. `physiktest.ps1` 90/90, `nettest.ps1` PASS.
