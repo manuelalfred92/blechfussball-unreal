@@ -191,3 +191,8 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - Kollision angeglichen (Nutzerentscheidung): `GoalRampTaper` 384 -> `GoalFrameBand` 90; Toroeffnung unveraendert.
 - Build Succeeded, `physiktest.ps1` 89/89 (31 Messwerte unveraendert), `nettest.ps1` PASS. Bilder `.ai\grafik\G4_pfosten_{vorher,nachher}.png` (Testpose `-bf.ShotWall=7 -bf.ShotCarCam`).
 - Korrektur nach zwei Fahrtests (29.12.2026): Kein seitliches Auslaufen mehr (`GoalRampTaper` entfaellt). Die Boden-Wand-Rundung laeuft in voller Groesse um die Pfostenkante in die Tunnelrundung (Radius 256 -> 130, `GoalCornerRadius`), Kollision und Optik auf derselben Flaeche. Loecher in den oberen Torecken (runder Tunnel/eckige Oeffnung) geschlossen. Neue Pruefungen: Strahlen-Dichtheit in `Arena.VisualRampClearance`, 5 Ball- und 4 Autofaelle am Pfostenfuss in `RocketSim.ArenaContacts`; Export 6728 Dreiecke/3602 Punkte. `physiktest.ps1` 89/89, `nettest.ps1` PASS. Testpose `-bf.ShotWall=8` (9/10 = Seitenwand, Ball in der Feldmitte). Nutzerabnahme 29.12.2026; Wandkamera auf Nutzerwunsch unveraendert.
+
+## Release v0.1.6-alpha (29.12.2026)
+- Shipping Win64/Linux aus Commit a6fc858 neu gebaut; Pfostenrundung per `-autoshot -bf.ShotWall=7` im Windows-Shipping geprueft. `physiktest.ps1` 89/89, `nettest.ps1` PASS; WSL-Startproben (tar.gz, .deb, AppImage) Exit 124 ohne Absturzmeldung; kein Lauf auf echtem Linux-Desktop.
+- `NOTICES.txt` in den Paketen enthaelt jetzt `CREDITS.md` (CC-BY-4.0-Namensnennung; beim Paketieren angehaengt, `package.ps1` macht das noch nicht selbst). `package_linux_packages.sh`: Dateien nicht mehr fuer alle beschreibbar.
+- Pre-Release auf privatem Repository. Vor oeffentlicher Weitergabe offen: Lizenz des Ball-Sichtmodells (siehe `CREDITS.md`).

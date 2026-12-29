@@ -20,6 +20,8 @@ copy_payload() {
   mkdir -p "$dest/usr/lib/blechfussball"
   cp -a "$SRC/Blechfussball.sh" "$SRC/Blechfussball" "$SRC/Engine" "$SRC/NOTICES.txt" "$dest/usr/lib/blechfussball/"
   rm -f "$dest/usr/lib/blechfussball/Blechfussball/Binaries/Linux/"*.debug "$dest/usr/lib/blechfussball/Blechfussball/Binaries/Linux/"*.sym
+  # Aus /mnt/c kommt alles als 777 an: im Paket nicht fuer alle beschreibbar.
+  chmod -R u+rwX,go+rX,go-w "$dest/usr"
 }
 
 write_desktop() {
