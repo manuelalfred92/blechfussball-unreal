@@ -34,7 +34,7 @@ function writePNG(path, w, h, ctype, depth, samples, channels, plte, rgb, filter
       if (filter === 0) pred = 0;
       else if (filter === 1) pred = a;
       else if (filter === 2) pred = b;
-      else if (filter === 3) pred = (a + b - c) & 255;
+      else if (filter === 3) pred = (a + b) >> 1; // Average (PNG spec)
       else { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
       row[x + 1] = (v - pred) & 255;
     }

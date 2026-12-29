@@ -26,6 +26,8 @@ function readChunks(path) {
     else if (type === 'IDAT') idat.push(data);
     else if (type === 'GAMA') gamma = data;
     pos += 12 + len;
+    // IEND ends the image; Unreal's render target export leaves extra bytes behind it.
+    if (type === 'IEND') break;
   }
   if (!ihdr) throw new Error('PNG without IHDR: ' + path);
   return { buf, ihdr, plte, gamma, idat };
@@ -74,7 +76,7 @@ function decodePNG(path) {
       if (ft === 0) out = v;
       else if (ft === 1) out = v + a;
       else if (ft === 2) out = v + b;
-      else if (ft === 3) out = v + a + b - c;
+      else if (ft === 3) out = v + ((a + b) >> 1); // Average
       else {
         const p = a + b - c;
         const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
