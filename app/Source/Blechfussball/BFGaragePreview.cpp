@@ -1,9 +1,12 @@
 #include "BFGaragePreview.h"
 #include "BFCarActor.h"
+#include "Components/PointLightComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Kismet/KismetRenderingLibrary.h"
 
 ABFGaragePreview::ABFGaragePreview()
 {
@@ -21,6 +24,21 @@ ABFGaragePreview::ABFGaragePreview()
 	Capture->bCaptureOnMovement = false;
 	Capture->bAlwaysPersistRenderingState = true;
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+	auto MakeLight = [this](const TCHAR* Name, const FVector& Pos, float Candela, const FLinearColor& Color)
+	{
+		UPointLightComponent* L = CreateDefaultSubobject<UPointLightComponent>(Name);
+		L->SetupAttachment(Root);
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetRelativeLocation(Pos);
+		L->IntensityUnits = ELightUnits::Candelas;
+		L->Intensity = Candela;
+		L->LightColor = Color.ToFColor(true);
+		L->AttenuationRadius = 1200.f; // bleibt weit unter der Arena
+		L->SourceRadius = 40.f;
+		return L;
+	};
+	KeyLight = MakeLight(TEXT("KeyLight"), FVector(230.f, -120.f, 260.f), 70.f, FLinearColor(1.f, 0.96f, 0.90f));
+	RimLight = MakeLight(TEXT("RimLight"), FVector(-60.f, -330.f, 120.f), 35.f, FLinearColor(0.80f, 0.90f, 1.f));
 }
 
 void ABFGaragePreview::BeginPlay()
@@ -39,7 +57,10 @@ void ABFGaragePreview::BeginPlay()
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	PreviewCar = GetWorld()->SpawnActor<ABFCarActor>(ABFCarActor::StaticClass(), GetActorLocation(),
 		FRotator(0.f, YawDeg, 0.f), Params);
-	if (PreviewCar) Capture->ShowOnlyActors.Add(PreviewCar);
+	if (!PreviewCar) return;
+	Capture->ShowOnlyActors.Add(PreviewCar);
+	// Die Aufnahmekamera zaehlt nicht fuers Textur-Streaming: volle Aufloesung erzwingen.
+	PreviewCar->ForEachComponent<UPrimitiveComponent>(false, [](UPrimitiveComponent* C) { C->bForceMipStreaming = true; });
 }
 
 void ABFGaragePreview::SetPreviewModel(int32 Model)
@@ -59,6 +80,22 @@ void ABFGaragePreview::RotateBy(float DeltaDeg)
 	YawDeg = FMath::Fmod(YawDeg + DeltaDeg, 360.f);
 	if (PreviewCar) PreviewCar->SetActorRotation(FRotator(0.f, YawDeg, 0.f));
 	if (bActive) Capture->CaptureScene();
+}
+
+void ABFGaragePreview::SetPreviewPose(int32 Model, int32 InTeam, float InYawDeg)
+{
+	bActive = false; // keine Eigendrehung
+	Capture->bCaptureEveryFrame = true;
+	YawDeg = InYawDeg;
+	if (!PreviewCar) return;
+	PreviewCar->SetPreviewModel(Model);
+	PreviewCar->SetTeamVisual(InTeam);
+	PreviewCar->SetActorRotation(FRotator(0.f, YawDeg, 0.f));
+}
+
+void ABFGaragePreview::ExportPreview(const FString& Dir, const FString& FileName)
+{
+	UKismetRenderingLibrary::ExportRenderTarget(this, RenderTarget, Dir, FileName);
 }
 
 void ABFGaragePreview::Tick(float DeltaSeconds)

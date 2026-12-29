@@ -1,7 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 
-class ABFPlayerController;
+class ABFPlayerController; class ABFGaragePreview;
 
 // G0-Grafik-Ausgangsmessung: -autoshot-Sonde.
 // Nur aktiv mit dem Kommandozeilen-Flag -autoshot; ohne das Flag wird sie
@@ -61,4 +61,9 @@ private:
 	FString KickoffPath;
 	FString DrivePath;
 	FString PendingPath;
+	// -bf.ShotGarage: Sichtpruefung aller Katalogautos ueber die Garage-Vorschau.
+	bool TickGarage(ABFPlayerController* PC, float DeltaSeconds);
+	TWeakObjectPtr<ABFGaragePreview> GarageActor;
+	int32 GarageStep = -1;
+	float GarageTime = 0.f;
 };

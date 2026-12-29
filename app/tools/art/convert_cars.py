@@ -5,7 +5,9 @@ Aufruf (Blender 5.x):
 
 Eingabe:  tools/art/cars_src/<id>.glb   (Lizenzen: CREDITS.md)
 Ausgabe:  tools/art/out/cars/<id>/SM_<id>_{body,wheel_FL,...}.glb
-          tools/art/out/cars/<id>/T_<id>_{blue,orange}.png
+          tools/art/out/cars/<id>/T_<id>_{blue,orange}.png  Grundfarbe ohne Licht (sRGB)
+          tools/art/out/cars/<id>/T_<id>_orm.png  R=AO G=Rauheit B=Metall A=Leuchten (linear)
+          tools/art/out/cars/<id>/T_<id>_n.png    Normalmap, runde Kanten (OpenGL, +Y)
           Source/Blechfussball/BFCarCatalog.h
 
 Masse in uu: Karosserie mit X vorn, Ursprung Fahrzeugmitte auf Bodenhoehe;
@@ -15,30 +17,35 @@ Raeder um ihr Achsenmittel zentriert. Laenge 130, Karosserie bis 20 % breiter
 import json
 import math
 import os
+import sys
 
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "cars_src")
 OUT = os.path.join(HERE, "out", "cars")
 HEADER = os.path.join(HERE, "..", "..", "Source", "Blechfussball", "BFCarCatalog.h")
 
-TEAMS = {"blue": (0.015, 0.16, 0.80), "orange": (0.90, 0.24, 0.006)}
+SIZE = 2048
+BEVEL = 0.9  # uu, Radius der gebackenen Kantenrundung
+
+TEAMS = {"blue": (0.02, 0.24, 1.0), "orange": (1.0, 0.29, 0.008)}
 
 # id, Anzeigename, Lack-Regel: None = Hauptfarbe der Karosserietextur (und
 # Material "Paint") wird Teamfarbe; sonst je Material (Farbton, Toleranz,
-# Mindestsaettigung) im HSV der Textur.
+# Mindestsaettigung, Helligkeitsfaktor) im HSV der Textur.
 CARS = [
     ("turquesa", "Turquesa", None),
     ("pudim", "Pudim", None),
-    ("hatchback", "Hatchback", {"citybits_texture": (0.0, 0.05, 0.55)}),
+    ("hatchback", "Hatchback", {"citybits_texture": (0.0, 0.05, 0.55, 1.6)}),
     ("faisca", "Faisca", None),
-    ("itatiaia", "Itatiaia", {"Body": (0.135, 0.05, 0.5)}),
+    ("itatiaia", "Itatiaia", {"Body": (0.135, 0.05, 0.5, 1.6)}),
     ("vibora", "Vibora", None),
-    ("kompakt", "Kompakt GT", {"body": (0.105, 0.06, 0.45), "windows": (0.11, 0.07, 0.07)}),
-    ("transporter", "Transporter", {"zuk": (0.56, 0.11, 0.18)}),
+    ("kompakt", "Kompakt GT", {"body": (0.105, 0.06, 0.45, 2.6), "windows": (0.11, 0.05, 0.45, 2.6)}),
+    ("transporter", "Transporter", {"zuk": (0.55, 0.14, 0.12, 4.5)}),
 ]
 
 
@@ -141,6 +148,85 @@ def decimate(objs, budget=9000):
         bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
+def cull_hidden(body, rays=160):
+    """Von aussen nie sichtbare Flaechen (Innenraum, Blech-Innenseiten) entfernen.
+
+    Scheiben sind undurchsichtig; so gehoert die Atlasflaeche der Aussenhaut.
+    Raeder zaehlen nicht als Verdeckung, damit die Radkaesten erhalten bleiben.
+    """
+    me = body.data
+    tree = BVHTree.FromPolygons([v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    dirs = []
+    for i in range(rays):
+        z = 1.0 - 2.0 * (i + 0.5) / rays
+        r = math.sqrt(1.0 - z * z)
+        dirs.append(Vector((r * math.cos(golden * i), r * math.sin(golden * i), z)))
+    hidden = []
+    for p in me.polygons:
+        c = p.center
+        samples = [c] + [c.lerp(me.vertices[v].co, 0.85) for v in p.vertices]
+        if not any(tree.ray_cast(s + d * 0.02, d)[0] is None for s in samples for d in dirs):
+            hidden.append(p.index)
+    for p in me.polygons:
+        p.select = False
+    for e in me.edges:
+        e.select = False
+    for v in me.vertices:
+        v.select = False
+    for i in hidden:
+        me.polygons[i].select = True
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.select_all(action="DESELECT")
+    body.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.mesh.delete(type="FACE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return len(hidden)
+
+
+def triangulate(objs):
+    """Vor dem Backen, damit Normalmap und Export dieselben Dreiecke nutzen."""
+    for o in objs:
+        mod = o.modifiers.new("t", "TRIANGULATE")
+        mod.keep_custom_normals = True
+        bpy.context.view_layer.objects.active = o
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+
+
+def split_wheel_materials(wheels):
+    """Eigene Materialkopien fuer Raeder: ihr AO darf die Karosserie nicht sehen (sie drehen)."""
+    copies = {}
+    for o in wheels:
+        for i, m in enumerate(o.data.materials):
+            if m.name not in copies:
+                copies[m.name] = m.copy()
+                copies[m.name].name = "wheel:" + m.name
+            o.data.materials[i] = copies[m.name]
+
+
+def atlas_overlap(objs, n=1024):
+    """Anteil der Atlas-Pixelmitten, die mehr als ein Dreieck belegt."""
+    count = np.zeros((n, n), dtype=np.int32)
+    for o in objs:
+        uv = o.data.uv_layers["atlas"].data
+        for p in o.data.polygons:
+            a, b, c = (np.array(uv[i].uv[:]) * n - 0.5 for i in p.loop_indices)
+            det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+            if abs(det) < 1e-9:
+                continue
+            lo = np.maximum(np.ceil(np.minimum(np.minimum(a, b), c)).astype(int), 0)
+            hi = np.minimum(np.floor(np.maximum(np.maximum(a, b), c)).astype(int), n - 1)
+            if (hi < lo).any():
+                continue
+            x, y = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1))
+            u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det
+            v = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det
+            count[lo[1]:hi[1] + 1, lo[0]:hi[0] + 1] += (u > 1e-6) & (v > 1e-6) & (u + v < 1 - 1e-6)
+    return float((count > 1).sum()) / max(1, int((count > 0).sum()))
+
+
 def atlas_uvs(objs):
     for o in objs:
         src = o.data.uv_layers.active
@@ -159,8 +245,14 @@ def atlas_uvs(objs):
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004)
+    # correct_aspect wuerde nicht quadratische Quelltexturen einrechnen: Inseln
+    # verschiedener Materialien ueberlappten dann im gemeinsamen Atlas.
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004, correct_aspect=False)
     bpy.ops.object.mode_set(mode="OBJECT")
+    overlap = atlas_overlap(objs)
+    print("OVERLAP %.4f" % overlap)
+    if overlap > 0.002:
+        raise RuntimeError(f"Atlas ueberlappt: {overlap:.2%}")
 
 
 def material_source(mat):
@@ -203,100 +295,196 @@ def dominant_color(objs, name, image):
     return tuple(float(x) for x in total / area)
 
 
-def build_bake_material(mat, image, color, team, rule, is_paint, target, main_color=None):
-    nt = mat.node_tree
-    nt.nodes.clear()
-    new = nt.nodes.new
+# Oberflaeche je Materialname: (Rauheit, Metall). Lack wird separat maskiert.
+PAINT_SURFACE = (0.30, 0.15)
+GLASS = (0.012, 0.022, 0.035, 1.0)
+SURFACES = [
+    (("glass", "windows"), (0.06, 0.0)),
+    (("chrome", "titanium", "rim"), (0.22, 0.9)),
+    (("light", "lamps"), (0.12, 0.0)),
+    (("tire", "headliner", "seat", "housing"), (0.85, 0.0)),
+    (("black",), (0.6, 0.0)),
+    (("plate",), (0.45, 0.0)),
+]
 
-    def math_node(op, a, b=None):
-        n = new("ShaderNodeMath")
+
+def surface(name):
+    low = name.lower()
+    for keys, value in SURFACES:
+        if any(k in low for k in keys):
+            return value
+    return None
+
+
+class Nodes:
+    """Kleine Helfer fuer die Bake-Materialien."""
+
+    def __init__(self, mat):
+        self.nt = mat.node_tree
+        self.nt.nodes.clear()
+
+    def new(self, kind):
+        return self.nt.nodes.new(kind)
+
+    def put(self, sock, v):
+        if hasattr(v, "is_output"):
+            self.nt.links.new(v, sock)
+        else:
+            sock.default_value = v
+
+    def math(self, op, a, b=0.0, c=None):
+        n = self.new("ShaderNodeMath")
         n.operation = op
-        for i, v in enumerate((a, b)):
-            if v is None:
-                continue
-            if isinstance(v, (int, float)):
-                n.inputs[i].default_value = v
-            else:
-                nt.links.new(v, n.inputs[i])
+        for i, v in enumerate((a, b, c)):
+            if v is not None:
+                self.put(n.inputs[i], v)
         return n.outputs[0]
 
-    def mix(fac, a, b):
-        n = new("ShaderNodeMix")
+    def step(self, v, lo, hi):
+        """Weiche Kante: 0 bei lo, 1 bei hi (lo > hi kehrt um)."""
+        n = self.new("ShaderNodeMapRange")
+        n.interpolation_type = "SMOOTHSTEP"
+        swap = lo > hi
+        self.put(n.inputs["Value"], v)
+        n.inputs["From Min"].default_value = min(lo, hi)
+        n.inputs["From Max"].default_value = max(lo, hi)
+        n.inputs["To Min"].default_value = 1.0 if swap else 0.0
+        n.inputs["To Max"].default_value = 0.0 if swap else 1.0
+        return n.outputs[0]
+
+    def mix(self, fac, a, b):
+        n = self.new("ShaderNodeMix")
         n.data_type = "RGBA"
-        nt.links.new(fac, n.inputs[0])
-        for sock, v in ((n.inputs[6], a), (n.inputs[7], b)):
-            if isinstance(v, tuple):
-                sock.default_value = v
-            else:
-                nt.links.new(v, sock)
+        for sock, v in ((n.inputs[0], fac), (n.inputs[6], a), (n.inputs[7], b)):
+            self.put(sock, v)
         return n.outputs[2]
 
-    if is_paint:
-        rgb = new("ShaderNodeRGB")
-        rgb.outputs[0].default_value = (*team, 1.0)
-        base = rgb.outputs[0]
-    elif image:
-        uv = new("ShaderNodeUVMap")
+    def lerp(self, fac, a, b):
+        n = self.new("ShaderNodeMix")
+        for sock, v in ((n.inputs[0], fac), (n.inputs[2], a), (n.inputs[3], b)):
+            self.put(sock, v)
+        return n.outputs[0]
+
+
+def build_bake_material(mat, image, color, team, rule, target, mode, main_color=None):
+    """mode: base | orm | glow | normal. Gemeinsame Masken fuer alle Durchgaenge."""
+    g = Nodes(mat)
+    name = mat.name.split(":")[-1]
+    is_wheel = mat.name.startswith("wheel:")
+    surf = surface(name)
+    paint = 1.0 if name.startswith("Paint") else 0.0
+    value = max(color[:3])
+    sat = 0.0
+    glass = 0.0
+    lamp = 1.0 if any(k in name.lower() for k in ("light", "lamps")) else 0.0
+    if image:
+        uv = g.new("ShaderNodeUVMap")
         uv.uv_map = "src"
-        tex = new("ShaderNodeTexImage")
+        tex = g.new("ShaderNodeTexImage")
         tex.image = image
-        nt.links.new(uv.outputs[0], tex.inputs[0])
+        tex.interpolation = "Cubic"  # kleine Quelltexturen (256 px) ohne Treppen
+        g.nt.links.new(uv.outputs[0], tex.inputs[0])
         base = tex.outputs["Color"]
+        hsv = g.new("ShaderNodeSeparateColor")
+        hsv.mode = "HSV"
+        g.nt.links.new(base, hsv.inputs[0])
+        hue, sat, value = hsv.outputs
+        shade = 1.0
         if main_color:
             # Abstand zur Hauptfarbe im sRGB-Raum.
-            gamma = new("ShaderNodeGamma")
-            nt.links.new(base, gamma.inputs["Color"])
+            gamma = g.new("ShaderNodeGamma")
+            g.put(gamma.inputs["Color"], base)
             gamma.inputs["Gamma"].default_value = 1.0 / 2.2
-            dist = new("ShaderNodeVectorMath")
+            dist = g.new("ShaderNodeVectorMath")
             dist.operation = "DISTANCE"
-            nt.links.new(gamma.outputs[0], dist.inputs[0])
+            g.put(dist.inputs[0], gamma.outputs[0])
             dist.inputs[1].default_value = main_color
-            base = mix(math_node("LESS_THAN", dist.outputs["Value"], 0.16), base, (*team, 1.0))
+            paint = g.step(dist.outputs["Value"], 0.19, 0.13)
         if rule:
-            hue, tol, min_sat = rule
-            hsv = new("ShaderNodeSeparateColor")
-            hsv.mode = "HSV"
-            nt.links.new(tex.outputs["Color"], hsv.inputs[0])
-            h, s, v = hsv.outputs
-            dist = math_node("ABSOLUTE", math_node("SUBTRACT", h, hue))
-            dist = math_node("MINIMUM", dist, math_node("SUBTRACT", 1.0, dist))
-            mask = math_node("MULTIPLY", math_node("LESS_THAN", dist, tol), math_node("GREATER_THAN", s, min_sat))
-            mask = math_node("MULTIPLY", mask, math_node("GREATER_THAN", v, 0.12))
-            shade = math_node("MINIMUM", math_node("MULTIPLY", v, 1.6), 1.0)
-            scale = new("ShaderNodeVectorMath")
-            scale.operation = "SCALE"
-            scale.inputs[0].default_value = team
-            nt.links.new(shade, scale.inputs["Scale"])
-            base = mix(mask, base, scale.outputs[0])
+            want, tol, min_sat, gain = rule
+            d = g.math("ABSOLUTE", g.math("SUBTRACT", hue, want))
+            d = g.math("MINIMUM", d, g.math("SUBTRACT", 1.0, d))
+            mask = g.math("MULTIPLY", g.step(d, tol * 1.1, tol * 0.9), g.step(sat, min_sat * 0.9, min_sat * 1.1))
+            mask = g.math("MULTIPLY", mask, g.step(value, 0.02, 0.05))
+            shade = g.math("MINIMUM", g.math("MULTIPLY", value, gain), 1.0)
+            if main_color:
+                shade = g.lerp(mask, 1.0, shade)
+            paint = g.math("MAXIMUM", paint, mask)
+        if name == "citybits_texture" and not is_wheel:
+            # Farbpalette: Scheiben = warmes Grau, Leuchten = Palettenfelder rechts bzw. Weiss.
+            warm = g.math("MULTIPLY", g.step(g.math("ABSOLUTE", g.math("SUBTRACT", hue, 0.12)), 0.07, 0.05), g.step(sat, 0.12, 0.18))
+            glass = g.math("MULTIPLY", warm, g.step(value, 0.45, 0.35))
+            axes = g.new("ShaderNodeSeparateXYZ")
+            g.put(axes.inputs[0], uv.outputs[0])
+            red = g.step(axes.outputs[0], 0.70, 0.72)
+            white = g.math("MULTIPLY", g.step(value, 0.62, 0.70), g.step(sat, 0.15, 0.08))
+            lamp = g.math("MAXIMUM", red, white)
+            paint = g.math("MULTIPLY", paint, g.math("SUBTRACT", 1.0, red))
+        if name == "zuk" and not is_wheel:
+            # Scheiben stehen nur in der Textur: fast schwarz, oberhalb der Guertellinie.
+            axes = g.new("ShaderNodeSeparateXYZ")
+            g.put(axes.inputs[0], g.new("ShaderNodeNewGeometry").outputs["Position"])
+            glass = g.math("MULTIPLY", g.step(value, 0.030, 0.018), g.step(axes.outputs[2], 31.0, 33.0))
+        scale = g.new("ShaderNodeVectorMath")
+        scale.operation = "SCALE"
+        scale.inputs[0].default_value = team
+        g.put(scale.inputs["Scale"], shade)
+        base = g.mix(paint, base, scale.outputs[0])
+        base = g.mix(glass, base, GLASS)
     else:
-        rgb = new("ShaderNodeRGB")
-        rgb.outputs[0].default_value = (color[0], color[1], color[2], 1.0)
-        base = rgb.outputs[0]
+        base = (*(team if paint else color[:3]), 1.0)
 
-    # Gebackenes Licht (Material im Spiel ist Unlit): Sonne von oben + AO.
-    geo = new("ShaderNodeNewGeometry")
-    dot = new("ShaderNodeVectorMath")
-    dot.operation = "DOT_PRODUCT"
-    nt.links.new(geo.outputs["Normal"], dot.inputs[0])
-    dot.inputs[1].default_value = (0.35, 0.25, 0.90)
-    light = math_node("ADD", 0.45, math_node("MULTIPLY", math_node("MAXIMUM", dot.outputs["Value"], 0.0), 0.55))
-    ao = new("ShaderNodeAmbientOcclusion")
-    ao.inputs["Distance"].default_value = 9.0
-    light = math_node("MULTIPLY", light, math_node("ADD", 0.35, math_node("MULTIPLY", ao.outputs["AO"], 0.65)))
-    lit = new("ShaderNodeVectorMath")
-    lit.operation = "SCALE"
-    nt.links.new(base, lit.inputs[0])
-    nt.links.new(light, lit.inputs["Scale"])
-    emit = new("ShaderNodeEmission")
-    nt.links.new(lit.outputs[0], emit.inputs["Color"])
-    out = new("ShaderNodeOutputMaterial")
-    nt.links.new(emit.outputs[0], out.inputs["Surface"])
-    t = new("ShaderNodeTexImage")
+    if mode == "base":
+        result = base
+    elif mode == "glow":
+        # Leuchten: helle oder kraeftig rote Bereiche der Lampen-Materialien.
+        glow = g.math("MULTIPLY", lamp, g.step(value, 0.18, 0.55))
+        comb = g.new("ShaderNodeCombineColor")
+        g.put(comb.inputs[0], glow)
+        result = comb.outputs[0]
+    elif mode == "orm":
+        if surf:
+            rough, metal = surf
+        elif is_wheel:
+            # Felge (hell) metallisch, Reifen (dunkel) stumpf.
+            rim = g.step(value, 0.10, 0.28)
+            rough, metal = g.lerp(rim, 0.85, 0.32), g.math("MULTIPLY", rim, 0.7)
+        else:
+            # Unlackiertes in der Karosserietextur: dunkel = Kunststoff, hell = Folie unter Klarlack.
+            rough, metal = g.lerp(g.step(value, 0.04, 0.16), 0.55, 0.36), 0.0
+        rough = g.lerp(paint, rough, PAINT_SURFACE[0])
+        metal = g.lerp(paint, metal, PAINT_SURFACE[1])
+        smooth = g.math("MAXIMUM", glass, lamp)
+        rough = g.lerp(smooth, rough, 0.06)
+        metal = g.lerp(smooth, metal, 0.0)
+        ao = g.new("ShaderNodeAmbientOcclusion")
+        ao.samples = 16
+        ao.only_local = is_wheel
+        ao.inputs["Distance"].default_value = 5.0 if is_wheel else 14.0
+        comb = g.new("ShaderNodeCombineColor")
+        g.put(comb.inputs[0], ao.outputs["AO"])
+        g.put(comb.inputs[1], rough)
+        g.put(comb.inputs[2], metal)
+        result = comb.outputs[0]
+
+    out = g.new("ShaderNodeOutputMaterial")
+    if mode == "normal":
+        bevel = g.new("ShaderNodeBevel")
+        bevel.samples = 16
+        bevel.inputs["Radius"].default_value = BEVEL
+        bsdf = g.new("ShaderNodeBsdfDiffuse")
+        g.put(bsdf.inputs["Normal"], bevel.outputs[0])
+        g.nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
+    else:
+        emit = g.new("ShaderNodeEmission")
+        g.put(emit.inputs["Color"], result)
+        g.nt.links.new(emit.outputs[0], out.inputs["Surface"])
+    t = g.new("ShaderNodeTexImage")
     t.image = target
-    uv2 = new("ShaderNodeUVMap")
+    uv2 = g.new("ShaderNodeUVMap")
     uv2.uv_map = "atlas"
-    nt.links.new(uv2.outputs[0], t.inputs[0])
-    nt.nodes.active = t
+    g.nt.links.new(uv2.outputs[0], t.inputs[0])
+    g.nt.nodes.active = t
 
 
 def bake(car_id, objs, rules, out_dir):
@@ -313,22 +501,41 @@ def bake(car_id, objs, rules, out_dir):
                 print("MAIN", car_id, name, [round(v, 2) for v in main[name]])
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
-    sc.cycles.samples = 24
-    for team_name, team in TEAMS.items():
-        target = bpy.data.images.new(f"T_{car_id}_{team_name}", 1024, 1024, alpha=False)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+
+    def run(suffix, mode, team, samples):
+        target = bpy.data.images.new(f"T_{car_id}_{suffix}", SIZE, SIZE, alpha=False)
+        if mode != "base":
+            target.colorspace_settings.name = "Non-Color"
         for name, (mat, image, color) in mats.items():
-            is_paint = name.startswith("Paint")
-            if name.startswith("Glass"):
-                image, color = None, (0.012, 0.022, 0.035, 1.0)
-            build_bake_material(mat, image, color, team, (rules or {}).get(name), is_paint, target, main.get(name))
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in objs:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = objs[0]
-        bpy.ops.object.bake(type="EMIT", margin=6, use_clear=True)
-        target.filepath_raw = os.path.join(out_dir, target.name + ".png")
-        target.file_format = "PNG"
-        target.save()
+            if "Glass" in name:
+                image, color = None, GLASS
+            rule = (rules or {}).get(name.split(":")[-1])
+            build_bake_material(mat, image, color, team, rule, target, mode, main.get(name))
+        sc.cycles.samples = samples
+        bpy.ops.object.bake(type="NORMAL" if mode == "normal" else "EMIT", margin=12, use_clear=True)
+        return target
+
+    def save(image):
+        image.filepath_raw = os.path.join(out_dir, image.name + ".png")
+        image.file_format = "PNG"
+        image.save()
+
+    for team_name, team in TEAMS.items():
+        save(run(team_name, "base", team, 8))
+    save(run("n", "normal", TEAMS["blue"], 32))
+    orm = run("orm_rgb", "orm", TEAMS["blue"], 32)
+    glow = run("glow", "glow", TEAMS["blue"], 4)
+    px = np.array(orm.pixels[:], dtype=np.float32).reshape(-1, 4)
+    px[:, 3] = np.array(glow.pixels[:], dtype=np.float32).reshape(-1, 4)[:, 0]
+    packed = bpy.data.images.new(f"T_{car_id}_orm", SIZE, SIZE, alpha=True)
+    packed.colorspace_settings.name = "Non-Color"
+    packed.alpha_mode = "CHANNEL_PACKED"
+    packed.pixels.foreach_set(px.ravel())
+    save(packed)
 
 
 def export_part(obj, car_id, part, offset, out_dir):
@@ -343,20 +550,26 @@ def export_part(obj, car_id, part, offset, out_dir):
     bpy.ops.object.select_all(action="DESELECT")
     tmp.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(out_dir, tmp.name + ".glb"), export_format="GLB",
-                              use_selection=True, export_materials="NONE")
+                              use_selection=True, export_materials="NONE", export_tangents=True)
     bpy.data.objects.remove(tmp)
 
 
 def main():
     catalog = []
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []  # Probelauf: nur diese ids
     for car_id, title, rules in CARS:
+        if only and car_id not in only:
+            continue
         out_dir = os.path.join(OUT, car_id)
         os.makedirs(out_dir, exist_ok=True)
         body, wheels = load(car_id)
         placed, stretch = normalize(body, wheels, 1.0 if car_id in ("kompakt", "transporter") else 1.2)
         body = [join(body, "body")]
+        culled = cull_hidden(body[0])
+        split_wheel_materials(list(placed.values()))
         allo = body + list(placed.values())
         decimate(allo)
+        triangulate(allo)
         atlas_uvs(allo)
         bake(car_id, allo, rules, out_dir)
         lo, hi = bounds(allo)
@@ -372,8 +585,12 @@ def main():
             export_part(placed[n], car_id, n, c, out_dir)
         entry["radius"] = sum(radius) / 4
         catalog.append(entry)
+        print("CULLED", car_id, culled)
         print("CAR " + json.dumps({k: entry[k] for k in ("id", "size", "tris", "stretch", "radius")}))
 
+    if only:
+        print("Probelauf, Katalog unveraendert")
+        return
     lines = [
         "// Erzeugt von tools/art/convert_cars.py - nicht von Hand aendern.",
         "#pragma once",

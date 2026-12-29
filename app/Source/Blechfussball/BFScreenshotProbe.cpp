@@ -4,6 +4,8 @@
 #include "BFGameMode.h"
 #include "BFConfig.h"
 #include "BFCarActor.h"
+#include "BFCarCatalog.h"
+#include "BFGaragePreview.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
@@ -68,9 +70,47 @@ void BFScreenshotProbe::Begin(ABFPlayerController* PC)
 	UE_LOG(LogTemp, Log, TEXT("BF autoshot: Training gestartet, Kickoff-Aufnahme folgt"));
 }
 
+// -bf.ShotGarage: jedes Modell in beiden Teamfarben, vorn und hinten, nach
+// Saved/Screenshots/Garage/<Modell>_<Team>_<v|h>.png; danach Ende.
+bool BFScreenshotProbe::TickGarage(ABFPlayerController* PC, float DeltaSeconds)
+{
+	static const bool bWanted = FParse::Param(FCommandLine::Get(), TEXT("bf.ShotGarage"));
+	if (!bWanted || bFinished) return false;
+	UWorld* World = PC->GetWorld();
+	if (!World) return true;
+	if (!GarageActor.IsValid())
+	{
+		GarageActor = World->SpawnActor<ABFGaragePreview>(ABFGaragePreview::StaticClass(), FVector(0.f, 0.f, -30000.f), FRotator::ZeroRotator);
+		GarageStep = -1;
+		GarageTime = 1000.f;
+	}
+	ABFGaragePreview* Garage = GarageActor.Get();
+	if (!Garage) return true;
+	GarageTime += DeltaSeconds;
+	// Erstes Bild laenger: Shader und Texturen muessen bereit sein.
+	if (GarageStep >= 0 && GarageTime < (GarageStep == 0 ? 12.f : 1.0f)) return true;
+	if (GarageStep >= 0)
+	{
+		Garage->ExportPreview(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/Garage")),
+			FString::Printf(TEXT("%d_%s_%s.png"), GarageStep / 4, (GarageStep / 2) % 2 ? TEXT("orange") : TEXT("blue"), GarageStep % 2 ? TEXT("h") : TEXT("v")));
+	}
+	if (++GarageStep >= BFCarModelCount * 4)
+	{
+		UE_LOG(LogTemp, Log, TEXT("BF GARAGE %d Bilder"), GarageStep);
+		bFinished = true;
+		State = EState::Done;
+		FPlatformMisc::RequestExit(false);
+		return true;
+	}
+	Garage->SetPreviewPose(GarageStep / 4, (GarageStep / 2) % 2, GarageStep % 2 ? 160.f : -10.f);
+	GarageTime = 0.f;
+	return true;
+}
+
 void BFScreenshotProbe::Tick(ABFPlayerController* PC, float DeltaSeconds)
 {
 	if (!bActive || !PC) return;
+	if (TickGarage(PC, DeltaSeconds)) return;
 	// Wall-Clock pro Frame (Game-Thread-Tick): Basis fuer BF FPSAVG.
 	FrameTimes.Add(FPlatformTime::Seconds());
 	if (FrameTimes.Num() > 4096) FrameTimes.RemoveAt(0);
