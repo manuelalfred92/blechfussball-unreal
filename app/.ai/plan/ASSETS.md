@@ -25,6 +25,6 @@ Nichts davon ist Rocket-League-Material. Keine Pflicht zur Namensnennung (Höfli
 | HDRI Himmel | Kloofendal Overcast (Pure Sky) | https://polyhaven.com/a/kloofendal_overcast_puresky | CC0 | 24,5K | bewölkt |
 | HDRI Himmel | Qwantani Dusk 1 (Pure Sky) | https://polyhaven.com/a/qwantani_dusk_1_puresky | CC0 | 24,5K | Abendsonne |
 | HDRI Himmel | Cloudy Vondelpark | https://polyhaven.com/a/cloudy_vondelpark | CC0 | 16K | bewölkte Umgebung, keine Marken |
-| HDRI Himmel | Kloppenheim 05 (Pure Sky) | https://polyhaven.com/a/kloppenheim_05_puresky | CC0 | 24K | **G2 28.12.2026 gewaehlt** (2K-HDR): Mittagshimmel, blau mit weichen Wolken, hohe Sonne; `tools\art\out\g2_sky\kloppenheim_05_puresky_2k.hdr` |
+| HDRI Himmel | Kloppenheim 05 (Pure Sky) | https://polyhaven.com/a/kloppenheim_05_puresky | CC0 | 24K | **G2 28.12.2026 gewaehlt** (2K-HDR): Mittagshimmel, blau mit weichen Wolken, hohe Sonne; `tools\art\out\g2_sky\kloppenheim_05_puresky_2k.hdr`. **L9 30.12.2026: 8K-HDR** `kloppenheim_05_puresky_8k.hdr` (Import 4096er-Wuerfel) |
 
 Hinweis: Für den Import reichen 2K/4K; 8K/16K/24K nur, wenn die Hardware (RTX 5090 Laptop) es bei 4v4 trägt. Download-Auflösung in G1 mit FPS messen.

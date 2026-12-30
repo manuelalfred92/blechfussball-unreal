@@ -3,8 +3,9 @@ r"""G2: HDRI-Himmel (Poly Haven CC0) als TextureCube + Unlit-Material M_BFSky.
 Headless-Aufruf (UE 5.9):
   UnrealEditor-Cmd.exe "<uproject>" -run=pythonscript -script="<abs>\import_g2_sky.py" -unattended -nopause -nosplash
 
-Quelle: tools/art/out/g2_sky/kloppenheim_05_puresky_2k.hdr
-(tools/art/fetch_g2_sky.ps1, Poly Haven CC0, "Kloppenheim 05 (Pure Sky)").
+Quelle: tools/art/out/g2_sky/kloppenheim_05_puresky_8k.hdr
+(tools/art/fetch_g2_sky.ps1, Poly Haven CC0, "Kloppenheim 05 (Pure Sky)";
+L9 30.12.2026: 8K statt 2K, Import ergibt 4096er-Wuerfelkanten).
 
 Ziele:
 - /Game/Arena/Textures/T_SkyHDRI   (TextureCube; Interchange importiert die
@@ -22,7 +23,7 @@ import os
 import unreal
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "out")
-HDR_REL = "g2_sky/kloppenheim_05_puresky_2k.hdr"
+HDR_REL = "g2_sky/kloppenheim_05_puresky_8k.hdr"
 TEX_PKG = "/Game/Arena/Textures/T_SkyHDRI"
 MAT_PKG = "/Game/Arena/Materials/M_BFSky"
 

@@ -2,6 +2,7 @@
 #include "BFCarActor.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/RectLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SceneComponent.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -38,8 +39,34 @@ ABFGaragePreview::ABFGaragePreview()
 		L->SourceRadius = 40.f;
 		return L;
 	};
-	KeyLight = MakeLight(TEXT("KeyLight"), FVector(230.f, -120.f, 260.f), 40.f, FLinearColor(1.f, 0.96f, 0.90f));
+	KeyLight = MakeLight(TEXT("KeyLight"), FVector(230.f, -120.f, 260.f), 24.f, FLinearColor(1.f, 0.96f, 0.90f));
 	RimLight = MakeLight(TEXT("RimLight"), FVector(-60.f, -330.f, 120.f), 20.f, FLinearColor(0.80f, 0.90f, 1.f));
+
+	// Leuchtflaechen wie im Fotostudio, auf die Fahrzeugmitte gerichtet. Gross
+	// und nah: kraeftige Spiegelung im Metalliclack, wenig Licht auf matten Lacken.
+	auto MakeSoftbox = [this](const TCHAR* Name, const FVector& Pos, float Width, float Height, float Candela, const FLinearColor& Color)
+	{
+		URectLightComponent* L = CreateDefaultSubobject<URectLightComponent>(Name);
+		L->SetupAttachment(Root);
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetRelativeLocation(Pos);
+		L->SetRelativeRotation((FVector(0.f, 0.f, 5.f) - Pos).Rotation());
+		L->IntensityUnits = ELightUnits::Candelas;
+		L->Intensity = Candela;
+		L->LightColor = Color.ToFColor(true);
+		L->AttenuationRadius = 1200.f;
+		L->SourceWidth = Width;
+		L->SourceHeight = Height;
+		L->BarnDoorLength = 0.f;
+		L->SetCastShadows(false);
+		Softboxes.Add(L);
+	};
+	const FLinearColor White(1.f, 0.98f, 0.95f);
+	const FLinearColor Cool(0.86f, 0.93f, 1.f);
+	MakeSoftbox(TEXT("SoftboxTop"), FVector(-40.f, 120.f, 230.f), 400.f, 340.f, 24.f, White);
+	MakeSoftbox(TEXT("SoftboxFront"), FVector(320.f, 150.f, 60.f), 460.f, 240.f, 20.f, White);
+	MakeSoftbox(TEXT("SoftboxLeft"), FVector(-60.f, -330.f, 110.f), 320.f, 130.f, 9.f, Cool);
+	MakeSoftbox(TEXT("SoftboxCamera"), FVector(230.f, -270.f, 190.f), 220.f, 110.f, 6.f, White);
 }
 
 void ABFGaragePreview::BeginPlay()

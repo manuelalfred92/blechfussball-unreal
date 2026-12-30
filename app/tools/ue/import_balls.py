@@ -4,7 +4,7 @@ r"""Ball-Materialien und Lederball importieren.
 
 M_BallBlech (Color, Metallic, Roughness, Glow) fuer den im Code erzeugten
 Blechball. Lederball "Dirty Football" von Rohit Seervi (Poly Haven, CC0),
-Quellen in tools/art/ball_ph -> /Game/Ball/Leder.
+Quellen in tools/art/ball_ph (L9 30.12.2026: 4K, 4096x4096) -> /Game/Ball/Leder.
 """
 import os
 

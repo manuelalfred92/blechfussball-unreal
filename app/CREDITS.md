@@ -17,7 +17,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 ## Baelle (nur Optik, umschaltbar)
 - **Blechball:** eigenes Erzeugnis, Geometrie im Code (`Source/Blechfussball/BFBallMesh.h`), Material `/Game/Ball/M_BallBlech`. Keine Fremddateien.
-- **Leder:** "Dirty Football" von **Rohit Seervi**, Poly Haven, https://polyhaven.com/a/dirty_football, **CC0 1.0**. Quellen `tools/art/ball_ph/`, Import `tools/ue/import_balls.py` -> `/Game/Ball/Leder`.
+- **Leder:** "Dirty Football" von **Rohit Seervi**, Poly Haven, https://polyhaven.com/a/dirty_football, **CC0 1.0**. Quellen `tools/art/ball_ph/` (L9 30.12.2026: 4K-JPGs, 4096×4096: `leder_diff.jpg` 5,6 MB, `leder_nor_dx.jpg` 9,1 MB, `leder_arm.jpg` 4,7 MB), Import `tools/ue/import_balls.py` -> `/Game/Ball/Leder`.
 - Das fruehere Ballmodell "Simple soccer football" (ohne Lizenzdatei) ist am 29.12.2026 entfernt worden; im alten Git-Verlauf ist es noch enthalten.
 ## Früheres Nutzer-Auto (Mint, CC0 1.0, nicht mehr als Sichtmodell verwendet)
 
@@ -31,7 +31,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 ## HDRI-Himmel (G2, Poly Haven)
 - HDRI **„Kloppenheim 05 (Pure Sky)“** von **Greg Zaal** (Original) und **Jarod Guest** (Sky Edits), Poly Haven, https://polyhaven.com/a/kloppenheim_05_puresky – Lizenz **CC0 1.0** (keine Namensnennung erforderlich; Quelle hier genannt).
-- 2K-Radiance-HDR: `tools\art\out\g2_sky\kloppenheim_05_puresky_2k.hdr` (2048×1024, Skript `tools\art\fetch_g2_sky.ps1`).
+- 8K-Radiance-HDR: `tools\art\out\g2_sky\kloppenheim_05_puresky_8k.hdr` (8192×4096, 63.978.009 Bytes, Skript `tools\art\fetch_g2_sky.ps1`; L9 30.12.2026: 2K → 8K, Import ergibt 4096er-Würfelkanten, uasset 27,0 MB).
 - UE-Import `tools\ue\import_g2_sky.py` → `/Game/Arena/Textures/T_SkyHDRI` (TextureCube) + `/Game/Arena/Materials/M_BFSky` (Unlit: Cube-Sample in Blickrichtung × Intensity). Verwendet in `BFArena.cpp` für die Himmelsfläche über der Arena und als SkyLight-„Specified Cubemap“ (Umgebungslicht + Reflexionen für Metall/Glas).
 
 ## CC0-PBR-Texturen (G1b, ambientCG)
