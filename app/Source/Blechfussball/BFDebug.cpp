@@ -153,21 +153,6 @@ void BFApplyHitboxModeFromCommandLine()
 	}
 }
 
-void BFApplyDevFrameLimit()
-{
-#if !UE_BUILD_SHIPPING
-	float MaxFps = FParse::Param(FCommandLine::Get(), TEXT("autoshot")) ? 0.f : 60.f;
-	// "MaxFPS=" statt "bf.MaxFPS=": der Punkt trennt beim URL-Parsing (s. o.).
-	FParse::Value(FCommandLine::Get(), TEXT("MaxFPS="), MaxFps);
-	MaxFps = (FMath::IsFinite(MaxFps) && MaxFps > 0.f) ? FMath::Clamp(MaxFps, 15.f, 1000.f) : 0.f;
-	if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
-	{
-		Var->Set(MaxFps, ECVF_SetByCode);
-		UE_LOG(LogTemp, Log, TEXT("bf.MaxFPS=%.0f (0 = unbegrenzt, aktiv: t.MaxFPS=%.0f)"), MaxFps, Var->GetFloat());
-	}
-#endif
-}
-
 void BFPaintDebugMesh(UStaticMeshComponent* C, const FLinearColor& Col)
 {
 	if (!C) return;

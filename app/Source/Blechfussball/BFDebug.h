@@ -54,9 +54,5 @@ int32 BFParseHitboxModeFromCommandLine(const FString& CommandLine);
 // Aus FCommandLine::Get() setzen und einmal loggen (bf.HitboxMode=...).
 void BFApplyHitboxModeFromCommandLine();
 
-// Entwicklungs-Limiter: ausserhalb von Shipping 60 FPS (t.MaxFPS).
-// -bf.MaxFPS=<n> aendert den Wert, 0 = unbegrenzt. Die FPS-Messung
-// (-autoshot) laeuft ohne diese Angabe unbegrenzt.
-void BFApplyDevFrameLimit();
 // Einfarbige Debug-Komponente aus dem Engine-BasicShapeMaterial faerben.
 void BFPaintDebugMesh(class UStaticMeshComponent* C, const FLinearColor& Col);

@@ -18,6 +18,7 @@
 #include "BFConfig.h"
 #include "BFInputMapping.h"
 #include "BFDebug.h"
+#include "BFGraphics.h"
 #include "BFProfile.h"
 #include "BFArena.h"
 #include "GameFramework/PlayerInput.h"
@@ -232,7 +233,7 @@ void ABFPlayerController::BeginPlay()
 	// Kommandozeilen-Flags (auch nach ServerTravel erneut ausgewertet).
 	// P8: -bf.ShowHitbox=1 explizit setzen (CVAR selbst auch per Exec).
 	BFParseShowHitboxFromCommandLine();
-	if (IsLocalController()) BFApplyDevFrameLimit();
+	if (IsLocalController()) BFGraphics::ApplyAtStartup();
 	ParseScreenshotCommandLine();
 	if (bScreenshotExit) ApplyScreenshotWindowMode();
 	ParseSelfTestCommandLine();
@@ -344,6 +345,8 @@ void ABFPlayerController::BeginPlay()
 	{
 		StartBotMatch();
 		AppendProbeLine(TEXT("START autobot"));
+		// L2: wirksame Grafikwerte auch im Shipping nachweisbar (kein Log dort).
+		AppendProbeLine(FString::Printf(TEXT("GFX %s"), *BFGraphics::ActiveSummary()));
 	}
 	else if (bAutoTrain)
 	{

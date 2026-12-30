@@ -95,6 +95,9 @@ void ABFGameMode::BeginPlay()
 		BFApplyHitboxModeFromCommandLine();
 		BFRS::SetHitboxMode(GetBFHitboxMode());
 	}
+	// L2: Einstellungen vor dem Arena-Aufbau laden (der Rasen liest die
+	// Detailstufe); der PlayerController laedt sie spaeter erneut, idempotent.
+	G_BFSettings.Load();
 	BuildArenaOnce();
 	if (GetNetMode() != NM_Standalone)
 	{

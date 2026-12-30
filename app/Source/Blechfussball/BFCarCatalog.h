@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 
 // Waehlbare Sichtmodelle (nur Optik, Hitbox und Physik bleiben gleich).
-// Index 0 ist das bisherige Standard-Auto, 1.. die Eintraege unten.
+// Index 0 ist das Standard-Auto, 1.. die Eintraege unten.
 // Masse in uu: X vorn, Y rechts, Z ueber dem Boden.
 struct FBFCarModel
 {
@@ -16,7 +16,7 @@ struct FBFCarModel
 	float RoofZ;
 };
 
-constexpr int32 BFCarModelCount = 9; // inkl. Standard
+constexpr int32 BFCarModelCount = 10; // inkl. Standard
 inline const FBFCarModel* BFGetCarModel(int32 Index)
 {
 	static const FBFCarModel Models[] = {
@@ -28,13 +28,14 @@ inline const FBFCarModel* BFGetCarModel(int32 Index)
 		{TEXT("vibora"), TEXT("Vibora"), {40.187f, 40.187f, -40.929f, -40.929f}, {-30.072f, 30.072f, -29.677f, 29.677f}, {10.222f, 10.222f, 10.222f, 10.222f}, 10.222f, 39.755f},
 		{TEXT("kompakt"), TEXT("Kompakt GT"), {37.806f, 37.811f, -46.205f, -46.222f}, {-28.973f, 29.197f, -29.044f, 28.983f}, {9.910f, 9.915f, 9.748f, 9.663f}, 9.618f, 59.927f},
 		{TEXT("transporter"), TEXT("Transporter"), {47.494f, 47.494f, -32.239f, -32.239f}, {-22.938f, 22.938f, -22.938f, 22.938f}, {10.009f, 10.009f, 10.009f, 10.009f}, 10.009f, 61.767f},
+		{TEXT("keiler"), TEXT("Keiler"), {37.374f, 37.374f, -47.626f, -47.626f}, {-36.760f, 36.760f, -34.760f, 34.760f}, {12.500f, 12.500f, 15.000f, 15.000f}, 13.750f, 57.068f},
 	};
 	return (Index >= 1 && Index < BFCarModelCount) ? &Models[Index - 1] : nullptr;
 }
 // Sichtmodell inkl. Standard-Auto (Index 0, /Game/Cars/Pack/standard).
 inline const FBFCarModel* BFGetVisualCarModel(int32 Index)
 {
-	static const FBFCarModel Standard = {TEXT("standard"), TEXT("Standard"), {36.941f, 36.941f, -32.664f, -32.685f}, {-33.101f, 33.101f, -33.101f, 33.101f}, {12.556f, 12.556f, 12.556f, 12.556f}, 12.556f, 57.095f};
+	static const FBFCarModel Standard = {TEXT("standard"), TEXT("Standard"), {38.305f, 38.305f, -38.488f, -38.488f}, {-27.810f, 27.810f, -27.444f, 27.444f}, {9.599f, 9.599f, 9.599f, 9.599f}, 9.599f, 44.062f};
 	const FBFCarModel* M = BFGetCarModel(Index);
 	return M ? M : &Standard;
 }

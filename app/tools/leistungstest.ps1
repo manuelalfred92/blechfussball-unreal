@@ -12,6 +12,7 @@ param(
     [string]$Label = "editor",
     [string[]]$Nur = @(),
     [double]$Sekunden = 15,
+    [string]$ExtraArgs = "",   # z. B. "-bf.RT=0" (wird an die Kommandozeile gehaengt)
     [switch]$TrotzModellserver,
     [string]$UE = "C:\Users\manue\Epic Games\UE_5.9"
 )
@@ -68,7 +69,7 @@ foreach ($c in $configs) {
     $start = Get-Date
     $arguments = $prefix + "-autobot -AutoBotFormat=4 -physics=rocketsim -windowed -ForceRes -ResX=$w -ResY=$h " +
         "-MaxFPS=0 -NoVSync -nosound -unattended -nopause -bf.Night=$night -bf.Ball=0 -csvCaptureFrames=1000000 " +
-        "-ExecCmds=`"r.VSync 0,r.ScreenPercentage $sp`" `"-abslog=$log`""
+        "-ExecCmds=`"r.VSync 0,r.ScreenPercentage $sp`" $ExtraArgs `"-abslog=$log`""
     $p = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru
     if (-not $p.WaitForExit(300000)) {
         & taskkill /T /F /PID $p.Id | Out-Null

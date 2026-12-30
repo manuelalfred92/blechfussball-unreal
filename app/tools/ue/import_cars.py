@@ -11,6 +11,9 @@ import os
 import unreal
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "out", "cars"))
+# Eigenleuchten der Grundfarbe je Auto (Standard im Material: 0,4). Metalliclack
+# lebt von Spiegelungen, das Leuchten macht ihn flach.
+BODY_GLOW = {"keiler": 0.15}
 PARTS = ["body", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"]
 
 
@@ -147,6 +150,8 @@ def main():
             mel.set_material_instance_texture_parameter_value(mi, "Tex", tex)
             mel.set_material_instance_texture_parameter_value(mi, "ORM", orm)
             mel.set_material_instance_texture_parameter_value(mi, "Normal", nrm)
+            if car in BODY_GLOW:
+                mel.set_material_instance_scalar_parameter_value(mi, "BodyGlow", BODY_GLOW[car])
             unreal.EditorAssetLibrary.save_loaded_asset(mi)
             instances[team] = mi
         for part in PARTS:

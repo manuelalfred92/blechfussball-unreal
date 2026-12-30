@@ -26,6 +26,13 @@ struct BFSettingsData
 	bool bNightMode = false; // N2: Arena-Nachtmodus (Standard false = Tag)
 	int32 CarModel = 0; // gewaehltes Sichtmodell (BFCarCatalog.h, 0 = Standard)
 	int32 BallStyle = 0; // 0 = Blechball, 1 = Leder; online gilt die Wahl des Hosts
+	// L2: Grafikmenue (siehe BFGraphics.h). Fehlende Zeilen = Standard.
+	int32 ScreenRes = -1;   // -1 = automatisch (Bildschirmgroesse), 0 = 1080p, 1 = 1440p, 2 = 4K
+	int32 FpsLimit = 120;   // 60, 100, 120 oder 240 (Obergrenze der Bildrate)
+	int32 TsrStage = 0;     // 0 = Qualitaet (100 %), 1 = Ausgewogen (67 %), 2 = Leistung (50 %)
+	int32 DetailLevel = 2;  // 0 = Niedrig (keine Rasenhalme), 1 = Mittel, 2 = Hoch (bisherige Optik)
+	// L8: Raytracing in vier Stufen (BFGraphics.h): 0 = AUS, 1 = Niedrig, 2 = Mittel, 3 = Hoch.
+	int32 RayTracing = 0;
 	float Sensitivity = 1.0f;
 	// Issue #3: Groesse der Namensschilder als Faktor (1,0 = bisher 34 uu,
 	// Standard 1,5 = 51 uu, geklemmt 0,5..3,0).

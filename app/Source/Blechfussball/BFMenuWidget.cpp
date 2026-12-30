@@ -24,6 +24,7 @@
 #include "BFSettings.h"
 #include "BFProfile.h"
 #include "BFCarCatalog.h"
+#include "BFGraphics.h"
 #include "BFUiStyle.h"
 
 static ABFPlayerController* PCOf(UBFMenuWidget* W)
@@ -174,6 +175,7 @@ void UBFMenuWidget::BuildTree()
 	// --- Einstellungen ---
 	SettingsPanel = MakePanel(TEXT("EINSTELLUNGEN"));
 	MakeButton(SettingsPanel, TEXT("Kamera"), [this](){ ShowCameraSettings(); });
+	MakeButton(SettingsPanel, TEXT("Grafik"), [this](){ ShowGraphicsSettings(); });
 	MasterVolumeLabel = MakeText(SettingsPanel, TEXT("Hauptlautstärke"), 18.f);
 	MasterSlider = NewObject<USlider>(this); MasterSlider->SetStepSize(0.01f); MasterSlider->OnValueChanged.AddDynamic(this, &UBFMenuWidget::HandleSettingsSliderChanged); MasterSlider->SetValue(G_BFSettings.MasterVolume); SettingsPanel->AddChild(MasterSlider);
 	SfxVolumeLabel = MakeText(SettingsPanel, TEXT("Soundeffekte"), 18.f);
@@ -250,6 +252,52 @@ void UBFMenuWidget::BuildTree()
 		G_BFSettings.Save();
 		if (auto* PC = PCOf(this)) { PC->CamDistance = G_BFSettings.CameraDistance; PC->CamHeight = G_BFSettings.CameraHeight; PC->CamFov = G_BFSettings.CameraFov; PC->CamAngle = G_BFSettings.CameraAngle; }
 		// Nicht ShowSettings(): das wuerde noch nicht gespeicherte Lautstaerken verwerfen.
+		SetOnlyVisible(SettingsPanel);
+	});
+
+	// --- Einstellungen -> Grafik (L2) ---
+	GraphicsPanel = MakePanel(TEXT("GRAFIK"));
+	MakeText(GraphicsPanel, TEXT("Auflösung: entspricht sie dem Bildschirm randlos, sonst Vollbild in der Größe."), 15.f);
+	MakeButton(GraphicsPanel, TEXT("Auflösung: 1080p"), [this]()
+	{
+		PendingScreenRes = (BFGraphics::ClampStoredResolution(PendingScreenRes) + 1 + BFGraphics::ResolutionCount) % BFGraphics::ResolutionCount;
+		RefreshGraphicsLabels();
+	}, 340.f, &GraphicsResLabel);
+	MakeButton(GraphicsPanel, TEXT("FPS-Limit: 120"), [this]()
+	{
+		PendingFpsLimit = BFGraphics::NextFpsLimit(PendingFpsLimit);
+		RefreshGraphicsLabels();
+	}, 340.f, &GraphicsFpsLabel);
+	MakeButton(GraphicsPanel, TEXT("TSR: Qualität (100 %)"), [this]()
+	{
+		PendingTsrStage = (BFGraphics::ClampTsrStage(PendingTsrStage) + 1) % BFGraphics::TsrStageCount;
+		RefreshGraphicsLabels();
+	}, 340.f, &GraphicsTsrLabel);
+	MakeButton(GraphicsPanel, TEXT("Detailstufe: Hoch"), [this]()
+	{
+		PendingDetail = (BFGraphics::ClampDetail(PendingDetail) + 1) % BFGraphics::DetailCount;
+		RefreshGraphicsLabels();
+	}, 340.f, &GraphicsDetailLabel);
+	// L8: Raytracing nur anbieten, wenn die Hardware es kann (sonst ausgeblendet).
+	if (BFGraphics::IsRayTracingSupported())
+	{
+		MakeButton(GraphicsPanel, TEXT("Raytracing: AUS"), [this]()
+		{
+			PendingRayTracing = BFGraphics::NextRayTracing(PendingRayTracing);
+			RefreshGraphicsLabels();
+		}, 340.f, &GraphicsRtLabel);
+		MakeText(GraphicsPanel, TEXT("Raytracing: Niedrig = Hardware-Tracing, Mittel = Spiegelungen, Hoch = indirektes Licht und Spiegelungen."), 15.f);
+	}
+	MakeText(GraphicsPanel, TEXT("FPS-Limit ist eine Obergrenze. Detailstufe: Rasenhalme (Niedrig = aus, Mittel = weniger)."), 15.f);
+	MakeButton(GraphicsPanel, TEXT("Speichern und zurück"), [this]()
+	{
+		G_BFSettings.ScreenRes = BFGraphics::ClampStoredResolution(PendingScreenRes);
+		G_BFSettings.FpsLimit = BFGraphics::ClampFpsLimit(PendingFpsLimit);
+		G_BFSettings.TsrStage = BFGraphics::ClampTsrStage(PendingTsrStage);
+		G_BFSettings.DetailLevel = BFGraphics::ClampDetail(PendingDetail);
+		G_BFSettings.RayTracing = BFGraphics::IsRayTracingSupported() ? BFGraphics::ClampRayTracing(PendingRayTracing) : 0;
+		G_BFSettings.Save();
+		BFGraphics::ApplySaved(GetWorld());
 		SetOnlyVisible(SettingsPanel);
 	});
 
@@ -346,6 +394,7 @@ void UBFMenuWidget::BuildTree()
 	RefreshControlsList();
 	RefreshCarLabels();
 	RefreshSettingsLabels();
+	RefreshGraphicsLabels();
 	ShowMain();
 }
 
@@ -739,7 +788,7 @@ void UBFMenuWidget::SetOnlyVisible(UWidget* Visible)
 	if (Visible != KeysPanel && Visible != PadKeysPanel) CancelKeyCapture();
 	// Issue #4: Vorschau nur waehrend die Garage sichtbar ist rendern.
 	if (Visible != GaragePanel) CloseGaragePreview();
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, GaragePanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, GraphicsPanel, GaragePanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(W == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	for (int32 i = 0; i < PanelBoxes.Num() && i < PanelBackdrops.Num(); ++i)
 		if (PanelBackdrops[i]) PanelBackdrops[i]->SetVisibility(PanelBoxes[i] == Visible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -779,6 +828,30 @@ void UBFMenuWidget::ShowCameraSettings()
 	bPendingCameraShake = G_BFSettings.bCameraShake;
 	RefreshSettingsLabels();
 	SetOnlyVisible(CameraPanel);
+}
+void UBFMenuWidget::ShowGraphicsSettings()
+{
+	// L2: gespeicherte Auswahl laden; "Speichern und zurück" schreibt und wendet an.
+	PendingScreenRes = BFGraphics::ResolveResolution(G_BFSettings.ScreenRes);
+	PendingFpsLimit = BFGraphics::ClampFpsLimit(G_BFSettings.FpsLimit);
+	PendingTsrStage = BFGraphics::ClampTsrStage(G_BFSettings.TsrStage);
+	PendingDetail = BFGraphics::ClampDetail(G_BFSettings.DetailLevel);
+	PendingRayTracing = BFGraphics::IsRayTracingSupported() ? BFGraphics::ClampRayTracing(G_BFSettings.RayTracing) : 0;
+	RefreshGraphicsLabels();
+	SetOnlyVisible(GraphicsPanel);
+}
+void UBFMenuWidget::RefreshGraphicsLabels()
+{
+	if (GraphicsResLabel)
+		GraphicsResLabel->SetText(FText::FromString(FString::Printf(TEXT("Auflösung: %s"), *BFGraphics::ResolutionLabel(BFGraphics::ClampStoredResolution(PendingScreenRes)))));
+	if (GraphicsFpsLabel)
+		GraphicsFpsLabel->SetText(FText::FromString(FString::Printf(TEXT("FPS-Limit: %d"), BFGraphics::ClampFpsLimit(PendingFpsLimit))));
+	if (GraphicsTsrLabel)
+		GraphicsTsrLabel->SetText(FText::FromString(FString::Printf(TEXT("TSR: %s"), *BFGraphics::TsrLabel(BFGraphics::ClampTsrStage(PendingTsrStage)))));
+	if (GraphicsDetailLabel)
+		GraphicsDetailLabel->SetText(FText::FromString(FString::Printf(TEXT("Detailstufe: %s"), *BFGraphics::DetailLabel(BFGraphics::ClampDetail(PendingDetail)))));
+	if (GraphicsRtLabel)
+		GraphicsRtLabel->SetText(FText::FromString(FString::Printf(TEXT("Raytracing: %s"), *BFGraphics::RayTracingLabel(BFGraphics::ClampRayTracing(PendingRayTracing)))));
 }
 void UBFMenuWidget::ShowKeyPanel(bool bGamepad, int32 ReturnTarget)
 {
@@ -842,7 +915,7 @@ void UBFMenuWidget::HideAll()
 {
 	CancelKeyCapture();
 	CloseGaragePreview();
-	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, GaragePanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
+	for (UWidget* W : {MainPanel, HostPanel, JoinPanel, BotsPanel, TrainingPanel, ControlsPanel, SettingsPanel, CameraPanel, GraphicsPanel, GaragePanel, KeysPanel, PadKeysPanel, LobbyPanel, PausePanel, ResultsPanel})
 		if (W) W->SetVisibility(ESlateVisibility::Collapsed);
 	for (UBorder* Frame : PanelBackdrops)
 		if (Frame) Frame->SetVisibility(ESlateVisibility::Collapsed);

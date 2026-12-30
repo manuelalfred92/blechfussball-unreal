@@ -50,6 +50,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - G3 (28.12.2026): Abgerundeter Torrahmen und abgerundeter Torraum innen (ProceduralMesh `BuildGoalFrameMesh`/`BuildGoalInteriorMesh` in `BFArena.cpp`) sowie Flutlicht-Bänke (Engine-Boxen) – eigene Erzeugnisse, keine Fremddateien. Ein erster Tornetz-Versuch (Masken-Mesh + `M_BFNet`) wurde nach Nutzerfeedback (Flackern) wieder entfernt.
 - G3-Nachtrag 12 (28.12.2026): Feldtexturen `T_FieldMask`/`T_FieldStripe` (`tools/art/gen_field_mask.ps1`, eigene erzeugte Texturen) und Bodenmaterial `M_BFField` (`tools/ue/import_g3_field.py`) – alle Bodenmarkierungen und Mähstreifen als Textur auf der Bodenplatte, keine Fremddateien. Nachtrag 28.12.2026: `T_FieldLed` (eigene erzeugte LED-Maske für die Feldlinien) ergänzt, `T_FieldMask` enthält nur noch die Torraum-Flächen.
 - Seit 29.12.2026 ersetzt eine Berechnung im Material (`tools/ue/field_hlsl.py`, eigenes Erzeugnis) diese Feldtexturen; Rasenhalme (`BFGrass.cpp`, `T_GrassHeight`) sind ebenfalls eigene Erzeugnisse.
+- **Keiler** (waehlbares Auto, Index 9, seit 30.12.2026): eigenes Erzeugnis, kein Fremdmaterial. Modell per `tools/art/gen_car_keiler.py` (Blender) -> `tools/art/own_cars/keiler.glb`; Masse und Radlagen an der Octane-Hitbox, Metalliclack (Metall 0,85). Teamfarben/Texturen ueber `tools/art/convert_cars.py -- keiler` (4096 px) und `tools/ue/import_cars.py` nach `/Game/Cars/Pack/keiler`. Form und Farbe frei entworfen.
 - Übriger Code und alle übrigen Assets: eigenes Projekt.
 
 ## Unreal Engine

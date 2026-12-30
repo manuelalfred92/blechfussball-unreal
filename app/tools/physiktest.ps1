@@ -58,7 +58,7 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (90 Tests, zuletzt + Ball.Mesh, RocketSim.StepRateReference, RocketSim.SpinReference, Adapter.PowerslideReference, Adapter.ControlSemantics (P10-Rest); davor RocketSim.ArenaContacts (P10i), Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
+# Vollstaendige erwartete Liste (91 Tests, zuletzt + Settings.Graphics (L2 Grafikmenue); davor + Ball.Mesh, RocketSim.StepRateReference, RocketSim.SpinReference, Adapter.PowerslideReference, Adapter.ControlSemantics (P10-Rest); davor RocketSim.ArenaContacts (P10i), Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
@@ -93,7 +93,7 @@ $Expected = @(
     "Blechfussball.Physics.WallJump",
     "Blechfussball.Camera.AngleSetting", "Blechfussball.Camera.BallCamFraming", "Blechfussball.Camera.CarCameraMotion", "Blechfussball.Camera.GoalCamera", "Blechfussball.Camera.OrbitCenter", "Blechfussball.Camera.RLCameraFraming", "Blechfussball.Camera.RenderInterp", "Blechfussball.Camera.WallCamera",
     "Blechfussball.Profile.Contact", "Blechfussball.Profile.RLNah",
-    "Blechfussball.Settings.NameTagSize", "Blechfussball.Settings.NightMode",
+    "Blechfussball.Settings.Graphics", "Blechfussball.Settings.NameTagSize", "Blechfussball.Settings.NightMode",
     "Blechfussball.Input.Cadence60", "Blechfussball.Input.GamepadMapping",
     "Blechfussball.Input.JumpEdgeAndHold", "Blechfussball.Input.KeyBindings",
     "Blechfussball.RocketSim.AirRoll", "Blechfussball.RocketSim.ArenaContacts", "Blechfussball.RocketSim.CarBallReference",

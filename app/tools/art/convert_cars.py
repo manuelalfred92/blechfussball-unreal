@@ -48,7 +48,16 @@ CARS = [
     ("vibora", "Vibora", None),
     ("kompakt", "Kompakt GT", {"body": (0.105, 0.06, 0.45, 2.6), "windows": (0.11, 0.05, 0.45, 2.6)}),
     ("transporter", "Transporter", {"zuk": (0.55, 0.14, 0.12, 4.5)}),
+    ("keiler", "Keiler", None),
 ]
+
+
+# Eigene Modelle (tools/art/gen_car_<id>.py -> own_cars/<id>.glb): schon in
+# Spielmassen um die Hitbox gebaut, daher weder skaliert noch reduziert.
+OWN_SRC = os.path.join(HERE, "own_cars")
+OWN = {
+    "keiler": {"paint": (0.26, 0.85), "size": 4096, "bevel": 0.25, "margin": 0.0015},  # Metalliclack
+}
 
 
 # Standard-Auto (Index 0): cars_src/standard.glb ist "Street Hatchback Polvora"
@@ -90,7 +99,7 @@ def join(objs, name):
 
 def load(car_id):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, car_id + ".glb"))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(OWN_SRC if car_id in OWN else SRC, car_id + ".glb"))
     meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and "shadow" not in o.name.lower()]
     world = {o: o.matrix_world.copy() for o in meshes}
     for o in meshes:
@@ -122,7 +131,12 @@ def drop_material(objs, key):
 
 
 def normalize(body, wheels, max_stretch):
-    """Front nach +X, Laenge 130 uu, Ursprung Mitte/Boden, Karosserie verbreitern."""
+    """Front nach +X, Laenge 130 uu, Ursprung Mitte/Boden, Karosserie verbreitern.
+
+    max_stretch None: Masse und Ursprung unveraendert lassen (eigene Modelle).
+    """
+    if max_stretch is None:
+        return place_wheels(wheels), 1.0
     names = [w.name.lower() for w in wheels]
     front = [w for w, n in zip(wheels, names) if "front" in n or n.endswith(("_fl", "_fr"))]
     if len(front) == 2:
@@ -144,7 +158,11 @@ def normalize(body, wheels, max_stretch):
         o.data.transform(Matrix.Diagonal((1, stretch, 1, 1)))
     for o in wheels:
         o.data.transform(Matrix.Translation((0, center([o])[1] * (stretch - 1), 0)))
-    # Namen nach Lage: +X vorn, +Y links.
+    return place_wheels(wheels), stretch
+
+
+def place_wheels(wheels):
+    """Namen nach Lage: +X vorn, +Y links."""
     placed = {}
     for o in wheels:
         c = center([o])
@@ -156,7 +174,7 @@ def normalize(body, wheels, max_stretch):
     for n, o in placed.items():
         o.name = n
         o.data.name = n
-    return placed, stretch
+    return placed
 
 
 def decimate(objs, budget=9000):
@@ -249,7 +267,7 @@ def atlas_overlap(objs, n=1024):
     return float((count > 1).sum()) / max(1, int((count > 0).sum()))
 
 
-def atlas_uvs(objs):
+def atlas_uvs(objs, margin=0.004):
     for o in objs:
         src = o.data.uv_layers.active
         if src is None:
@@ -269,7 +287,7 @@ def atlas_uvs(objs):
     bpy.ops.mesh.select_all(action="SELECT")
     # correct_aspect wuerde nicht quadratische Quelltexturen einrechnen: Inseln
     # verschiedener Materialien ueberlappten dann im gemeinsamen Atlas.
-    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.004, correct_aspect=False)
+    bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=margin, correct_aspect=False)
     bpy.ops.object.mode_set(mode="OBJECT")
     overlap = atlas_overlap(objs)
     print("OVERLAP %.4f" % overlap)
@@ -388,9 +406,11 @@ class Nodes:
         return n.outputs[0]
 
 
-def build_bake_material(mat, image, color, team, rule, target, mode, main_color=None):
+def build_bake_material(mat, image, color, team, rule, target, mode, main_color=None, own=None):
     """mode: base | orm | glow | normal. Gemeinsame Masken fuer alle Durchgaenge."""
     g = Nodes(mat)
+    own = own or {}
+    paint_rough, paint_metal = own.get("paint", PAINT_SURFACE)
     name = mat.name.split(":")[-1]
     is_wheel = mat.name.startswith("wheel:")
     surf = surface(name)
@@ -474,8 +494,8 @@ def build_bake_material(mat, image, color, team, rule, target, mode, main_color=
         else:
             # Unlackiertes in der Karosserietextur: dunkel = Kunststoff, hell = Folie unter Klarlack.
             rough, metal = g.lerp(g.step(value, 0.04, 0.16), 0.55, 0.36), 0.0
-        rough = g.lerp(paint, rough, PAINT_SURFACE[0])
-        metal = g.lerp(paint, metal, PAINT_SURFACE[1])
+        rough = g.lerp(paint, rough, paint_rough)
+        metal = g.lerp(paint, metal, paint_metal)
         smooth = g.math("MAXIMUM", glass, lamp)
         rough = g.lerp(smooth, rough, 0.06)
         metal = g.lerp(smooth, metal, 0.0)
@@ -493,7 +513,7 @@ def build_bake_material(mat, image, color, team, rule, target, mode, main_color=
     if mode == "normal":
         bevel = g.new("ShaderNodeBevel")
         bevel.samples = 16
-        bevel.inputs["Radius"].default_value = BEVEL
+        bevel.inputs["Radius"].default_value = own.get("bevel", BEVEL)
         bsdf = g.new("ShaderNodeBsdfDiffuse")
         g.put(bsdf.inputs["Normal"], bevel.outputs[0])
         g.nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
@@ -510,6 +530,8 @@ def build_bake_material(mat, image, color, team, rule, target, mode, main_color=
 
 
 def bake(car_id, objs, rules, out_dir):
+    own = OWN.get(car_id, {})
+    size = own.get("size", SIZE)
     mats = {}
     for o in objs:
         for m in o.data.materials:
@@ -529,14 +551,14 @@ def bake(car_id, objs, rules, out_dir):
     bpy.context.view_layer.objects.active = objs[0]
 
     def run(suffix, mode, team, samples):
-        target = bpy.data.images.new(f"T_{car_id}_{suffix}", SIZE, SIZE, alpha=False)
+        target = bpy.data.images.new(f"T_{car_id}_{suffix}", size, size, alpha=False)
         if mode != "base":
             target.colorspace_settings.name = "Non-Color"
         for name, (mat, image, color) in mats.items():
             if "Glass" in name:
                 image, color = None, GLASS
             rule = (rules or {}).get(name.split(":")[-1])
-            build_bake_material(mat, image, color, team, rule, target, mode, main.get(name))
+            build_bake_material(mat, image, color, team, rule, target, mode, main.get(name), own)
         sc.cycles.samples = samples
         bpy.ops.object.bake(type="NORMAL" if mode == "normal" else "EMIT", margin=12, use_clear=True)
         return target
@@ -553,7 +575,7 @@ def bake(car_id, objs, rules, out_dir):
     glow = run("glow", "glow", TEAMS["blue"], 4)
     px = np.array(orm.pixels[:], dtype=np.float32).reshape(-1, 4)
     px[:, 3] = np.array(glow.pixels[:], dtype=np.float32).reshape(-1, 4)[:, 0]
-    packed = bpy.data.images.new(f"T_{car_id}_orm", SIZE, SIZE, alpha=True)
+    packed = bpy.data.images.new(f"T_{car_id}_orm", size, size, alpha=True)
     packed.colorspace_settings.name = "Non-Color"
     packed.alpha_mode = "CHANNEL_PACKED"
     packed.pixels.foreach_set(px.ravel())
@@ -590,15 +612,16 @@ def main():
         body, wheels = load(car_id)
         for key in DROP_MATERIALS.get(car_id, ()):
             drop_material(body + wheels, key)
-        placed, stretch = normalize(body, wheels, 1.0 if car_id in ("kompakt", "transporter") else 1.2)
+        placed, stretch = normalize(body, wheels, None if car_id in OWN else 1.0 if car_id in ("kompakt", "transporter") else 1.2)
         body = [join(body, "body")]
         culled = cull_hidden(body[0])
         split_wheel_materials(list(placed.values()))
         allo = body + list(placed.values())
-        decimate(allo)
+        if car_id not in OWN:
+            decimate(allo)
         triangulate(allo)
         if not header_only:
-            atlas_uvs(allo)
+            atlas_uvs(allo, OWN.get(car_id, {}).get("margin", 0.004))
             bake(car_id, allo, rules, out_dir)
         lo, hi = bounds(allo)
         entry = {"id": car_id, "title": title, "wheels": [], "roof": hi[2],

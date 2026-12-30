@@ -1,8 +1,11 @@
 #include "BFGrass.h"
 #include "BFConfig.h"
+#include "BFGraphics.h"
+#include "BFSettings.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -76,13 +79,29 @@ namespace
 		return Desc;
 	}
 
-	UStaticMesh* MakePatchMesh(UObject* Outer)
+	UStaticMesh* MakePatchMesh(UObject* Outer, int32 Detail)
 	{
 		// Nah dicht und gebogen, weiter weg weniger, dafuer breitere Halme.
-		const FMeshDescription Lods[] = { MakePatch(56, 0.95f, true), MakePatch(34, 1.7f, false), MakePatch(17, 3.2f, false) };
+		// Detailstufe Mittel: weniger Halme je Stueck (68 % je Achse, etwa halbe Dichte).
+		const int32 Percent = (Detail <= 1) ? 68 : 100;
+		auto Sides = [Percent](int32 Side) { return FMath::Max(4, (Side * Percent + 50) / 100); };
+		const FMeshDescription Lods[] = {
+			MakePatch(Sides(56), 0.95f, true), MakePatch(Sides(34), 1.7f, false), MakePatch(Sides(17), 3.2f, false)
+		};
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer);
 		Mesh->bAllowCPUAccess = true;
-		Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Gras"), TEXT("Gras")));
+		// Der dritte Parameter (ImportedMaterialSlotName) existiert nur mit Editor-Daten.
+#if WITH_EDITORONLY_DATA
+		FStaticMaterial Gras(nullptr, TEXT("Gras"), TEXT("Gras"));
+#else
+		FStaticMaterial Gras(nullptr, TEXT("Gras"));
+#endif
+		// UpdateUVChannelData ist Editor-only. Im ausgelieferten Build muss die Dichte
+		// fuer das Textur-Streaming (T_Grass_Color) von Hand gesetzt werden, sonst
+		// bleibt der Kanal leer (Ensure in GetUVChannelData, Streaming ohne Mass).
+		// UV0 spannt sich ueber ein Stueck von PatchSize uu.
+		Gras.UVChannelData = FMeshUVChannelInfo(PatchSize);
+		Mesh->GetStaticMaterials().Add(Gras);
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bFastBuild = true;
 		Params.bBuildSimpleCollision = false;
@@ -108,10 +127,20 @@ void BFGrass::Build(UWorld* World)
 		UE_LOG(LogTemp, Warning, TEXT("Rasen: M_BFGrass fehlt, keine Halme"));
 		return;
 	}
+	// L2: Detailstufe aus den Einstellungen (0 = Niedrig: aus, 1 = Mittel, 2 = Hoch).
+	// -autoshot (Visreg) sieht immer die volle Stufe, unabhaengig von der Datei.
+	const bool bAutoShot = FParse::Param(FCommandLine::Get(), TEXT("autoshot"));
+	const int32 Detail = bAutoShot ? BFGraphics::DefaultDetailLevel : BFGraphics::ClampDetail(G_BFSettings.DetailLevel);
+	if (Detail <= 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("Rasen: aus (Detailstufe Niedrig)"));
+		return;
+	}
 	AActor* Actor = World->SpawnActor<AActor>();
 	if (!Actor) return;
+	Actor->Tags.Add(TEXT("BFGrass"));
 	UHierarchicalInstancedStaticMeshComponent* Grass = NewObject<UHierarchicalInstancedStaticMeshComponent>(Actor);
-	UStaticMesh* Mesh = MakePatchMesh(Grass);
+	UStaticMesh* Mesh = MakePatchMesh(Grass, Detail);
 	if (!Mesh) { Actor->Destroy(); return; }
 	Actor->SetRootComponent(Grass);
 	Grass->SetStaticMesh(Mesh);
@@ -140,6 +169,22 @@ void BFGrass::Build(UWorld* World)
 	}
 	Grass->AddInstances(Patches, false);
 	Grass->RegisterComponent();
-	UE_LOG(LogTemp, Log, TEXT("Rasen: %d Stuecke, Dreiecke je Stueck %d/%d/%d"), Patches.Num(),
+	UE_LOG(LogTemp, Log, TEXT("Rasen: Detailstufe %s, %d Stuecke, Dreiecke je Stueck %d/%d/%d"), *BFGraphics::DetailLabel(Detail), Patches.Num(),
 		Mesh->GetNumTriangles(0), Mesh->GetNumTriangles(1), Mesh->GetNumTriangles(2));
+}
+
+void BFGrass::Rebuild(UWorld* World)
+{
+	if (!World) return;
+	// Erst sammeln, dann zerstoeren (Iterator nicht waehrend des Aenderns nutzen).
+	TArray<AActor*> Old;
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("BFGrass"))) Old.Add(*It);
+	}
+	for (AActor* A : Old)
+	{
+		if (IsValid(A)) A->Destroy();
+	}
+	Build(World);
 }

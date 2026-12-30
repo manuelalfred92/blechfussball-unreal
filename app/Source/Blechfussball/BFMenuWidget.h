@@ -46,6 +46,7 @@ public:
 	// bFromPause: "Speichern und zurueck" fuehrt in die Pause (sonst Hauptmenue).
 	void ShowSettings(bool bFromPause = false);
 	void ShowCameraSettings(); // Einstellungen -> Kamera
+	void ShowGraphicsSettings(); // L2: Einstellungen -> Grafik
 	// Issue #4: Garage-Seite mit 3D-Vorschau; ReturnTarget 0 = Hauptmenue, 1 = Lobby.
 	void ShowGarage(int32 ReturnTarget);
 	// Belegung Tastatur (bGamepad=false) oder Controller (bGamepad=true);
@@ -75,6 +76,7 @@ public:
 	UPROPERTY() UVerticalBox* ControlsPanel = nullptr;
 	UPROPERTY() UVerticalBox* SettingsPanel = nullptr;
 	UPROPERTY() UVerticalBox* CameraPanel = nullptr;
+	UPROPERTY() UVerticalBox* GraphicsPanel = nullptr;
 	UPROPERTY() UVerticalBox* GaragePanel = nullptr;
 	UPROPERTY() UImage* GaragePreviewImage = nullptr;
 	UPROPERTY() UTextBlock* GarageNameLabel = nullptr;
@@ -138,6 +140,17 @@ public:
 	UPROPERTY() UTextBlock* CameraTransitionLabel = nullptr;
 	UPROPERTY() UTextBlock* CameraShakeLabel = nullptr;
 	UPROPERTY() UTextBlock* NameTagLabel = nullptr;
+	UPROPERTY() UTextBlock* GraphicsResLabel = nullptr;
+	UPROPERTY() UTextBlock* GraphicsFpsLabel = nullptr;
+	UPROPERTY() UTextBlock* GraphicsTsrLabel = nullptr;
+	UPROPERTY() UTextBlock* GraphicsDetailLabel = nullptr;
+	UPROPERTY() UTextBlock* GraphicsRtLabel = nullptr;
+	// L2/L8: Auswahl im Grafik-Panel, erst mit "Speichern und zurück" uebernommen.
+	int32 PendingScreenRes = 0;
+	int32 PendingFpsLimit = 120;
+	int32 PendingTsrStage = 0;
+	int32 PendingDetail = 2;
+	int32 PendingRayTracing = 0;
 	// USlider::OnValueChanged (dynamischer Delegate, Bindung in BuildTree).
 	UFUNCTION() void HandleSettingsSliderChanged(float Value);
 	// P15c: Reentranzschutz, waehrend der Handler den Regler auf den Schritt setzt.
@@ -156,6 +169,7 @@ private:
 	UButton* MakeButton(UPanelWidget* Parent, const FString& Label, TFunction<void()> Handler, float Width = 340.f, UTextBlock** OutLabel = nullptr);
 	void RefreshDevModeLabel();
 	void RefreshSettingsLabels();
+	void RefreshGraphicsLabels();
 	// Reglerwert auf den festen Schritt des jeweiligen Reglers runden und
 	// auf dessen Bereich klemmen; Anzeige und Speichern nutzen dieselbe
 	// Funktion, damit beide uebereinstimmen.

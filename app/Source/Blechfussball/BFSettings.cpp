@@ -1,6 +1,7 @@
 #include "BFSettings.h"
 #include "BFProfile.h"
 #include "BFCarCatalog.h"
+#include "BFGraphics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -44,6 +45,11 @@ void BFSettingsData::Load()
 			else if (Key == TEXT("CameraShake")) bCameraShake = (Value == TEXT("1"));
 			else if (Key == TEXT("Sensitivity")) Sensitivity = ToF(Value);
 			else if (Key == TEXT("BallStyle")) BallStyle = FMath::Clamp(FCString::Atoi(*Value), 0, 1);
+			else if (Key == TEXT("ScreenRes")) ScreenRes = BFGraphics::ClampStoredResolution(FCString::Atoi(*Value));
+			else if (Key == TEXT("FpsLimit")) FpsLimit = BFGraphics::ClampFpsLimit(FCString::Atoi(*Value));
+			else if (Key == TEXT("TsrStage")) TsrStage = BFGraphics::ClampTsrStage(FCString::Atoi(*Value));
+			else if (Key == TEXT("DetailLevel")) DetailLevel = BFGraphics::ClampDetail(FCString::Atoi(*Value));
+			else if (Key == TEXT("RayTracing")) RayTracing = BFGraphics::ClampRayTracing(FCString::Atoi(*Value));
 			else if (Key == TEXT("NameTagScale")) NameTagScale = BFClampNameTagScale(ToF(Value));
 			else if (Key == TEXT("Demolition")) bDemolition = (Value == TEXT("1"));
 			else if (Key == TEXT("Profile")) { Profile = Value; bProfileSeen = true; }
@@ -78,6 +84,7 @@ void BFSettingsData::Save() const
 		CameraStiffness, CameraSwivelSpeed, CameraTransitionSpeed, bCameraShake ? 1 : 0);
 	Text += FString::Printf(TEXT("CarModel=%d\n"), CarModel);
 	Text += FString::Printf(TEXT("BallStyle=%d\n"), BallStyle);
+	Text += FString::Printf(TEXT("ScreenRes=%d\nFpsLimit=%d\nTsrStage=%d\nDetailLevel=%d\nRayTracing=%d\n"), ScreenRes, FpsLimit, TsrStage, DetailLevel, RayTracing);
 	Text += FString::Printf(TEXT("NameTagScale=%0.2f\n"), BFClampNameTagScale(NameTagScale));
 	Text += FString::Printf(TEXT("Demolition=%d\n"), bDemolition ? 1 : 0);
 	Text += BFSerializeKeyBindings(KeyBindings);
