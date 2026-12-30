@@ -265,6 +265,17 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - `physiktest.ps1` 91/91 (Test `Settings.Graphics` um die vier Stufen erweitert); `leistungstest.ps1` hat neu `-ExtraArgs` (für `-bf.RT=`). Windows-Shipping 30.12.2026 neu gebaut (`dist\Win64`); Linux-Shipping noch ohne RT-Option (Stand L4).
 - Vom Nutzer abgenommen (30.12.2026 „passt alles“). Offen: Hardware ohne RT nicht physisch erprobt (Knopf ausgeblendet); ProceduralMesh-Teile: Engine-seitig ist RT-Geometrie für ProceduralMeshComponent aktiv (`r.RayTracing.Geometry.ProceduralMeshes`, Standard 1), visueller Nachweis in den RT-Spiegeln steht aus; Linux-Shipping noch ohne RT-Option.
 
+## Release v0.1.8-alpha (30.12.2026)
+
+- Code-Commit `230bf4d`: L2 Grafikmenü (inkl. Rasen-Fix in `BFGrass`), L4 SM6 (Nanite aus), L8 Raytracing-Option, Keiler (10 Modelle), G6-Baseline 45 Bilder; die Feld-Optik/Außenlinien waren bereits in `be2617c`/`ae856a7` committet.
+- Vor dem Commit geprüft: `physiktest.ps1` 91/91 (31 Messwerte), `nettest.ps1` PASS, `visregtest.ps1` PASS (45 Bilder, 0 Abweichungen).
+- Shipping-Builds aus `230bf4d`: `tools\package.ps1 -Platform Win64` (BUILD SUCCESSFUL, 102 s) und `-Platform Linux` (BUILD SUCCESSFUL, 286 s; Cross-Toolchain `LINUX_MULTIARCH_ROOT` gesetzt).
+- Pakete: `NOTICES.txt` in `dist\Win64` und `dist\Linux` um `CREDITS.md` ergänzt (Keiler-Block). Win64-ZIP (ohne .pdb, Top-Ordner `Blechfussball-Alpha-Win64`), Linux-tar.gz in WSL erzeugt (ohne *.debug/*.sym, Top-Ordner `Blechfussball-Alpha-Linux-x64`; erster Versuch mit Windows-tar verlor das Ausführungsbit -> in WSL neu gebaut), `.deb` und AppImage per `app/tools/package_linux_packages.sh 0.1.8-alpha1`.
+- Geprüft: Windows-Shipping `-autoshot` Exit 0 (Kickoff/Fahrt-Bilder 14:46); WSL-Startproben (tar.gz, .deb entpackt, AppImage `--appimage-extract-and-run`) je bis Timeout (Exit 124, kein Absturz); `.deb` ohne für alle beschreibbare Dateien (0). Kein Lauf auf echtem Linux-Desktop.
+- SHA-256: Win64.zip `b99c6c426355dce09e4dd5de8ed131219cec92ecf3c096be39a5ac3de2ec5eaf` (405.189.491), Linux.tar.gz `605a4443205a619db1b046c563688a1163fe32d828b2af18b28b9f6763d06602` (429.175.607), .deb `9a790a2425b2aada1e0d5ae6783a25ed9e8968effa7b3fba343e8b1cb946cd07` (392.819.384), AppImage `08d3359e8d11ab373befd528472658d5b776b9c16f303d641d36716781c76604` (412.219.896).
+- Veroeffentlicht: Pre-Release `v0.1.8-alpha` auf GitHub (privat) mit allen vier Paketen; README-Downloadlinks auf v0.1.8-alpha umgestellt.
+- Offen: Sicht-/Fahrabnahme der Nutzer (Keiler abgenommen; RT-Stufen abgenommen); Vulkan-Lauf auf echtem Linux-Desktop; Hardware ohne SM6/RT.
+
 ## Nachtrag 30.12.2026: eigenes Auto "Keiler"
 - Neues waehlbares Sichtmodell Index 9 (Garage, -bf.Car=9), Standard bleibt Polvora. Eigenes Erzeugnis: 	ools/art/gen_car_keiler.py -> own_cars/keiler.glb (Blender), Form um die Octane-Hitbox gebaut (123,8 x 86,6 x 57,1; Raeder exakt an den Physikachsen, vorn r 12,5, hinten r 15). Passung 	ools/art/check_hitbox_fit.py: mittlerer Ballabstand 10,8 (Standardauto 21,7), Achsversatz 0. Metalliclack: Metall 0,85, Rauheit 0,26, Klarlack; BodyGlow 0,15; keine Flakes.
 - convert_cars.py: Liste OWN (eigene Modelle, 4096er-Texturen, keine Verkleinerung/Streckung, Platzierung unveraendert), CARS + keiler; import_cars.py: BODY_GLOW. BFCarCatalog.h neu erzeugt (10 Modelle; Standard-Zeile auf aktuelle Polvora-Masse aktualisiert: Raeder r 9,599, Dach 44,1). Gebacken: out/cars/keiler (64.584 Dreiecke), importiert nach /Game/Cars/Pack/keiler (14 Assets).
