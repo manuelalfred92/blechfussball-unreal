@@ -343,3 +343,8 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - `tools\visregtest.ps1 -UpdateBaseline`: 61 Bilder in `app\.ai\grafik\baseline` (5 Stadionszenen day, night, wall, corner, post; 56 Garagenbilder: 14 Modelle × 2 Teams × hoch/quer). Lauf am 31.12.2026 12:47, Commit `dac9c07`, 0 uncommittete Dateien unter Source/Content. Die vorherige Baseline hatte 45 Bilder; Abweichungen damals wegen L10-Licht, Garagenlicht und neuer Autos erwartet.
 - Kontrolllauf `tools\visregtest.ps1 -SkipBuild`: „VISREG PASS (61 Bilder, 0 Abweichungen; Baseline dac9c07 vom 2026-12-31 12:47)“.
 - Die Bildraten-Nachmessung nach L10 ist noch offen. Release v0.1.9-alpha enthält diesen Stand (Commit `dac9c07`, Tag `v0.1.9-alpha`).
+
+## Nachtrag 31.12.2026: Bildrate nach L10 gemessen
+- Zwei Laeufe je Konfiguration (`tools\leistungstest.ps1`, Editor, `-csvGpuStats`, 15-s-Fenster, Modellserver entladen, Label `l10-nachher` und `l10-nachher-wdh`): 1440p 154,3 / 163,3 FPS (vorher 158,2), 4K nativ 81,9 / 86,7 (84,4), 4K nativ Nacht 71,5 / 77,5 (76,4). GPU-Zeit 1440p 5,72 / 5,40 ms (vorher 5,47), 4K 11,37 / 10,92 (10,93), Nacht 13,16 / 12,27 (12,40).
+- Ergebnis: kein systematischer Rueckgang; die Streuung zwischen zwei Laeufen (bis 5,6 % FPS) ist groesser als der Abstand zum Vorher-Wert (Nacht im Mittel -2,5 %). Grenzen: nur ein Vorher-Lauf, Editor statt Paket, Nachher-Stand enthaelt neben L10 auch Hitbox-Klassen und die neuen Autos. Details `plan\LEISTUNG.md`.
+- Offen bleibt nur die manuelle Fahrabnahme der vier neuen Autos durch den Nutzer; Linux-Lauf auf echtem Desktop und Hardware ohne SM6/RT weiterhin nicht physisch geprueft.

@@ -159,3 +159,15 @@ Rasen-A/B im Detail: 1440p mit Rasen 158,2 FPS / 5,47 ms GPU, ohne Rasen 171,5 F
 - `tools\visregtest.ps1 -UpdateBaseline`: 61 Bilder in `app\.ai\grafik\baseline` (5 Stadionszenen day, night, wall, corner, post; 56 Garagenbilder: 14 Modelle × 2 Teams × hoch/quer), Lauf am 31.12.2026 12:47, Commit `dac9c07`, 0 uncommittete Dateien unter Source/Content. Vorherige Baseline: 45 Bilder; Abweichungen damals wegen L10-Licht, Garagenlicht und neuer Autos erwartet.
 - Kontrolllauf `tools\visregtest.ps1 -SkipBuild`: „VISREG PASS (61 Bilder, 0 Abweichungen; Baseline dac9c07 vom 2026-12-31 12:47)“.
 - Die Bildraten-Nachmessung nach L10 ist noch offen. Release v0.1.9-alpha enthält diesen Stand (Commit `dac9c07`, Tag `v0.1.9-alpha`).
+
+## Bildrate nach L10 (31.12.2026, Commit 96ad553, Modellserver entladen)
+- Methode wie bei der GPU-Aufschluesselung: `tools\leistungstest.ps1 -Label l10-nachher -Nur "1440p,4K-nativ,4K-nativ-Nacht" -ExtraArgs "-csvGpuStats"`, danach zur Streuung ein zweiter Lauf mit Label `l10-nachher-wdh` (Editor, 15-s-Fenster, je ein Lauf). `llama-server` war beendet, kein Editor/Spiel lief.
+
+| Konfiguration | Vorher (30.12.) | Nachher Lauf 1 | Nachher Lauf 2 | GPU ms vorher / Lauf 1 / Lauf 2 |
+|---|---|---|---|---|
+| 1440p | 158,2 FPS / 6,32 ms | 154,3 FPS / 6,48 ms | 163,3 FPS / 6,12 ms | 5,47 / 5,72 / 5,40 |
+| 4K nativ | 84,4 FPS / 11,85 ms | 81,9 FPS / 12,20 ms | 86,7 FPS / 11,53 ms | 10,93 / 11,37 / 10,92 |
+| 4K nativ, Nacht | 76,4 FPS / 13,09 ms | 71,5 FPS / 13,99 ms | 77,5 FPS / 12,91 ms | 12,40 / 13,16 / 12,27 |
+
+- Befund: kein systematischer Leistungsrueckgang durch L10. Die beiden Nachher-Laeufe streuen um bis zu 5,6 % FPS (1440p 154,3 zu 163,3), mehr als der Abstand zum Vorher-Wert; der Nacht-Mittelwert 74,5 FPS liegt 2,5 % unter 76,4. Die Bildzeiten folgen demselben Muster (1440p 6,48/6,12 zu 6,32 ms, 4K 12,20/11,53 zu 11,85 ms, Nacht 13,99/12,91 zu 13,09 ms).
+- Grenzen: je ein Lauf vor und zwei nach der Aenderung, nur Editor (kein gepacktes Paket), Nachher-Stand enthaelt neben L10 auch Hitbox-Klassen je Auto und die vier neu gebauten Autos (Nanite aus); der Lauf ist daher kein isolierter L10-Vergleich. Der frueher notierte FPS-Hinweis mit `llama-server` bleibt fuer jene Laeufe gueltig.
