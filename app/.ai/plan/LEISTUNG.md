@@ -153,3 +153,9 @@ Rasen-A/B im Detail: 1440p mit Rasen 158,2 FPS / 5,47 ms GPU, ohne Rasen 171,5 F
 - **Lumen-Reflexionen aus** testweise `r.ReflectionMethod=0`: Bild praktisch gleich (Tag 7,5 %, Nacht 3,9 % Pixel > 8/255 gegen `1`), sichtbar nur subtile Spiegelungen an Glas/Lack.
 - **FPS-Hinweis:** Alle Laeufe ab 22:24 Uhr liefen, waehrend ein lokaler Modellserver (`llama-server`, Muse-Glimmer, 18,6 GB VRAM) aktiv war; die FPSAVG-Werte dieser Laeufe (15–64 FPS bei 4K) sind dadurch nicht mit den Vorher-Werten (74–84 FPS) vergleichbar und werden nicht gewertet. Die Bildvergleiche bleiben gueltig.
 - Ergebnis: Projektstand wieder `r.ReflectionMethod=1`, kein `r.DynamicGlobalIlluminationMethod`, kein `r.GenerateMeshDistanceFields`; keine Lumen-Option im Menue (Lumen-GI bleibt aus, Lumen-Reflexionen unveraendert; damit nichts doppelt zu L8).
+
+## G6-Bildvergleichsstand nach L10 (31.12.2026, Commit dac9c07)
+- Nutzerauftrag 31.12.2026 „alle Punkte abarbeiten“: L10-Stadionlicht und die vier neuen Autos sind für die Vergleichsbasis übernommen; die manuelle Fahrabnahme durch den Nutzer bleibt offen.
+- `tools\visregtest.ps1 -UpdateBaseline`: 61 Bilder in `app\.ai\grafik\baseline` (5 Stadionszenen day, night, wall, corner, post; 56 Garagenbilder: 14 Modelle × 2 Teams × hoch/quer), Lauf am 31.12.2026 12:47, Commit `dac9c07`, 0 uncommittete Dateien unter Source/Content. Vorherige Baseline: 45 Bilder; Abweichungen damals wegen L10-Licht, Garagenlicht und neuer Autos erwartet.
+- Kontrolllauf `tools\visregtest.ps1 -SkipBuild`: „VISREG PASS (61 Bilder, 0 Abweichungen; Baseline dac9c07 vom 2026-12-31 12:47)“.
+- Die Bildraten-Nachmessung nach L10 ist noch offen. Release v0.1.9-alpha enthält diesen Stand (Commit `dac9c07`, Tag `v0.1.9-alpha`).

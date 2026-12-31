@@ -337,3 +337,9 @@ Grundlage: offene Issues #1 Tastenbelegung Maus, #2 zerstörung, #3 Nametags (`g
 - Release-Pakete v0.1.3 bis v0.1.6 (Ball ohne Lizenz enthalten) von GitHub entfernt.
 - Mit dem Release gilt das L10-Stadionlicht als ausgeliefert; ausdrueckliche Abnahme und neue G6-Baseline (61 Bilder) offen.
 - Code-Commit `9d61d34`. Windows- und Linux-Shipping sowie alle vier Pakete neu gebaut; `physiktest.ps1` 92/92, `nettest.ps1` PASS, `assetgate.ps1` OK, Windows-Autoshot Exit 0, WSL-Startproben mit `-nullrhi` je Exit 124 (Zeitlimit, kein Absturz). SHA-256 in den Release-Notes.
+
+## Nachtrag 31.12.2026: G6-Bildvergleichsstand neu aufgenommen
+- Nutzerauftrag 31.12.2026 „alle Punkte abarbeiten“: L10-Stadionlicht und die vier neuen Autos sind für die Vergleichsbasis übernommen; die manuelle Fahrabnahme durch den Nutzer bleibt offen.
+- `tools\visregtest.ps1 -UpdateBaseline`: 61 Bilder in `app\.ai\grafik\baseline` (5 Stadionszenen day, night, wall, corner, post; 56 Garagenbilder: 14 Modelle × 2 Teams × hoch/quer). Lauf am 31.12.2026 12:47, Commit `dac9c07`, 0 uncommittete Dateien unter Source/Content. Die vorherige Baseline hatte 45 Bilder; Abweichungen damals wegen L10-Licht, Garagenlicht und neuer Autos erwartet.
+- Kontrolllauf `tools\visregtest.ps1 -SkipBuild`: „VISREG PASS (61 Bilder, 0 Abweichungen; Baseline dac9c07 vom 2026-12-31 12:47)“.
+- Die Bildraten-Nachmessung nach L10 ist noch offen. Release v0.1.9-alpha enthält diesen Stand (Commit `dac9c07`, Tag `v0.1.9-alpha`).
