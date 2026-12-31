@@ -144,6 +144,31 @@ namespace BFConfig
 	constexpr float OctaneWheelRearX = -33.75f;
 	constexpr float OctaneWheelRearY = 29.5f;
 	constexpr float OctaneWheelWidth = 14.f; // 2 * HALF_WIDE aus tools/art/gen_car_v2.py
+
+	// Hitbox-Klassen (nur Hitbox-Modus 0): jedes Auto traegt eine davon
+	// (FBFCarModel::Hitbox). Werte = CAR_CONFIG_* der RocketSim-Bibliothek,
+	// geprueft in Adapter.CarHitboxes; FloorZ dort gemessen (Ruhelage).
+	// tools/art/hitbox.py liest die Zeilen: je Klasse eine Zeile, nur Zahlen.
+	struct FBFHitbox
+	{
+		float Length, Width, Height, OffsetX, OffsetZ;
+		float FrontRadius, FrontX, FrontY;
+		float RearRadius, RearX, RearY;
+		float FloorZ; // Boden relativ zum Sim-Ursprung
+	};
+	constexpr int32 HitboxClassCount = 6;
+	inline constexpr FBFHitbox HitboxClasses[HitboxClassCount] = {
+		{ 120.507f, 86.699f, 38.659f, 13.876f, 20.755f, 12.5f, 51.25f, 25.9f, 15.0f, -33.75f, 29.5f, -17.01f }, // 0 octane
+		{ 130.427f, 85.780f, 33.800f, 9.000f, 15.750f, 12.0f, 50.30f, 31.1f, 13.5f, -34.75f, 33.0f, -17.07f }, // 1 dominus
+		{ 131.320f, 87.170f, 31.894f, 9.009f, 12.094f, 12.5f, 49.97f, 27.8f, 17.0f, -35.43f, 20.28f, -18.67f }, // 2 plank
+		{ 133.992f, 83.021f, 32.800f, 12.500f, 11.750f, 13.5f, 51.50f, 26.67f, 15.0f, -35.75f, 35.0f, -18.36f }, // 3 breakout
+		{ 129.519f, 84.688f, 36.659f, 13.876f, 20.755f, 12.5f, 51.25f, 25.9f, 15.0f, -34.00f, 29.5f, -17.03f }, // 4 hybrid
+		{ 123.220f, 79.210f, 44.159f, 11.376f, 21.505f, 15.0f, 51.25f, 25.9f, 15.0f, -33.75f, 29.5f, -18.81f }, // 5 merc
+	};
+	inline const FBFHitbox& BFGetHitbox(int32 Class)
+	{
+		return HitboxClasses[(Class >= 0 && Class < HitboxClassCount) ? Class : 0];
+	}
 	// P11-3: Hitbox Modus 1 (-bf.HitboxMode=1, custom-Profil) - passend zum
 	// x1,10-Sichtmodell: 209 x 116,6 x 57,1 uu, Versatz (13,876/0/43,95).
 	// Unterkante 15,4 uu ueber SimPos (14 uu ueber Octane-Unterkante gegen
@@ -474,5 +499,5 @@ namespace BFConfig
 	// Sim-Schritts gelten als Teleport (Reset/Kickoff/Respawn).
 	constexpr float CarRenderSnapDistance = 2.f * BoostMaxSpeed / TickRate;  // 76,7 uu
 	constexpr float BallRenderSnapDistance = 2.f * BallMaxSpeed / TickRate;  // 200 uu
-	constexpr int32 ProtocolVersion = 6; // 4: Autowahl (CarModel); 5: Arena Originalmass (P13); 6: Pfostenrundung, Ballwahl des Hosts
+	constexpr int32 ProtocolVersion = 7; // 4: Autowahl (CarModel); 5: Arena Originalmass (P13); 6: Pfostenrundung, Ballwahl des Hosts; 7: Autos 10-13, Hitbox-Klassen
 }

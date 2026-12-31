@@ -1,6 +1,7 @@
 .godot/
 build/
 *.tmp
+__pycache__/
 # Unreal Engine / Build-Artefakte
 app/Binaries/
 app/Build/

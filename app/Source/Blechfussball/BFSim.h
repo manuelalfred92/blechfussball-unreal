@@ -188,6 +188,7 @@ public:
 	TArray<FSimCar> Cars;
 	TArray<FSimPad> Pads;
 	TArray<FString> Names;
+	TArray<int32> CarHitboxes; // Hitbox-Klasse je Slot, vor Setup setzen (fehlend = Octane)
 	// Training
 	bool bTraining = false;
 	int32 TrainingMode = 0; // 0 frei, 1 Schuss, 2 Flanke

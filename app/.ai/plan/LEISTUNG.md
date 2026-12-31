@@ -114,3 +114,42 @@ Development-Paket `dist\Perf`, je Stufe `leistungstest.ps1 -Nur "1440p,4K-nativ"
 - AUS entspricht dem SM6-Stand ohne RT (166,7 / 87,4): mitgekochte RT-Shader kosten im AUS-Betrieb nichts.
 - Hardware-Raytracing kostet ~16-17 %; die LightingMode-Stufen (0/1/2) liegen in diesem Szenario innerhalb der Messstreuung.
 - Grenzen wie oben (ein Lauf je Konfiguration).
+
+## L10 Licht und Schatten: GPU-Aufschluesselung vor Aenderungen (30.12.2026, Stand 2cb44e2 + L9-Inhalt)
+
+Methode: `tools\leistungstest.ps1 -Label l10-gpu -Nur "1440p,4K-nativ,4K-nativ-Nacht" -ExtraArgs "-csvGpuStats"` (Editor, 15-s-Fenster, ein Lauf je Konfiguration). `-csvGpuStats` setzt `r.GPUCsvStatsEnabled=1`; der CSV-Profiler schreibt dann die GPU-Pass-Zeiten `GPU/*`. Summe der GPU-Paesse = GPUTime (Abweichung 0,02-0,10 ms). Rasen zusaetzlich per A/B-Lauf `-ExtraArgs "-bf.Rasen=0 -csvGpuStats"` (1440p, 4K nativ, Label `l10-gpu-rasen0`).
+
+| Posten | 1440p | 4K nativ | 4K nativ, Nacht |
+|---|---|---|---|
+| Frame / FPS | 6,32 ms / 158,2 | 11,85 ms / 84,4 | 13,09 ms / 76,4 |
+| GPUTime | 5,47 ms | 10,93 ms | 12,40 ms |
+| **Schatten** (ShadowProjection + ShadowDepths) | 0,577 (10,5 %) | 1,209 (11,1 %) | 2,372 (19,1 %) |
+| - ShadowProjection / ShadowDepths | 0,448 / 0,129 | 0,982 / 0,227 | 1,983 / 0,389 |
+| **Licht** (Lights + RenderDeferredLighting + LightGrid) | 0,869 (15,9 %) | 1,476 (13,5 %) | 1,875 (15,1 %) |
+| - Lights / RenderDeferredLighting / LightGrid | 0,691 / 0,142 / 0,036 | 1,241 / 0,182 / 0,053 | 1,594 / 0,214 / 0,067 |
+| **Glas** (Translucency + TranslucentLighting) | 0,194 (3,5 %) | 0,152 (1,4 %) | 0,180 (1,5 %) |
+| **Rasen** (A/B `-bf.Rasen=0`, GPUTime-Differenz) | ~0,55 (10 %) | ~0,49 (4,5 %) | nicht gemessen |
+| TSR (TemporalSuperResolution) | 1,669 (30,5 %) | 3,619 (33,1 %) | 3,386 (27,3 %) |
+| SSAO (SSAO + SSAOSetup) | 0,397 (7,3 %) | 1,553 (14,2 %) | 1,485 (12,0 %) |
+| Basepass (davon Rasen laut A/B: 0,309 / 0,410) | 0,575 | 0,883 | 0,853 |
+| Post (Postprocessing + MotionBlur + Fog) | 0,403 | 0,781 | 0,901 |
+| Reflexionen (ReflectionEnvironment) | <0,01 | 0,219 | 0,260 |
+| Rest (Prepass, HZB, Velocities, Unaccounted, ...) | 0,743 | 0,966 | 0,956 |
+
+Rasen-A/B im Detail: 1440p mit Rasen 158,2 FPS / 5,47 ms GPU, ohne Rasen 171,5 FPS / 4,92 ms GPU (Basepass 0,575 -> 0,266; TSR 1,669 -> 1,377); 4K mit Rasen 84,4 FPS / 10,93 ms, ohne 87,0 FPS / 10,44 ms (Basepass 0,883 -> 0,473; TSR 3,619 -> 3,522; ShadowDepths 0,227 -> 0,162).
+
+### Befund
+- Groesster GPU-Posten ist TSR (27-33 %), danach je nach Aufloesung SSAO (7-14 %), Licht (14-16 %) und Schatten (11 % Tag, 19 % Nacht; nachts steigt ShadowProjection auf 1,98 ms, vermutlich die vier Flutlicht-Punktlichter).
+- Glas ist klein (1,4-3,5 %); der Translucency-Pass enthaelt auch die Pad-Leuchtsaeulen.
+- Rasen kostet ~0,5 ms GPU (1440p +8 % FPS, 4K +3 %), sichtbar im Basepass und indirekt in TSR.
+- Ansatzpunkte fuer L10: Schattenwurf fuer Tore/Tribuenen/Dach erhoeht ShadowDepths/ShadowProjection (gegenfinanzieren, Aufhelllichter neu abstimmen); Lumen-Option wirkt auf Lights/RenderDeferredLighting.
+- Grenzen: ein Lauf je Konfiguration; Pass-Zeiten sind Engine-Mittel aus GPU-Timestamps; Rasen nur per Differenz; die Kategorien sind Summen benannter Paesse.
+
+### Lumen-Test (30.12.2026, nur Test, nicht uebernommen)
+
+- Ausgangslage: `r.DynamicGlobalIlluminationMethod` ist im Projekt nicht gesetzt (Engine-Standard 0 = None), Lumen ist nur ueber `r.ReflectionMethod=1` (Lumen-Reflexionen) aktiv.
+- **Lumen indirektes Licht** testweise `r.DynamicGlobalIlluminationMethod=1`: Bildschirmwarnung „Lumen is enabled, but has no ray tracing data and won't operate correctly. Either configure Lumen to use Software distance field ray tracing and enable 'Generate Mesh Distancefields' in project settings or configure Lumen to use Hardware Ray Tracing and enable 'Support Hardware Ray Tracing' in project settings." Bild sonst nahezu unveraendert (gesamt 102,6 statt 103,0).
+- Mit zusaetzlich `r.GenerateMeshDistanceFields=True`: erste Laeufe „Preparing Textures / Mesh Distance Fields / Mesh Cards"; auch der warme Lauf deutlich dunkler (gesamt 84,1 statt 103,0; Feld/Mitte 107,1 statt 134,5; Nahfeld 63,6 statt 88,2 – Lumen-Skylight-Occlusion unter dem Dach) und nicht fertig vorbereitet. Fuer die handabgestimmte Ausleuchtung (Bounce/Fill/Flutlicht) kein Drop-in; nicht uebernommen.
+- **Lumen-Reflexionen aus** testweise `r.ReflectionMethod=0`: Bild praktisch gleich (Tag 7,5 %, Nacht 3,9 % Pixel > 8/255 gegen `1`), sichtbar nur subtile Spiegelungen an Glas/Lack.
+- **FPS-Hinweis:** Alle Laeufe ab 22:24 Uhr liefen, waehrend ein lokaler Modellserver (`llama-server`, Muse-Glimmer, 18,6 GB VRAM) aktiv war; die FPSAVG-Werte dieser Laeufe (15–64 FPS bei 4K) sind dadurch nicht mit den Vorher-Werten (74–84 FPS) vergleichbar und werden nicht gewertet. Die Bildvergleiche bleiben gueltig.
+- Ergebnis: Projektstand wieder `r.ReflectionMethod=1`, kein `r.DynamicGlobalIlluminationMethod`, kein `r.GenerateMeshDistanceFields`; keine Lumen-Option im Menue (Lumen-GI bleibt aus, Lumen-Reflexionen unveraendert; damit nichts doppelt zu L8).

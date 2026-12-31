@@ -1,9 +1,11 @@
 r"""Baukasten fuer eigene Autos (gen_car_<id>.py): Netze, Karosserie, Raeder, Studio.
 
 Masse in uu: X vorn, Y links, Z ueber dem Boden, Ursprung = Mitte der Hitbox auf
-Bodenhoehe. Gezeichnet nach realen Massen, 26 uu = 1 m. Y-Angaben gelten fuer die
-echte Breite; W verbreitert die Karosserie (Richtung Hitbox), Lampen bleiben rund.
-Aufruf: ... --python gen_car_<id>.py -- <vorschau.png> [Breitenfaktor]
+Bodenhoehe. Gezeichnet wird in Entwurfsmassen (26 uu = 1 m); shape_to_hitbox() bringt
+das fertige Auto auf seine Hitbox-Klasse (hitbox.py): Raeder in Physikgroesse auf den Physikachsen,
+Breite ueber W, Laenge und Hoehe ueber Stuetzstellen. Runde Teile (lathe, Lampen,
+Spiegel) werden dabei nur verschoben und gleichmaessig vergroessert.
+Aufruf: ... --python gen_car_<id>.py -- <vorschau.png>
 Materialnamen steuern convert_cars.py: Paint* = Teamfarbe, *Glass, *light, Rim, Tire, Black.
 """
 import math
@@ -16,14 +18,22 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hitbox  # noqa: E402
+
 OUT = os.path.join(HERE, "own_cars")
-HALF_L, HALF_W = 60.25, 43.35
-BOX_Z = (18.435, 57.095)
-PHYSICS = ((37.374, 12.5), (-47.626, 15.0))  # Physikraeder, nur Anzeige
+CAR_ID = os.path.basename(sys.argv[sys.argv.index("--python") + 1])[len("gen_car_"):-3]
+BOX = hitbox.box(CAR_ID)
+HALF_L, HALF_W = BOX["half"][:2]
+BOX_Z = BOX["z"]
+PHYSICS = BOX["wheels"]  # Physikraeder vorn/hinten (X, Radius)
+WHEEL_WIDTH = (12.0, 15.0)
+ENDS = (HALF_L + 0.75, min(-HALF_L - 0.75, PHYSICS[1][0] - PHYSICS[1][1] - 2.4))  # Bug und Heck; das Heck deckt das Physikrad
 AXLES = {}  # f/r: (X, Radius, Reifenbreite), gesetzt mit axles()
 TRACK = {}  # Aussenkante der Raeder
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-W = float(ARGS[1]) if len(ARGS) > 1 else 1.0
+W = 1.0  # Breitenfaktor, setzt der Generator vor dem Import
+LATER = []  # Radhaeuser und Radlaeufe entstehen erst in Endmassen
 
 
 def axles(front, rear, outer):
@@ -141,7 +151,19 @@ def lathe(name, profile, n, mat, axis="Y", at=(0, 0, 0), rot=None):
         for i in range(n):
             j = (i + 1) % n
             f.append(tuple(dict.fromkeys([a[i % len(a)], a[j % len(a)], b[j % len(b)], b[i % len(b)]])))
-    return mesh(name, v, f, [mat])
+    o = mesh(name, v, f, [mat])
+    o["rigid"] = o.name
+    return o
+
+
+def rigid(fn):
+    """Alle Teile eines Aufrufs bilden eine starre Gruppe."""
+    def wrapped(name, *args, **kw):
+        before = set(car.objects)
+        fn(name, *args, **kw)
+        for o in set(car.objects) - before:
+            o["rigid"] = "group_" + name
+    return wrapped
 
 
 def sweep(name, pts, r, mat, sides=8, flat=1.0):
@@ -249,12 +271,32 @@ def cut(o, cutter):
     return o
 
 
-def wheel_wells(o, gap=1.5, mat="Black"):
+def wheel_wells(o, gap=1.2, mat="Black"):
+    LATER.append(lambda: _wheel_wells(o, gap, mat))
+
+
+def _wheel_wells(body, gap, mat):
+    """Radhaeuser schneiden: Karosserie und geschlossene Teile per Boolean, aufgelegte Flaechen per Punkt."""
+    inside = ("axle", "control_arm", "diff", "driveshaft", "shock")
     for x, r, w in AXLES.values():
         for s in (1, -1):
             y = TRACK["y"] - w - 1.6
-            cut(o, lathe("well", [(0, y * s), (r + gap, y * s), (r + gap, 80 * s), (0, 80 * s)], 72, mat, at=(x, 0, r)))
-    return o
+            for o in list(car.objects):
+                if o.name.startswith(inside) or "rigid" in o:
+                    continue
+                hit = [v.index for v in o.data.vertices if v.co.y * s > y and math.hypot(v.co.x - x, v.co.z - r) < r + gap]
+                if o is not body and not hit:
+                    continue
+                bm = bmesh.new()
+                bm.from_mesh(o.data)
+                if o is body or all(e.is_manifold for e in bm.edges):
+                    bm.free()
+                    cut(o, lathe("well", [(0, y * s), (r + gap, y * s), (r + gap, 80 * s), (0, 80 * s)], 72, mat, at=(x, 0, r)))
+                    continue
+                bm.verts.ensure_lookup_table()
+                bmesh.ops.delete(bm, geom=[bm.verts[i] for i in hit], context="VERTS")
+                bm.to_mesh(o.data)
+                bm.free()
 
 
 class Surface:
@@ -351,7 +393,11 @@ def rect(u0, u1, v0, v1):
     return [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
 
 
-def flare(name, axle, s, a0, a1, y_in, y_out, width, mat="Black", gap=1.3, steps=48, ends=0.6):
+def flare(*args, **kw):
+    LATER.append(lambda: _flare(*args, **kw))
+
+
+def _flare(name, axle, s, a0, a1, y_in, y_out, width, mat="Black", gap=1.0, steps=56, ends=0.6, bolts=False):
     """Radlauf: gerundetes Profil um den Radausschnitt."""
     ax, wr, _ = AXLES[axle]
     y_in, y_out = y_in * W, y_out * W
@@ -363,13 +409,18 @@ def flare(name, axle, s, a0, a1, y_in, y_out, width, mat="Black", gap=1.3, steps
         w, out = width * k, y_in + (y_out - y_in) * k
         prof = fillet([(0, y_in - 3), (0, out), (w * 0.6, out - 0.1), (w, y_in + (out - y_in) * 0.3), (w + 0.1, y_in - 3)], [0.1, 0.35, 0.8, 0.6, 0.1], True, 3)
         rings.append([(ax + (wr + gap + p.x) * math.cos(a), s * p.y, wr + (wr + gap + p.x) * math.sin(a)) for p in prof])
+    if bolts:
+        for a in (25, 50, 75, 105, 130, 155):
+            t, rad = math.radians(a), wr + gap + width * 0.6
+            lathe("bolt", [(0.4, 0), (0.4, 0.35), (0, 0.45)], 8, "Rim", "Y", (ax + rad * math.cos(t), (y_out - 0.1) * s, wr + rad * math.sin(t)), Matrix.Rotation(0 if s > 0 else math.pi, 3, "X"))
     return grid(name, rings, [mat])
 
 
+@rigid
 def round_lamp(name, at, r, d=(1, 0, 0), depth=1.6, halo=True, bezel="Chrome"):
     """Runder Scheinwerfer: Chromring, Reflektorschale, Linse und duenner Lichtring."""
     rot = Vector((1, 0, 0)).rotation_difference(Vector(d)).to_matrix()
-    lathe(name + "_case", [(r * 0.75, -depth), (r, -depth * 0.6), (r, 0.0)], 40, "Black", "X", at, rot)
+    lathe(name + "_case", [(0, -depth), (r * 0.75, -depth), (r, -depth * 0.6), (r, 0.0)], 40, "Black", "X", at, rot)
     lathe(name + "_bezel", [(r, -0.1), (r * 1.02, 0.18), (r * 0.94, 0.32), (r * 0.88, 0.1)], 40, bezel, "X", at, rot)
     lathe(name + "_bowl", [(r * 0.9, 0.12), (r * 0.72, -0.25), (r * 0.5, -0.5), (r * 0.42, -0.5)], 40, "Chrome", "X", at, rot)
     if halo:
@@ -377,6 +428,7 @@ def round_lamp(name, at, r, d=(1, 0, 0), depth=1.6, halo=True, bezel="Chrome"):
     lathe(name + "_lens", [(r * 0.48, -0.5), (r * 0.44, 0.05), (r * 0.26, 0.28), (0, 0.36)], 28, "Headlight", "X", at, rot)
 
 
+@rigid
 def mirror(name, base, at, s, size=(1.6, 3.2, 2.4), mat="Paint"):
     """Aussenspiegel: Arm, Gehaeuse, Spiegelglas nach hinten."""
     base, at = Vector(base), Vector(at)
@@ -495,12 +547,72 @@ def wheel(name, x, radius, width, s, style):
 
 # ---------------------------------------------------------------- Abschluss
 
-def finish(car_id, style):
+def lerp_map(nodes):
+    """Stueckweise lineare Abbildung aus (alt, neu), aufsteigend; aussen fortgesetzt."""
+    def f(v):
+        for (a, fa), (b, fb) in zip(nodes, nodes[1:]):
+            if v <= b or b == nodes[-1][0]:
+                return fa + (v - a) * (fb - fa) / (b - a)
+    return f
+
+
+def shape_to_hitbox(body, heights, lamp, waist=()):
+    """Entwurf auf die Hitbox bringen.
+
+    heights = Stuetzstellen (z alt, z neu); lamp = Massstab runder Teile;
+    waist = (x alt, Faktor): zusaetzliche Breite zwischen den Raedern.
+    """
+    objs = list(car.objects)
+    # Rohrrahmen: die Wanne ist kuerzer als der Radstand, daher alle Teile messen
+    xs = [v.co.x for o in (objs if waist else [body]) for v in o.data.vertices]
+    xn = [(min(xs), ENDS[1]), (AXLES["r"][0], PHYSICS[1][0]), (AXLES["f"][0], PHYSICS[0][0]), (max(xs), ENDS[0])]
+    fx, fz = lerp_map(xn), lerp_map(heights)
+    fy = lerp_map(sorted(waist)) if waist else (lambda x: 1.0)
+    clamp = (min(x for x, _ in waist), max(x for x, _ in waist)) if waist else (0, 0)
+
+    def move(p):
+        return Vector((fx(p.x), p.y * (fy(min(max(p.x, clamp[0]), clamp[1])) if waist else 1.0), fz(p.z)))
+
+    groups = {}
+    for o in objs:
+        if "rigid" in o:
+            groups.setdefault(o["rigid"], []).append(o)
+            continue
+        # An den Stuetzstellen schneiden: aufgelegte Teile bleiben genau auf der Aussenhaut.
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        for axis, nodes in (((1, 0, 0), [x for x, _ in xn[1:3]] + [x for x, _ in waist]), ((0, 0, 1), [z for z, _ in heights[1:-1]])):
+            for n in nodes:
+                bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-4, plane_co=[n * a for a in axis], plane_no=axis)
+        for v in bm.verts:
+            v.co = move(v.co)
+        bm.to_mesh(o.data)
+        bm.free()
+    for name, parts in groups.items():
+        pts = [v.co for o in parts for v in o.data.vertices]
+        mid = Vector([(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in range(3)])
+        new = move(mid)
+        reach = max(abs(p.y - mid.y) for p in pts) * lamp
+        if abs(new.y) + reach > HALF_W:  # Spiegel buendig mit der Hitbox
+            new.y = math.copysign(HALF_W - reach, new.y)
+        for o in parts:
+            for v in o.data.vertices:
+                v.co = new + (v.co - mid) * lamp
+    for k, (x, r), w in zip("fr", PHYSICS, WHEEL_WIDTH):
+        AXLES[k] = (x, r, w)
+    TRACK["y"] = HALF_W - 0.05
+    for job in LATER:
+        job()
+
+
+def finish(car_id, style, body, heights=None, lamp=1.0, waist=()):
     """Raeder, Pruefung, GLB, Studio-Szene, auf Wunsch Vorschaubilder."""
     for o in car.objects:
         z = [v.co.z for v in o.data.vertices]
         if min(z) < 1.0 or max(z) > BOX_Z[1] + 0.5:
             print("Error Lage", o.name, round(min(z), 1), round(max(z), 1))
+    if heights:
+        shape_to_hitbox(body, heights, lamp, waist)
     body = join(list(car.objects), car_id + "_body")
     wheels = [wheel(f"wheel_{k}{'l' if s > 0 else 'r'}", x, r, w, s, style) for k, (x, r, w) in AXLES.items() for s in (1, -1)]
     allo = [body] + wheels
@@ -582,7 +694,7 @@ def studio(car_id):
     cams = {}
     for name, at in {"front": (215, 165, 100), "rear": (-215, 165, 110), "side": (0, 300, 30), "nose": (285, 40, 60), "top": (0.1, 0, 330)}.items():
         cam = bpy.data.cameras.new(name)
-        cam.lens, cam.clip_end = 62, 8000
+        cam.lens, cam.clip_end = 72, 8000
         cams[name] = add("cam_" + name, cam, at, (0, 0, 25))
     cams["top"].rotation_euler = (0, 0, 0)
     scene.camera = cams["front"]
@@ -610,4 +722,4 @@ def studio(car_id):
             overlay.hide_render = name not in ("side", "top")
             scene.camera = cam
             scene.render.filepath = f"{base}_{name}.png"
-            bpy.ops.render.render(write_still=
+            bpy.ops.render.render(write_still=True)

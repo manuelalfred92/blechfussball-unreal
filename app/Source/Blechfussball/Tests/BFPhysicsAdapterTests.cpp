@@ -4,6 +4,7 @@
 // prozessweit einmalig (BFRS::Init gibt bei gültigem Mesh true zurück).
 #include "../BFPhysicsRocketSim.h"
 #include "../BFArenaGeometry.h"
+#include "../BFCarCatalog.h"
 #include "../BFConfig.h"
 #include "../BFDebug.h"
 #include "../BFProfile.h"
@@ -1416,5 +1417,51 @@ bool FBFPhysicsAdapterHitboxMode::RunTest(const FString& Parameters)
 	BFRS::SetBallHitScale(1.0f);
 	SetBFBallHitScale(BFConfig::BallHitScale);
 	TestTrue(TEXT("Globale nach Test wieder Standard (Modus 1)"), GetBFHitboxMode() == 1 && BFRS::GetHitboxMode() == 1);
+	return true;
+}
+
+// Hitbox-Klassen je Auto: Tabelle BFConfig::HitboxClasses gegen die Bibliothek,
+// Ruhelage (FloorZ) gemessen, Katalog nur mit gueltigen Klassen.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBFAdapterCarHitboxes, TEXT("Blechfussball.Adapter.CarHitboxes"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+
+bool FBFAdapterCarHitboxes::RunTest(const FString& Parameters)
+{
+	for (int32 Class = 0; Class < BFConfig::HitboxClassCount; ++Class)
+	{
+		const BFConfig::FBFHitbox& H = BFConfig::BFGetHitbox(Class);
+		FBFPhysicsRocketSim Phys;
+		FString Err;
+		SetBFHitboxMode(0);
+		BFRS::SetHitboxMode(0);
+		const bool bReady = Phys.Init(Err) && Phys.AddCar(0, 0, Class);
+		SetBFHitboxMode(BFConfig::HitboxModeDefault);
+		BFRS::SetHitboxMode(BFConfig::HitboxModeDefault);
+		if (!TestTrue(TEXT("Init + AddCar"), bReady)) { AddInfo(Err); return false; }
+		FString ArenaError;
+		const int32 Arena = BFRS::CreateArena(120.f, &ArenaError);
+		BFRS::SetHitboxMode(0);
+		const int32 Car = BFRS::AddOctaneCar(Arena, 0, 0, Class);
+		BFRS::SetHitboxMode(BFConfig::HitboxModeDefault);
+		FVector Size, Offset, Front, Rear;
+		if (TestTrue(TEXT("Vorlage lesbar"), BFRS::GetCarHitbox(Arena, Car, Size, Offset) && BFRS::GetCarWheels(Arena, Car, Front, Rear)))
+		{
+			TestTrue(FString::Printf(TEXT("Klasse %d: Box"), Class), Size.Equals(FVector(H.Length, H.Width, H.Height), 0.01) && Offset.Equals(FVector(H.OffsetX, 0.f, H.OffsetZ), 0.01));
+			TestTrue(FString::Printf(TEXT("Klasse %d: Raeder"), Class), Front.Equals(FVector(H.FrontX, H.FrontY, H.FrontRadius), 0.01) && Rear.Equals(FVector(H.RearX, H.RearY, H.RearRadius), 0.01));
+		}
+		BFRS::DestroyArena(Arena);
+		PlaceOnGround(Phys, FVector(0.f, 1000.f, 18.f));
+		StepSeconds(Phys, 2.f);
+		FBFPhysCarState S;
+		if (TestTrue(TEXT("Ruhelage lesbar"), Phys.GetCarState(0, S)))
+		{
+			AddInfo(FString::Printf(TEXT("Klasse %d Ruhelage: Z=%.3f Pitch=%.3f"), Class, S.Pos.Z, S.Rot.Rotator().Pitch));
+			TestTrue(FString::Printf(TEXT("Klasse %d: FloorZ"), Class), S.bGrounded && FMath::Abs(S.Pos.Z + H.FloorZ) < 0.1);
+		}
+	}
+	for (int32 i = 0; i < BFCarModelCount; ++i)
+	{
+		const int32 Class = BFGetVisualCarModel(i)->Hitbox;
+		TestTrue(TEXT("Katalog: gueltige Hitbox-Klasse"), Class >= 0 && Class < BFConfig::HitboxClassCount);
+	}
 	return true;
 }

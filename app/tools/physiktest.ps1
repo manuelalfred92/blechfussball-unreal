@@ -58,7 +58,7 @@ if ($LogTxt -match "Test Completed\. Result=\{Fail\}") {
     exit 1
 }
 $Completed = @([regex]::Matches($LogTxt, "Test Completed\. Result=\{Success\} Name=\{[^}]+\} Path=\{(Blechfussball\.[^}]+)\}"))
-# Vollstaendige erwartete Liste (91 Tests, zuletzt + Settings.Graphics (L2 Grafikmenue); davor + Ball.Mesh, RocketSim.StepRateReference, RocketSim.SpinReference, Adapter.PowerslideReference, Adapter.ControlSemantics (P10-Rest); davor RocketSim.ArenaContacts (P10i), Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
+# Vollstaendige erwartete Liste (92 Tests, zuletzt + Adapter.CarHitboxes (Hitbox-Klassen); davor + Settings.Graphics (L2 Grafikmenue); davor + Ball.Mesh, RocketSim.StepRateReference, RocketSim.SpinReference, Adapter.PowerslideReference, Adapter.ControlSemantics (P10-Rest); davor RocketSim.ArenaContacts (P10i), Camera.CarCameraMotion, Match.DemolitionToggle, Settings.NameTagSize, Input.KeyBindings Mausbelegung) - abgeleitet aus den
 # IMPLEMENT_SIMPLE_AUTOMATION_TEST-Eintraegen in Source\Blechfussball\Tests.
 # Bei neuen Tests hier ergaenzen; ein fehlender Eintrag muss den Lauf fehlschlagen lassen.
 $Expected = @(
@@ -81,6 +81,7 @@ $Expected = @(
     "Blechfussball.Adapter.BallHitScale", "Blechfussball.Adapter.BallMassOverride", "Blechfussball.Adapter.BackendSwitch",
     "Blechfussball.Adapter.CoordinateRoundtrip", "Blechfussball.Adapter.ControlSemantics", "Blechfussball.Adapter.EffectiveRocketSimConfig",
     "Blechfussball.Adapter.FullThrottle", "Blechfussball.Adapter.GravityScale",
+    "Blechfussball.Adapter.CarHitboxes",
     "Blechfussball.Adapter.GoalEvent", "Blechfussball.Adapter.HitboxMode",
     "Blechfussball.Adapter.Jump", "Blechfussball.Adapter.PowerslideReference", "Blechfussball.Adapter.RemoveCarMiddle",
     "Blechfussball.Adapter.StateRoundtrip", "Blechfussball.Adapter.StateSanitize",

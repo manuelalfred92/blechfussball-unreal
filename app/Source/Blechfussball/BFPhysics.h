@@ -296,7 +296,8 @@ public:
 
 	// Legt ein Octane-Auto für (Team, Slot) an. Slot muss eindeutig sein.
 	// Gibt false zurück, wenn nicht initialisiert oder Slot schon belegt ist.
-	virtual bool AddCar(int32 Team, int32 Slot) = 0;
+	// HitboxClass: Index in BFConfig::HitboxClasses (0 = Octane).
+	virtual bool AddCar(int32 Team, int32 Slot, int32 HitboxClass = 0) = 0;
 	virtual bool RemoveCar(int32 Slot) = 0;
 	// Entfernt alle vorhandenen Autos (Formatwechsel: alte Autos duerfen
 	// nicht ueberleben). Gibt die Anzahl entfernter Autos zurueck.

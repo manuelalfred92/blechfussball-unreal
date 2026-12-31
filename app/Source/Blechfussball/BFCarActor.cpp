@@ -33,7 +33,11 @@ namespace
 		return bNewPivot ? ModelLocal + BFConfig::BFCarVisualOffset() : ModelLocal;
 	}
 
-
+	// Hitbox-Klasse des Autos; die Modi 1/2 haben eine Form fuer alle.
+	const BFConfig::FBFHitbox& ActiveHitbox(int32 Model)
+	{
+		return BFConfig::BFGetHitbox(GetBFHitboxMode() == 0 ? BFGetVisualCarModel(Model)->Hitbox : 0);
+	}
 }
 
 ABFCarActor::ABFCarActor()
@@ -253,7 +257,8 @@ void ABFCarActor::ApplyCarModel()
 	const float S = BFConfig::BFCarFitHitboxActive() ? 1.f : BFConfig::BFCarVisualScaleRuntime() / 0.7f;
 	const bool bNewPivot = GetBFCarPivot() != 0;
 	const FVector Shift = bNewPivot ? FVector::ZeroVector : FVector(0.f, 0.f, -BFConfig::BFCarVisualCenterZRuntime());
-	const FVector Base = FVector(BFConfig::OctaneHitboxOffsetX, 0.f, BFConfig::OctaneFloorZ) + Shift;
+	const BFConfig::FBFHitbox& Hitbox = ActiveHitbox(CarModel);
+	const FVector Base = FVector(Hitbox.OffsetX, 0.f, Hitbox.FloorZ) + Shift;
 	PackBody->SetStaticMesh(Body);
 	PackBody->SetMaterial(0, Paint);
 	PackBody->SetRelativeLocation(Base);
@@ -267,8 +272,8 @@ void ABFCarActor::ApplyCarModel()
 		PackWheels[i]->SetRelativeScale3D(FVector(S));
 		PackWheels[i]->SetVisibility(true);
 	}
-	const float RoofZ = BFConfig::OctaneFloorZ + Model->RoofZ * S;
-	if (NameTag) NameTag->SetRelativeLocation(Shift + FVector(BFConfig::OctaneHitboxOffsetX, 0.f, RoofZ + 8.f));
+	const float RoofZ = Hitbox.FloorZ + Model->RoofZ * S;
+	if (NameTag) NameTag->SetRelativeLocation(Shift + FVector(Hitbox.OffsetX, 0.f, RoofZ + 8.f));
 	if (FlameMesh) FlameMesh->SetRelativeLocation(Base + FVector(-72.f, 0.f, 20.f) * S);
 	UE_LOG(LogTemp, Log, TEXT("Auto geladen: %s (Slot %d, Team %d)"), Model->Id, Slot, Team);
 }
@@ -391,11 +396,14 @@ void ABFCarActor::UpdateCarDebug()
 	// RocketSim Modus 2 (P12g, rl_nah-Standard) = formnahe konvexe Huelle
 	// aus BFConfig::BFGetShapeHullProfile, Modus 1 (P11-3, custom) =
 	// Sichtmodell-passende Box 209x116,6x57,1, Modus 0 = versetzte
-	// Octane-Box, Legacy = 118x84x36 um Pos. Raeder unten bleiben Octane.
+	// Box der Hitbox-Klasse, Legacy = 118x84x36 um Pos. Raeder wie Klasse.
 	const bool bRocketSim = GetBFPhysicsBackend() == EBFPhysBackend::RocketSim;
 	const int32 HitboxMode = GetBFHitboxMode();
 	const bool bVisualHitbox = bRocketSim && HitboxMode == 1;
 	const bool bShapeHitbox = bRocketSim && HitboxMode == 2;
+	const BFConfig::FBFHitbox& Hitbox = ActiveHitbox(CarModel);
+	const FVector BoxMid(Hitbox.OffsetX, 0.f, Hitbox.OffsetZ);
+	const FVector BoxHalf(Hitbox.Length * 0.5f, Hitbox.Width * 0.5f, Hitbox.Height * 0.5f);
 	const float T = 2.5f; // Kantenbalken-Dicke (uu)
 	struct EdgeDef { FVector A; FVector B; };
 	constexpr int32 MaxEdges = 36;
@@ -434,12 +442,12 @@ void ABFCarActor::UpdateCarDebug()
 		const FVector Min = bVisualHitbox
 			? FVector(BFConfig::VisualHitboxMinX, -BFConfig::VisualHitboxHalfWidth, BFConfig::VisualHitboxMinZ)
 			: bRocketSim
-				? FVector(BFConfig::OctaneHitboxMinX, -BFConfig::OctaneHitboxHalfWidth, BFConfig::OctaneHitboxMinZ)
+				? BoxMid - BoxHalf
 				: FVector(-BFConfig::CarLength * 0.5f, -BFConfig::CarWidth * 0.5f, -BFConfig::CarHeight * 0.5f);
 		const FVector Max = bVisualHitbox
 			? FVector(BFConfig::VisualHitboxMaxX, BFConfig::VisualHitboxHalfWidth, BFConfig::VisualHitboxMaxZ)
 			: bRocketSim
-				? FVector(BFConfig::OctaneHitboxMaxX, BFConfig::OctaneHitboxHalfWidth, BFConfig::OctaneHitboxMaxZ)
+				? BoxMid + BoxHalf
 				: FVector(BFConfig::CarLength * 0.5f, BFConfig::CarWidth * 0.5f, BFConfig::CarHeight * 0.5f);
 		for (int32 iz = 0; iz < 2; ++iz)
 		{
@@ -488,17 +496,17 @@ void ABFCarActor::UpdateCarDebug()
 			if (Edge->IsVisible()) Edge->SetVisibility(false);
 		}
 	}
-	// Vier Octane-Raeder (Sichtmodell, unabhaengig vom Backend), 3 uu
+	// Vier Raeder der Hitbox-Klasse (Sichtmodell, unabhaengig vom Backend), 3 uu
 	// breiter als die echten Raeder, damit sie als Debug-Rahmen lesbar sind.
 	const struct { float X, Y, Radius; } Wheels[4] = {
-		{ BFConfig::OctaneWheelFrontX,  BFConfig::OctaneWheelFrontY, BFConfig::OctaneWheelFrontRadius },
-		{ BFConfig::OctaneWheelFrontX, -BFConfig::OctaneWheelFrontY, BFConfig::OctaneWheelFrontRadius },
-		{ BFConfig::OctaneWheelRearX,   BFConfig::OctaneWheelRearY,  BFConfig::OctaneWheelRearRadius },
-		{ BFConfig::OctaneWheelRearX,  -BFConfig::OctaneWheelRearY,  BFConfig::OctaneWheelRearRadius },
+		{ Hitbox.FrontX,  Hitbox.FrontY, Hitbox.FrontRadius },
+		{ Hitbox.FrontX, -Hitbox.FrontY, Hitbox.FrontRadius },
+		{ Hitbox.RearX,   Hitbox.RearY,  Hitbox.RearRadius },
+		{ Hitbox.RearX,  -Hitbox.RearY,  Hitbox.RearRadius },
 	};
 	for (int32 i = 0; i < DebugWheels.Num() && i < 4; ++i)
 	{
-		DebugWheels[i]->SetRelativeLocation(FVector(Wheels[i].X, Wheels[i].Y, Wheels[i].Radius + BFConfig::OctaneFloorZ) + DebugOffset);
+		DebugWheels[i]->SetRelativeLocation(FVector(Wheels[i].X, Wheels[i].Y, Wheels[i].Radius + Hitbox.FloorZ) + DebugOffset);
 		DebugWheels[i]->SetRelativeScale3D(FVector(Wheels[i].Radius / 50.f, Wheels[i].Radius / 50.f, (BFConfig::OctaneWheelWidth + 3.f) / 100.f));
 	}
 	// Backend nur am Slot-0-Auto (sonst Wiederholung).

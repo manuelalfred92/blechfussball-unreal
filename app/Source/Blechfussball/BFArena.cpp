@@ -277,7 +277,7 @@ static UMaterialInstanceDynamic* Paint(UWorld* World, FLinearColor Col, float Ro
 	return D;
 }
 
-static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FLinearColor Col, float YawDeg = 0.f, float PitchDeg = 0.f, float RollDeg = 0.f, float Rough = 0.85f, UMaterialInstanceDynamic** OutMat = nullptr, EBFArenaSurface Surface = EBFArenaSurface::Plain)
+static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FLinearColor Col, float YawDeg = 0.f, float PitchDeg = 0.f, float RollDeg = 0.f, float Rough = 0.85f, UMaterialInstanceDynamic** OutMat = nullptr, EBFArenaSurface Surface = EBFArenaSurface::Plain, bool bCastShadow = false)
 {
 	static int32 Seq = 0;
 	FActorSpawnParameters SP;
@@ -294,7 +294,7 @@ static AActor* Box(UWorld* World, const FVector& Loc, const FVector& ScaleCm, FL
 	M->SetRelativeScale3D(ScaleCm / 100.f); // Engine-Cube ist 100 cm pro Achse
 	M->SetMobility(EComponentMobility::Movable);
 	M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	M->CastShadow = false; // Arena-Visuals (bes. Himmelsebene) duerfen kein Sonnenlicht blockieren
+	M->CastShadow = bCastShadow; // L10: nur Tore/Tribuenen/Dach (Aufrufer true); Himmel/Glas/Pads aus
 	const FVector2D Tiling = TilingForBox(ScaleCm, Surface);
 	if (OutMat) *OutMat = Paint(World, Col, Rough, Surface, Tiling);
 	M->SetMaterial(0, OutMat && *OutMat ? *OutMat : Paint(World, Col, Rough, Surface, Tiling));
@@ -659,9 +659,9 @@ static void BuildGoalInteriorMeshes(BFArenaGeometry::FBFMesh& OutGlass, BFArenaG
 
 // Erzeugt einen Tor-Prozeduralmesh-Actor (Side +1 = +X-Tor, -1 = -X-Tor, um
 // 180 Grad gedreht): Normale/UV/Render-Windung wie CreateArenaRampMesh,
-// NoCollision, CastShadow aus (nur Optik). Material via Paint().
+// NoCollision. L10: bCastShadow nur fuer den Torrahmen (nicht Glas/LED).
 static AActor* SpawnTorMeshActor(UWorld* World, const FString& Name, float Side, const BFArenaGeometry::FBFMesh& Mesh,
-	FLinearColor Col, float Rough, EBFArenaSurface Surface, const FVector2D& Tiling, float GlassOpacity = -1.f)
+	FLinearColor Col, float Rough, EBFArenaSurface Surface, const FVector2D& Tiling, float GlassOpacity = -1.f, bool bCastShadow = false)
 {
 	if (!World || Mesh.IsEmpty()) return nullptr;
 	TArray<FVector> Normals;
@@ -703,7 +703,7 @@ static AActor* SpawnTorMeshActor(UWorld* World, const FString& Name, float Side,
 	PMC->RegisterComponent();
 	PMC->SetMobility(EComponentMobility::Movable);
 	PMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PMC->CastShadow = false;
+	PMC->CastShadow = bCastShadow;
 	PMC->CreateMeshSection(0, Mesh.Vertices, RenderIndices, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 	PMC->SetMaterial(0, Paint(World, Col, Rough, Surface, Tiling));
 	// G3: Glas-Toenung - optionale Grunddeckung (Paint setzt 0,05 fuer Arenaglas)
@@ -933,9 +933,9 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 		SkyCube ? TEXT("da") : TEXT("fehlt"), SkyParent ? TEXT("da") : TEXT("fehlt"));
 	// P11-6: DachtrÃ¤ger auf die neuen ArenahÃ¤lften (FÃ¼nftel-AbstÃ¤nde).
 	for (float Y : {-FieldHalfWidth, -FieldHalfWidth * 0.5f, 0.f, FieldHalfWidth * 0.5f, FieldHalfWidth})
-		Box(World, FVector(0, Y, FieldHeight + 30.f), FVector(FieldHalfLength * 2 + 400, 260, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling);
+		Box(World, FVector(0, Y, FieldHeight + 30.f), FVector(FieldHalfLength * 2 + 400, 260, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling, true);
 	for (float X : {-FieldHalfLength, -FieldHalfLength * 0.5f, 0.f, FieldHalfLength * 0.5f, FieldHalfLength})
-		Box(World, FVector(X, 0, FieldHeight + 90.f), FVector(260, FieldHalfWidth * 2 + 400, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling);
+		Box(World, FVector(X, 0, FieldHeight + 90.f), FVector(260, FieldHalfWidth * 2 + 400, 120), CeilCol, 0.f, 0.f, 0.f, 0.6f, nullptr, EBFArenaSurface::Ceiling, true);
 
 	// --- Tribuehnen (3 Stufen je Seite) + bunte Zuschauerpunkte ---
 	const FLinearColor StandCol(0.85f, 0.88f, 0.90f);     // Beton-PBR, helle Tönung
@@ -958,7 +958,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 			// in Team-/Neutralfarben auf den Stufen (Plain, keine Kollision).
 			const float YPos = S * (FieldHalfWidth + 700.f + Tier * 650.f);
 			const float XPos = S * (FieldHalfLength + 700.f + Tier * 650.f);
-			Box(World, FVector(0, YPos, Zc), FVector(FieldHalfLength * 2 + 1200, 500, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+			Box(World, FVector(0, YPos, Zc), FVector(FieldHalfLength * 2 + 1200, 500, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete, true);
 			int32 SegIdx = 0;
 			for (float Cx = -FieldHalfLength - 400.f + 550.f; Cx <= FieldHalfLength + 400.f; Cx += 1200.f, ++SegIdx)
 			{
@@ -977,11 +977,11 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 				const float EndMinY = GoalHalfWidth + 100.f;
 				const float EndMaxY = FieldHalfWidth + 600.f;
 				for (float SY : {-1.f, 1.f})
-					Box(World, FVector(XPos, SY * 0.5f * (EndMinY + EndMaxY), Zc), FVector(500, EndMaxY - EndMinY, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+					Box(World, FVector(XPos, SY * 0.5f * (EndMinY + EndMaxY), Zc), FVector(500, EndMaxY - EndMinY, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete, true);
 			}
 			else
 			{
-				Box(World, FVector(XPos, 0, Zc), FVector(500, FieldHalfWidth * 2 + 1200, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete);
+				Box(World, FVector(XPos, 0, Zc), FVector(500, FieldHalfWidth * 2 + 1200, 260), Tier % 2 ? StandCol2 : StandCol, 0.f, 0.f, 0.f, 0.85f, nullptr, EBFArenaSurface::Concrete, true);
 			}
 			SegIdx = 0;
 			for (float Cy = -FieldHalfWidth - 400.f + 550.f; Cy <= FieldHalfWidth + 400.f; Cy += 1200.f, ++SegIdx)
@@ -1179,7 +1179,7 @@ void BFArena::Build(UWorld* World, TArray<FBFPadVisual>& OutPadVisuals)
 				// damit der dunkle Metal038-Ton nicht braun/grau ausfaellt)
 				const FLinearColor FrameTint = Side > 0.f ? FLinearColor(2.30f, 1.10f, 0.10f) : FLinearColor(0.30f, 0.80f, 2.30f);
 				SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshP") : TEXT("BFArenaGoalFrameMeshM"),
-					Side, FrameMesh, FrameTint, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f));
+					Side, FrameMesh, FrameTint, 0.3f, EBFArenaSurface::Metal, FVector2D(100.f / 175.f, 100.f / 175.f), -1.f, true);
 				// G3: LED-Band im Torrahmen (teamfarben leuchtend: Orange +X, Blau -X)
 				const FLinearColor FrameLedCol = Side > 0.f ? FLinearColor(1.80f, 0.50f, 0.02f) : FLinearColor(0.10f, 0.40f, 2.00f);
 				if (AActor* GoalLedActor = SpawnTorMeshActor(World, Side > 0.f ? TEXT("BFArenaGoalFrameMeshLedP") : TEXT("BFArenaGoalFrameMeshLedM"),

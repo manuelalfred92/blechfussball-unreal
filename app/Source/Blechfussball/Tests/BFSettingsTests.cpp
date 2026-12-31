@@ -24,13 +24,13 @@ bool FBFSettingsNightMode::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Autoshot ohne CLI -> Tag"), BFResolveNightModeValue(-1, true, true) == false);
 	TestTrue(TEXT("ohne CLI/Autoshot -> Saved"), BFResolveNightModeValue(-1, false, true) == true && BFResolveNightModeValue(-1, false, false) == false);
 
-	// Tag-Preset = bisherige G2-Werte; Nacht weicht ab.
+	// Tag-Preset = G2-Werte, L10: Fill/SkyLight/Flutlicht fuer den Schattenwurf angehoben; Nacht weicht ab.
 	const FBFLightPreset& Day = BFArena::GetLightPreset(false);
 	const FBFLightPreset& Night = BFArena::GetLightPreset(true);
 	TestTrue(TEXT("Tag: Sonne 3.2"), FMath::Abs(Day.SunIntensity - 3.2f) < 1e-4f);
-	TestTrue(TEXT("Tag: Bounce 1.5 / Fill 0.95"), FMath::Abs(Day.BounceIntensity - 1.5f) < 1e-4f && FMath::Abs(Day.FillIntensity - 0.95f) < 1e-4f);
-	TestTrue(TEXT("Tag: SkyLight 1.25 / Himmel 1.12 / Tint weiss"), FMath::Abs(Day.SkyLightIntensity - 1.25f) < 1e-4f && FMath::Abs(Day.SkyIntensity - 1.12f) < 1e-4f && FMath::Abs(Day.SkyTint.R - 1.f) < 1e-4f && FMath::Abs(Day.SkyTint.G - 1.f) < 1e-4f && FMath::Abs(Day.SkyTint.B - 1.f) < 1e-4f);
-	TestTrue(TEXT("Tag: Flutlicht 10000/6500"), FMath::Abs(Day.FloodIntensity - 10000.f) < 1e-3f && FMath::Abs(Day.FloodRadius - 6500.f) < 1e-3f);
+	TestTrue(TEXT("Tag: Bounce 1.5 / Fill 1.10 (L10)"), FMath::Abs(Day.BounceIntensity - 1.5f) < 1e-4f && FMath::Abs(Day.FillIntensity - 1.10f) < 1e-4f);
+	TestTrue(TEXT("Tag: SkyLight 1.50 (L10) / Himmel 1.12 / Tint weiss"), FMath::Abs(Day.SkyLightIntensity - 1.50f) < 1e-4f && FMath::Abs(Day.SkyIntensity - 1.12f) < 1e-4f && FMath::Abs(Day.SkyTint.R - 1.f) < 1e-4f && FMath::Abs(Day.SkyTint.G - 1.f) < 1e-4f && FMath::Abs(Day.SkyTint.B - 1.f) < 1e-4f);
+	TestTrue(TEXT("Tag: Flutlicht 12000/6500 (L10)"), FMath::Abs(Day.FloodIntensity - 12000.f) < 1e-3f && FMath::Abs(Day.FloodRadius - 6500.f) < 1e-3f);
 	TestTrue(TEXT("Tag: Nebel 0.0025"), FMath::Abs(Day.FogDensity - 0.0025f) < 1e-6f);
 	TestTrue(TEXT("Nacht: dunkler Himmel/Sonne, staerkeres Flutlicht"), Night.SkyIntensity < Day.SkyIntensity && Night.SunIntensity < Day.SunIntensity && Night.FloodIntensity > Day.FloodIntensity && Night.FloodRadius > Day.FloodRadius);
 	TestTrue(TEXT("Tag: LED 3.0 / PadBoost 1.0 / GoalLedBoost 1.0"), FMath::Abs(Day.LedIntensity - 3.0f) < 1e-4f && FMath::Abs(Day.PadBoost - 1.0f) < 1e-4f && FMath::Abs(Day.GoalLedBoost - 1.0f) < 1e-4f);

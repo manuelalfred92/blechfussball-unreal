@@ -150,10 +150,10 @@ bool FBFPhysicsRocketSim::Init(FString& OutError)
 	return true;
 }
 
-bool FBFPhysicsRocketSim::AddCar(int32 Team, int32 Slot)
+bool FBFPhysicsRocketSim::AddCar(int32 Team, int32 Slot, int32 HitboxClass)
 {
 	if (!IsInitialized() || SlotToCarIndex.Contains(Slot)) return false;
-	const int32 Index = BFRS::AddOctaneCar(ArenaHandle, Team, Slot);
+	const int32 Index = BFRS::AddOctaneCar(ArenaHandle, Team, Slot, HitboxClass);
 	if (Index < 0) return false;
 	SlotToCarIndex.Add(Slot, Index);
 	SlotToTeam.Add(Slot, Team);

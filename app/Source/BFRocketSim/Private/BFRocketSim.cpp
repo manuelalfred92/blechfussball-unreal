@@ -514,7 +514,7 @@ int32 BFRS::CreateArena(float TickRate, FString* OutError)
 	return Handle;
 }
 
-int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot)
+int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot, int32 HitboxClass)
 {
 	FArenaEntry* Entry = FindArena(ArenaHandle);
 	if (!Entry) return -1;
@@ -558,7 +558,12 @@ int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot)
 	}
 	else
 	{
-		Car = Entry->Arena->AddCar(Team == 0 ? RocketSim::Team::BLUE : RocketSim::Team::ORANGE);
+		// Hitbox-Klasse mit eigener Box, Raedern, Federung und Traegheit (wie RL).
+		const RocketSim::CarConfig* const Classes[] = {
+			&RocketSim::CAR_CONFIG_OCTANE, &RocketSim::CAR_CONFIG_DOMINUS, &RocketSim::CAR_CONFIG_PLANK,
+			&RocketSim::CAR_CONFIG_BREAKOUT, &RocketSim::CAR_CONFIG_HYBRID, &RocketSim::CAR_CONFIG_MERC };
+		const int32 Class = (HitboxClass >= 0 && HitboxClass < UE_ARRAY_COUNT(Classes)) ? HitboxClass : 0;
+		Car = Entry->Arena->AddCar(Team == 0 ? RocketSim::Team::BLUE : RocketSim::Team::ORANGE, *Classes[Class]);
 	}
 	if (!Car) return -1;
 	// Start in RS-Koordinaten: Blue y < 0, Orange y > 0, Slot versetzt x.
@@ -572,6 +577,16 @@ int32 BFRS::AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot)
 	Car->SetState(State);
 	Entry->Cars.Add(Car);
 	return Entry->Cars.Num() - 1;
+}
+
+bool BFRS::GetCarWheels(int32 ArenaHandle, int32 CarIndex, FVector& OutFront, FVector& OutRear)
+{
+	FArenaEntry* Entry = FindArena(ArenaHandle);
+	if (!Entry || CarIndex < 0 || CarIndex >= Entry->Cars.Num()) return false;
+	const RocketSim::CarConfig& Cfg = Entry->Cars[CarIndex]->config;
+	OutFront = FVector(Cfg.frontWheels.connectionPointOffset.x, Cfg.frontWheels.connectionPointOffset.y, Cfg.frontWheels.wheelRadius);
+	OutRear = FVector(Cfg.backWheels.connectionPointOffset.x, Cfg.backWheels.connectionPointOffset.y, Cfg.backWheels.wheelRadius);
+	return true;
 }
 
 bool BFRS::RemoveCar(int32 ArenaHandle, int32 CarIndex)

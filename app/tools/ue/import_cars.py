@@ -13,7 +13,7 @@ import unreal
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "out", "cars"))
 # Eigenleuchten der Grundfarbe je Auto (Standard im Material: 0,4). Metalliclack
 # lebt von Spiegelungen, das Leuchten macht ihn flach.
-BODY_GLOW = {"keiler": 0.15}
+BODY_GLOW = {car: 0.15 for car in ("keiler", "mammut", "bueffel", "elch", "skorpion")}
 PARTS = ["body", "wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"]
 
 
@@ -164,6 +164,10 @@ def main():
                 if not unreal.EditorAssetLibrary.rename_asset(path, f"{dest}/{name}"):
                     raise RuntimeError(f"Cars: Umbenennen fehlgeschlagen {path}")
                 mesh = unreal.load_asset(f"{dest}/{name}")
+            if car in BODY_GLOW:  # Eigene Modelle: Nanite vereinfacht kleine Lampen zu Dreiecken
+                nanite = mesh.get_editor_property("nanite_settings")
+                nanite.set_editor_property("enabled", False)
+                mesh.set_editor_property("nanite_settings", nanite)
             mesh.set_material(0, instances["blue"])
             unreal.EditorAssetLibrary.save_loaded_asset(mesh)
             box = mesh.get_bounding_box()

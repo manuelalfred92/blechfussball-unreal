@@ -27,6 +27,9 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hitbox  # noqa: E402
+
 SRC = os.path.join(HERE, "cars_src")
 OUT = os.path.join(HERE, "out", "cars")
 HEADER = os.path.join(HERE, "..", "..", "Source", "Blechfussball", "BFCarCatalog.h")
@@ -49,15 +52,18 @@ CARS = [
     ("kompakt", "Kompakt GT", {"body": (0.105, 0.06, 0.45, 2.6), "windows": (0.11, 0.05, 0.45, 2.6)}),
     ("transporter", "Transporter", {"zuk": (0.55, 0.14, 0.12, 4.5)}),
     ("keiler", "Keiler", None),
+    ("mammut", "Mammut", None),
+    ("bueffel", r"B\u00FCffel", None),  # C++-Escape, Kopfdatei bleibt ASCII
+    ("elch", "Elch", None),
+    ("skorpion", "Skorpion", None),
 ]
 
 
 # Eigene Modelle (tools/art/gen_car_<id>.py -> own_cars/<id>.glb): schon in
-# Spielmassen um die Hitbox gebaut, daher weder skaliert noch reduziert.
+# Spielmassen gebaut, daher weder skaliert noch reduziert.
+_METALLIC = {"paint": (0.26, 0.85), "size": 4096, "bevel": 0.25, "margin": 0.0015}  # Metalliclack
 OWN_SRC = os.path.join(HERE, "own_cars")
-OWN = {
-    "keiler": {"paint": (0.26, 0.85), "size": 4096, "bevel": 0.25, "margin": 0.0015},  # Metalliclack
-}
+OWN = {car: _METALLIC for car in ("keiler", "mammut", "bueffel", "elch", "skorpion")}
 
 
 # Standard-Auto (Index 0): cars_src/standard.glb ist "Street Hatchback Polvora"
@@ -650,7 +656,7 @@ def main():
         "#pragma once",
         "#include \"CoreMinimal.h\"",
         "",
-        "// Waehlbare Sichtmodelle (nur Optik, Hitbox und Physik bleiben gleich).",
+        "// Waehlbare Sichtmodelle samt Hitbox-Klasse (Zuordnung: tools/art/hitbox.py).",
         "// Index 0 ist das Standard-Auto, 1.. die Eintraege unten.",
         "// Masse in uu: X vorn, Y rechts, Z ueber dem Boden.",
         "struct FBFCarModel",
@@ -662,6 +668,7 @@ def main():
         "\tfloat WheelZ[4];",
         "\tfloat WheelRadius;",
         "\tfloat RoofZ;",
+        "\tint32 Hitbox; // Index in BFConfig::HitboxClasses",
         "};",
         "",
         f"constexpr int32 BFCarModelCount = {len(catalog) + 1}; // inkl. Standard",
@@ -676,7 +683,7 @@ def main():
     def row(e):
         w = e["wheels"]
         return (f"{{TEXT(\"{e['id']}\"), TEXT(\"{e['title']}\"), {arr([c[0] for c in w])}, "
-                     f"{arr([-c[1] for c in w])}, {arr([c[2] for c in w])}, {e['radius']:.3f}f, {e['roof']:.3f}f}}")
+                     f"{arr([-c[1] for c in w])}, {arr([c[2] for c in w])}, {e['radius']:.3f}f, {e['roof']:.3f}f, {hitbox.index(e['id'])}}}")
 
     lines += ["\t\t" + row(e) + "," for e in catalog]
     lines += [

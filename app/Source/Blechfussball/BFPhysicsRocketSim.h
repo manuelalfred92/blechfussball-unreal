@@ -32,7 +32,7 @@ public:
 	bool Init(FString& OutError) override;
 	bool IsInitialized() const override { return bInitialized && ArenaHandle >= 0; }
 
-	bool AddCar(int32 Team, int32 Slot) override;
+	bool AddCar(int32 Team, int32 Slot, int32 HitboxClass = 0) override;
 	bool RemoveCar(int32 Slot) override;
 	int32 RemoveAllCars() override;
 	int32 CarCount() const override { return SlotToCarIndex.Num(); }

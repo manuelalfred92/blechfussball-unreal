@@ -1,4 +1,4 @@
-r"""Wie gut passt ein Sichtmodell zur Octane-Hitbox?
+r"""Wie gut passt ein Sichtmodell zu seiner Hitbox-Klasse (hitbox.py)?
 
   blender --background --factory-startup --python tools/art/check_hitbox_fit.py [-- <id|datei.glb> ...]
 
@@ -14,7 +14,6 @@ Koordinaten: Hitbox-Mitte X = 0 (wie BFCarActor), Boden Z = 0, X vorn, Y links.
 """
 import math
 import os
-import re
 import sys
 
 import bpy
@@ -25,21 +24,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CARS = os.path.join(HERE, "out", "cars")
 SOURCE = os.path.join(HERE, "..", "..", "Source", "Blechfussball")
 
-# Hitbox und Raeder direkt aus BFConfig.h, damit nichts auseinanderlaeuft.
-CONFIG = open(os.path.join(SOURCE, "BFConfig.h"), encoding="utf-8", errors="replace").read()
+sys.path.insert(0, HERE)
+import hitbox  # noqa: E402
 
-
-def cfg(name):
-    return float(re.search(r"constexpr float " + name + r" = (-?[\d.]+)f", CONFIG).group(1))
-
-
-FLOOR = cfg("OctaneFloorZ")
-OFF_X = cfg("OctaneHitboxOffsetX")
-MID_Z = cfg("OctaneHitboxOffsetZ") - FLOOR
-HALF = Vector((cfg("OctaneHitboxLength") / 2, cfg("OctaneHitboxWidth") / 2, cfg("OctaneHitboxHeight") / 2))
-AXLE_F = cfg("OctaneWheelFrontX") - OFF_X
-AXLE_R = cfg("OctaneWheelRearX") - OFF_X
 BALL = 91.25
+HALF, MID_Z = Vector(), 0.0  # je Auto gesetzt, siehe unten
 
 
 def box_distance(p):
@@ -69,9 +58,6 @@ def ball_centers():
                 side = min(az, 360 - az)
                 zone = "vorn" if side <= 40 else "hinten" if side >= 140 else "seitlich"
             yield zone, p
-
-
-CENTERS = list(ball_centers())
 
 
 def load(arg):
@@ -111,12 +97,14 @@ def load(arg):
 
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sorted(os.listdir(CARS))
-print(f"FIT Hitbox {HALF.x * 2:.1f} x {HALF.y * 2:.1f}, Z {MID_Z - HALF.z:.1f}..{MID_Z + HALF.z:.1f}; Achsen {AXLE_F:+.1f}/{AXLE_R:+.1f}; {len(CENTERS)} Ballkontakte")
 for arg in args:
+    BOX = hitbox.box(os.path.splitext(os.path.basename(arg))[0])
+    HALF, MID_Z = Vector(BOX["half"]), BOX["mid_z"]
+    (AXLE_F, _), (AXLE_R, _) = BOX["wheels"]
     verts, faces, axles = load(arg)
     tree = BVHTree.FromPolygons(verts, faces)
     zones = {}
-    for zone, c in CENTERS:
+    for zone, c in ball_centers():
         zones.setdefault(zone, []).append(tree.find_nearest(c)[3] - BALL)
     every = [g for v in zones.values() for g in v]
     size = [max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3)]

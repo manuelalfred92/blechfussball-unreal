@@ -29,14 +29,14 @@ struct FBFLightPreset
 	FLinearColor SunColor = FLinearColor(1.0f, 0.97f, 0.90f);
 	float BounceIntensity = 1.5f;
 	FLinearColor BounceColor = FLinearColor(0.78f, 0.95f, 1.0f);
-	float FillIntensity = 0.95f;
+	float FillIntensity = 1.10f;       // L10: leicht angehoben (Schattenwurf Dach/Tribuenen)
 	FLinearColor FillColor = FLinearColor(0.82f, 0.93f, 1.0f);
-	float SkyLightIntensity = 1.25f;
+	float SkyLightIntensity = 1.50f;   // L10: 1,25 -> 1,50 (Aufhellung der Schattenzonen)
 	FLinearColor SkyLightColor = FLinearColor(1.0f, 1.0f, 1.0f);
 	FLinearColor SkyLightLowerHemisphere = FLinearColor(0.20f, 0.26f, 0.16f);
 	float SkyIntensity = 1.12f;
 	FLinearColor SkyTint = FLinearColor(1.0f, 1.0f, 1.0f);
-	float FloodIntensity = 10000.f;
+	float FloodIntensity = 12000.f;    // L10: Tag-Flutlicht 10.000 -> 12.000 (schattenlose Aufhellung)
 	float FloodRadius = 6500.f;
 	FLinearColor FloodColor = FLinearColor(0.93f, 0.96f, 1.0f);
 	float FogDensity = 0.0025f;

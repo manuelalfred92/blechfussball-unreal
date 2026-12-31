@@ -164,9 +164,12 @@ namespace BFRS
 	// Erzeugt eine Soccar-Arena. Gibt einen Handle >= 0 zurueck oder -1.
 	BFROCKETSIM_API int32 CreateArena(float TickRate = 120.f, FString* OutError = nullptr);
 
-	// Fuegt ein Octane-Auto hinzu (Team 0/1, Slot fuer die Startposition).
+	// Fuegt ein Auto hinzu (Team 0/1, Slot fuer die Startposition). HitboxClass
+	// waehlt im Hitbox-Modus 0 die Vorlage: 0 Octane, 1 Dominus, 2 Plank,
+	// 3 Breakout, 4 Hybrid, 5 Merc (Reihenfolge wie BFConfig::HitboxClasses);
+	// die Modi 1/2 nutzen fuer alle Autos dieselbe Form.
 	// Gibt den Index innerhalb der Arena zurueck oder -1.
-	BFROCKETSIM_API int32 AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot);
+	BFROCKETSIM_API int32 AddOctaneCar(int32 ArenaHandle, int32 Team, int32 Slot, int32 HitboxClass = 0);
 
 	// Entfernt das Auto mit dem gegebenen Index aus der Arena. Die Indizes
 	// der danach folgenden Autos werden um 1 kleiner.
@@ -189,6 +192,8 @@ namespace BFRS
 	// P12: Diagnose - tatsaechliche Hitbox (config.hitboxSize /
 	// config.hitboxPosOffset) des Autos. Rein lesend, keine Physik-Aenderung.
 	BFROCKETSIM_API bool GetCarHitbox(int32 ArenaHandle, int32 CarIndex, FVector& OutSize, FVector& OutPosOffset);
+	// Raeder der Fahrzeugvorlage als (X, Y, Radius), rein lesend (Tests).
+	BFROCKETSIM_API bool GetCarWheels(int32 ArenaHandle, int32 CarIndex, FVector& OutFront, FVector& OutRear);
 	// P12e: zusaetzliche Box-Hitbox-Teile (Modus 2 mit Boxen) des Autos
 	// (Groesse + Offset in Auto-Lokal-UU), rein lesend (Tests/Debug).
 	BFROCKETSIM_API bool GetCarExtraHitboxes(int32 ArenaHandle, int32 CarIndex, TArray<FVector>& OutSizes, TArray<FVector>& OutOffsets);

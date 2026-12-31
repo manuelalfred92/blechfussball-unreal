@@ -120,6 +120,8 @@ private:
 	void AddLobbyPlayerFor(ABFPlayerState* PS);
 	void RemoveLobbyPlayerFor(APlayerController* PC);
 	void BuildArenaOnce();
+	TArray<int32> MatchModels; // Automodell je Slot des laufenden Matches
+	void ResolveMatchModels(int32 Format); // vor Sim.Setup: Modelle und Hitbox-Klassen
 	void SpawnMatchActors();
 	void SyncReplicatedState();
 	void HandleEvents(const TArray<FMatchEvent>& Events);

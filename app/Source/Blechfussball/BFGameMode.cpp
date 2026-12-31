@@ -349,6 +349,7 @@ void ABFGameMode::StartMatch()
 	// Issue #2: Zerstörung aus der Modus-Wahl (Bots/Hosten) uebernehmen.
 	Sim.SetDemolitionEnabled(G_BFSettings.bDemolition);
 	UE_LOG(LogTemp, Log, TEXT("Modus: Zerstörung=%s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS"));
+	ResolveMatchModels(S->Format);
 	Sim.Setup(S->Format, Names, false, 0);
 	Sim.Start();
 	bMatchRunning = true; bResultsSent = false; bTraining = false; bOfflineBots = false;
@@ -425,6 +426,7 @@ void ABFGameMode::StartOfflineBotMatch(int32 Format, int32 Diff)
 	// Issue #2: Zerstörung aus der Modus-Wahl (Bots).
 	Sim.SetDemolitionEnabled(G_BFSettings.bDemolition);
 	UE_LOG(LogTemp, Log, TEXT("Modus: Zerstörung=%s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS"));
+	ResolveMatchModels(Format);
 	Sim.Setup(Format, Names, false, 0);
 	Sim.Start();
 	SetupBots(Format);
@@ -452,6 +454,7 @@ void ABFGameMode::StartOfflineTraining(int32 Mode)
 	// Issue #2: Zerstörung aus der Modus-Wahl (Training).
 	Sim.SetDemolitionEnabled(G_BFSettings.bDemolition);
 	UE_LOG(LogTemp, Log, TEXT("Modus: Zerstörung=%s"), G_BFSettings.bDemolition ? TEXT("AN") : TEXT("AUS"));
+	ResolveMatchModels(1);
 	Sim.Setup(1, Names, true, FMath::Clamp(Mode, 0, 2));
 	Sim.Start();
 	bMatchRunning = true; bResultsSent = false;
@@ -510,10 +513,8 @@ void ABFGameMode::CleanupActors()
 	BallActor = nullptr;
 }
 
-void ABFGameMode::SpawnMatchActors()
+void ABFGameMode::ResolveMatchModels(int32 Format)
 {
-	CleanupActors();
-	BuildArenaOnce();
 	// Sichtmodelle: Spieler bekommen ihre Wahl, Bots noch freie Modelle.
 	TMap<int32, int32> ChosenModels;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -527,6 +528,34 @@ void ABFGameMode::SpawnMatchActors()
 	}
 	TSet<int32> UsedModels;
 	for (const auto& Pair : ChosenModels) UsedModels.Add(Pair.Value);
+	MatchModels.Reset();
+	Sim.CarHitboxes.Reset();
+	for (int32 Slot = 0; Slot < Format * 2; ++Slot)
+	{
+		int32 Model = 0;
+		if (const int32* Chosen = ChosenModels.Find(Slot))
+		{
+			Model = *Chosen;
+		}
+		else
+		{
+			// Bot: feste Reihenfolge ueber den Katalog, bereits belegte ueberspringen.
+			for (int32 k = 0; k < BFCarModelCount; ++k)
+			{
+				Model = 1 + (Slot * 3 + k) % (BFCarModelCount - 1);
+				if (!UsedModels.Contains(Model)) break;
+			}
+			UsedModels.Add(Model);
+		}
+		MatchModels.Add(Model);
+		Sim.CarHitboxes.Add(BFGetVisualCarModel(Model)->Hitbox);
+	}
+}
+
+void ABFGameMode::SpawnMatchActors()
+{
+	CleanupActors();
+	BuildArenaOnce();
 	for (int32 i = 0; i < Sim.Cars.Num(); ++i)
 	{
 		if (bTraining && i != 0) continue;
@@ -538,22 +567,7 @@ void ABFGameMode::SpawnMatchActors()
 		A->Slot = C.Slot; A->Team = C.Team;
 		A->PlayerNameText = (i < Sim.Names.Num()) ? Sim.Names[i] : TEXT("Spieler");
 		if (A->NameTag) A->NameTag->SetText(FText::FromString(A->PlayerNameText));
-		int32 Model = 0;
-		if (const int32* Chosen = ChosenModels.Find(C.Slot))
-		{
-			Model = *Chosen;
-		}
-		else
-		{
-			// Bot: feste Reihenfolge ueber den Katalog, bereits belegte ueberspringen.
-			for (int32 k = 0; k < BFCarModelCount; ++k)
-			{
-				Model = 1 + (C.Slot * 3 + k) % (BFCarModelCount - 1);
-				if (!UsedModels.Contains(Model)) break;
-			}
-			UsedModels.Add(Model);
-		}
-		A->CarModel = Model;
+		A->CarModel = MatchModels.IsValidIndex(C.Slot) ? MatchModels[C.Slot] : 0;
 		A->SetTeamVisual(C.Team);
 		A->ApplyCarModel();
 		A->SetSimState(C.Pos, C.Vel, C.Rot, C.AngVel, C.Boost, C.Active, C.Grounded, C.Supersonic, C.Boosting, C.RespawnTimer);

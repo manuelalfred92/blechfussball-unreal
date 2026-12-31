@@ -244,7 +244,7 @@ void FBFSim::EnsurePhysicsBackend()
 	bUseRocketSim = true;
 	for (const FSimCar& C : Cars)
 	{
-		if (!Physics->AddCar(C.Team, C.Slot))
+		if (!Physics->AddCar(C.Team, C.Slot, CarHitboxes.IsValidIndex(C.Slot) ? CarHitboxes[C.Slot] : 0))
 		{
 			UE_LOG(LogTemp, Error, TEXT("FBFSim: AddCar Slot %d fehlgeschlagen - Legacy-Fallback"), C.Slot);
 			Physics.Reset();

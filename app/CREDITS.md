@@ -13,12 +13,12 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 
 - Modell `street_hatchback_polvora.glb` aus "rally-cars-low-poly-3d-models" von **Kayque Rotondo**, CC0 1.0, https://github.com/kayquer/rally-cars-low-poly-3d-models (gleiches Paket wie die CC0-Katalogautos unten). Quelle im Projekt: `tools/art/cars_src/standard.glb`.
 - Kennzeichen-Material entfernt (Text in der Quelltextur), Teamfarben und PBR-Texturen ueber `tools/art/convert_cars.py -- standard` -> `/Game/Cars/Pack/standard` (`M_CarPBR`). Masse im Spiel 130 x 69,7 x 44,1 uu; die Hitbox blieb unveraendert (P12e leitet sie aus den frueheren Sichtmassen ab).
-- Am 29.12.2026 ersetzte es das Sichtmodell "Stylized Car" (Split Studios, Sketchfab Free Standard). Dessen Lizenz verbietet die Abgabe als Standalone-Datei; die oeffentlich im Repository liegenden Dateien (OBJ, Texturen, uassets, eingebettete Kopie) wurden entfernt, der Code-Fallback geloescht, das Repository auf privat gestellt. Im alten Git-Verlauf sind die Dateien noch enthalten.
+- Am 29.12.2026 ersetzte es das Sichtmodell "Stylized Car" (Split Studios, Sketchfab Free Standard). Dessen Lizenz verbietet die Abgabe als Standalone-Datei; die oeffentlich im Repository liegenden Dateien (OBJ, Texturen, uassets, eingebettete Kopie) wurden entfernt, der Code-Fallback geloescht, und am 31.12.2026 auch aus dem gesamten Git-Verlauf (samt Tags) entfernt.
 
 ## Baelle (nur Optik, umschaltbar)
 - **Blechball:** eigenes Erzeugnis, Geometrie im Code (`Source/Blechfussball/BFBallMesh.h`), Material `/Game/Ball/M_BallBlech`. Keine Fremddateien.
 - **Leder:** "Dirty Football" von **Rohit Seervi**, Poly Haven, https://polyhaven.com/a/dirty_football, **CC0 1.0**. Quellen `tools/art/ball_ph/` (L9 30.12.2026: 4K-JPGs, 4096×4096: `leder_diff.jpg` 5,6 MB, `leder_nor_dx.jpg` 9,1 MB, `leder_arm.jpg` 4,7 MB), Import `tools/ue/import_balls.py` -> `/Game/Ball/Leder`.
-- Das fruehere Ballmodell "Simple soccer football" (ohne Lizenzdatei) ist am 29.12.2026 entfernt worden; im alten Git-Verlauf ist es noch enthalten.
+- Das fruehere Ballmodell "Simple soccer football" (ohne Lizenzdatei) ist am 29.12.2026 entfernt worden, am 31.12.2026 auch aus dem Git-Verlauf und den alten Release-Paketen (v0.1.3 bis v0.1.6).
 ## Früheres Nutzer-Auto (Mint, CC0 1.0, nicht mehr als Sichtmodell verwendet)
 
 - Auto-Modell `mint-drivable-low-poly-blue-car.glb` (GLB-`asset.copyright` = „CC0 1.0", Generator „Mint, mint.gg") und die ZIP-Variante `low-poly-blue-car-obj.zip` (`.obj`/`.mtl`/`diffuse.jpg`), bereitgestellt durch den Nutzer; spaeter durch das CC0-Standard-Auto ersetzt (alte Dateien nur noch historisch in `tools/art/out/bf_car_user_diffuse.jpg` / Generator `convert_car_user.py`).
@@ -51,6 +51,7 @@ Dieses Spiel nutzt keine Dateien des Originalspiels Rocket League.
 - G3-Nachtrag 12 (28.12.2026): Feldtexturen `T_FieldMask`/`T_FieldStripe` (`tools/art/gen_field_mask.ps1`, eigene erzeugte Texturen) und Bodenmaterial `M_BFField` (`tools/ue/import_g3_field.py`) – alle Bodenmarkierungen und Mähstreifen als Textur auf der Bodenplatte, keine Fremddateien. Nachtrag 28.12.2026: `T_FieldLed` (eigene erzeugte LED-Maske für die Feldlinien) ergänzt, `T_FieldMask` enthält nur noch die Torraum-Flächen.
 - Seit 29.12.2026 ersetzt eine Berechnung im Material (`tools/ue/field_hlsl.py`, eigenes Erzeugnis) diese Feldtexturen; Rasenhalme (`BFGrass.cpp`, `T_GrassHeight`) sind ebenfalls eigene Erzeugnisse.
 - **Keiler** (waehlbares Auto, Index 9, seit 30.12.2026): eigenes Erzeugnis, kein Fremdmaterial. Modell per `tools/art/gen_car_keiler.py` (Blender) -> `tools/art/own_cars/keiler.glb`; Masse und Radlagen an der Octane-Hitbox, Metalliclack (Metall 0,85). Teamfarben/Texturen ueber `tools/art/convert_cars.py -- keiler` (4096 px) und `tools/ue/import_cars.py` nach `/Game/Cars/Pack/keiler`. Form und Farbe frei entworfen.
+- **Mammut** (Renn-Van), **Bueffel** (Muscle-Car), **Elch** (Pick-up), **Skorpion** (Buggy) (waehlbare Autos, Index 10-13, seit 30.12.2026): eigene Erzeugnisse, kein Fremdmaterial, keine Marken. Modelle per `tools/art/gen_car_{mammut,bueffel,elch,skorpion}.py` auf `tools/art/cage_kit.py`/`own_car_kit.py` (Blender) -> `tools/art/own_cars/*.glb`, Texturen und Import wie Keiler nach `/Game/Cars/Pack/<id>`.
 - Übriger Code und alle übrigen Assets: eigenes Projekt.
 
 ## Unreal Engine
