@@ -171,3 +171,6 @@ Rasen-A/B im Detail: 1440p mit Rasen 158,2 FPS / 5,47 ms GPU, ohne Rasen 171,5 F
 
 - Befund: kein systematischer Leistungsrueckgang durch L10. Die beiden Nachher-Laeufe streuen um bis zu 5,6 % FPS (1440p 154,3 zu 163,3), mehr als der Abstand zum Vorher-Wert; der Nacht-Mittelwert 74,5 FPS liegt 2,5 % unter 76,4. Die Bildzeiten folgen demselben Muster (1440p 6,48/6,12 zu 6,32 ms, 4K 12,20/11,53 zu 11,85 ms, Nacht 13,99/12,91 zu 13,09 ms).
 - Grenzen: je ein Lauf vor und zwei nach der Aenderung, nur Editor (kein gepacktes Paket), Nachher-Stand enthaelt neben L10 auch Hitbox-Klassen je Auto und die vier neu gebauten Autos (Nanite aus); der Lauf ist daher kein isolierter L10-Vergleich. Der frueher notierte FPS-Hinweis mit `llama-server` bleibt fuer jene Laeufe gueltig.
+
+## Abschluss 31.12.2026
+- Nutzer hat die vier neuen Autos (Mammut, Bueffel, Elch, Skorpion) abgenommen; die manuelle Fahrabnahme ist erledigt. Linux-Desktop-Lauf bleibt ausgelassen, Hardware ohne SM6/RT nicht physisch geprueft.
